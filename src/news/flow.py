@@ -75,7 +75,31 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     t, s = _TITLE_RE.search(out), _SUM_RE.search(out)
     title = t[1].strip() if t else fallback_title
     summary = s[1].strip() if s else (out.strip() or fallback_sum)
+    summary = re.sub(r"(?m)^\s*(제목|요약)\s*[:：].*$\n?", "", summary).strip() or fallback_sum     # 모델이 형식 줄을 요약 안에 되풀이하는 경우 제거
     return title[:60], summary[:500]
+
+
+def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
+                  budget_sec: float | None = None) -> tuple[list[str], list[dict]]:
+    """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다."""
+    fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
+    deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
+    fetched, blocks, shown = 0, [], []
+    for rank, c in enumerate(top, 1):
+        items = []
+        for i in cl.pick_representatives(c, metas):
+            m = metas[i]
+            excerpt = m.get("summary", "")
+            if not excerpt and fetched < fetch_max and time.monotonic() < deadline:     # 사이트의 요청 간격 때문에 시간 예산도 둔다
+                excerpt, fetched = article_excerpt(m["url"]), fetched + 1
+            items.append({**m, "excerpt": excerpt[:600]})
+        title, summary = _summarize_cluster(items)
+        srcs = ", ".join(sorted({it["source_name"] for it in items}))
+        links = " · ".join(f"<{it['url']}|{escape_slack(it['title'])[:40]}>" for it in items[:3])
+        prefix = f"{rank}. " if numbered else ""
+        blocks.append(f"{prefix}*{escape_slack(title)}* — {summary}  (기사 {c.n_articles}건 · {srcs})\n   {links}")
+        shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
+    return blocks, shown
 
 
 def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
@@ -89,20 +113,7 @@ def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
     labels = cl.cluster_embeddings(np.array(emb))
     top = cl.rank_clusters(labels, metas, time.time(), nq.top_n)
 
-    fetched, blocks, shown = 0, [], []
-    for rank, c in enumerate(top, 1):
-        items = []
-        for i in cl.pick_representatives(c, metas):
-            m = metas[i]
-            excerpt = m.get("summary", "")
-            if not excerpt and fetched < config.NEWS_BODY_FETCH_MAX:
-                excerpt, fetched = article_excerpt(m["url"]), fetched + 1
-            items.append({**m, "excerpt": excerpt[:600]})
-        title, summary = _summarize_cluster(items)
-        srcs = ", ".join(sorted({it["source_name"] for it in items}))
-        links = " · ".join(f"<{it['url']}|{escape_slack(it['title'])[:40]}>" for it in items[:3])
-        blocks.append(f"{rank}. *{escape_slack(title)}* — {summary}  (기사 {c.n_articles}건 · {srcs})\n   {links}")
-        shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
+    blocks, shown = render_issues(top, metas)
     head = f"*{nq.label} 중요한 이슈 {len(top)}가지*  (선정 기준: 기사 수 · 매체 수 · 최신성)"
     return "\n\n".join([head, *blocks, _footer(nq)]), shown
 

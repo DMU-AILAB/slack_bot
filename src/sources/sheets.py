@@ -87,6 +87,7 @@ class NewsRow:
     url: str
     source_name: str
     collected_at: datetime | None
+    summary: str = ""          # 시트의 '요약' 열(RSS 설명). 없으면 빈 문자열
 
 
 def source_name_from_url(url: str) -> str:
@@ -112,6 +113,7 @@ def parse_news_rows(rows: list[dict]) -> list[NewsRow]:
             url=url,
             source_name=source_name_from_url(url),
             collected_at=parse_dt(r.get("수집시간")),
+            summary=norm_text(r.get("요약", "") or ""),
         ))
     if skipped:
         log.warning("소식 시트: 건너뛴 행 %d건", skipped)

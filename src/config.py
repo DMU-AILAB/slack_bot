@@ -51,7 +51,24 @@ NEWS_TOP_N, NEWS_MAX_N = 3, 5
 CLUSTER_DISTANCE_THRESHOLD = 0.35
 SUMMARY_ARTICLES_PER_CLUSTER = 4
 SLACK_BACKFILL_DAYS = 14
-NEWS_BODY_FETCH_MAX = 12
+NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
+NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)
+
+# --- 뉴스 RSS 직접 수집 (src/sources/feeds.py) ---
+# 봇이 켜져 있는 동안 매체별 간격(GeekNews·인공지능신문 30분, AI타임스 60분)으로 피드를 읽어 data/news_feed.json 에 쌓는다.
+FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "true") or "true").lower() == "true"
+FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
+
+# --- 정기 소식 게시 (평일 오전·점심·오후 정리) ---
+# 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
+DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
+DIGEST_SLOTS = [("morning", "🌅 오전", 9, 20), ("lunch", "🍱 점심", 13, 20), ("evening", "🌆 오후", 18, 20)]  # (키, 라벨, 시, 분). 수집 스크립트 트리거(정시±15분)보다 늦어야 함
+DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
+DIGEST_MAX_ISSUES = 5             # 한 번에 모델로 요약하는 이슈(2건 이상 다룬 것) 수. 넘치면 제목만
+# 정기 게시는 기다리는 사람이 없으므로 요약할 이슈의 대표 기사 본문을 모두 연다(이슈 수 × 이슈당 대표 기사 수). 요청 간 1초 지연과 robots.txt는 그대로 지킨다
+DIGEST_BODY_FETCH_MAX = DIGEST_MAX_ISSUES * SUMMARY_ARTICLES_PER_CLUSTER
+DIGEST_FETCH_BUDGET_SEC = 300      # 정기 게시에서 기사 본문 읽기에 쓰는 최대 시간
+DIGEST_LATE_MIN = 120             # 봇이 늦게 켜져도 예정 시각 이후 이 시간 안이면 게시
 
 # --- 코딩 ---
 MAX_REGEN = 3
@@ -68,7 +85,7 @@ ENRICH_MAX_PER_RUN = 30
 # --- 외부 요청 ---
 HTTP_TIMEOUT_SEC = 20
 HTTP_DELAY_SEC = 1.0
-HTTP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ailab-slack-bot"
+HTTP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (compatible; news-feed-reader)"   # 프로젝트·사용자 정보는 넣지 않는다
 
 # --- 수상작 분석 ---
 SEARCH_PROVIDER = env("SEARCH_PROVIDER", "naver")
@@ -99,7 +116,9 @@ SHEET_URL_VARS = {
     "news_aitimes": "SHEET_CSV_NEWS_AITIMES",
     "coding_programmers": "SHEET_CSV_CODING_PROGRAMMERS",
     "coding_swea": "SHEET_CSV_CODING_SWEA",
+    "news_geeknews": "SHEET_CSV_NEWS_GEEKNEWS",     # 선택: 있으면 GeekNews를 시트에서도 읽음(수집 스크립트 'GeekNews' 탭)
 }
+OPTIONAL_SHEETS = {"news_geeknews"}
 
 
 def sheet_url(key: str) -> str | None:
@@ -113,7 +132,7 @@ def missing_env(names: list[str]) -> list[str]:
 
 APP_REQUIRED = [
     "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LANGSMITH_API_KEY", "LANGSMITH_TRACING",
-    "GEN_MODEL", "EMBED_MODEL", *SHEET_URL_VARS.values(), "SWEA_ID", "SWEA_PW",
+    "GEN_MODEL", "EMBED_MODEL", *[v for k, v in SHEET_URL_VARS.items() if k not in OPTIONAL_SHEETS], "SWEA_ID", "SWEA_PW",
 ]
 
 

@@ -11,7 +11,10 @@ EMBED_MODEL="${EMBED_MODEL:-bge-m3}"
 
 echo "== 1/6 시스템 패키지 =="
 sudo apt-get update -y
-sudo apt-get install -y python3-venv python3-dev build-essential git rsync curl docker.io
+sudo apt-get install -y python3-venv python3-dev build-essential git rsync curl docker.io zram-tools
+# RAM 4GB 대비: 압축 메모리(zram)를 RAM의 50%로 켠다(스왑보다 훨씬 빠름). 이미 설정돼 있으면 덮어쓴다.
+sudo sed -i 's/^#\?PERCENT=.*/PERCENT=50/; s/^#\?ALGO=.*/ALGO=zstd/' /etc/default/zramswap 2>/dev/null || true
+sudo systemctl restart zramswap 2>/dev/null || true
 
 echo "== 2/6 파이썬 환경 ($APP_DIR/.venv) =="
 python3 -m venv "$APP_DIR/.venv"

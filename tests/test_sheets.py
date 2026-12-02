@@ -68,3 +68,20 @@ def test_fetch_csv_rejects_html(monkeypatch):
     monkeypatch.setattr(sheets.requests, "get", lambda *a, **k: R())
     with pytest.raises(sheets.SheetNotCsv):
         sheets.fetch_csv("https://example.test/x")
+
+
+def test_news_rows_read_summary_column_and_tolerate_old_three_column_sheets():
+    from src.sources import sheets
+    rows = [
+        {"수집시간": "2026-12-01 09:05", "기사 제목": "새 기사", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1", "요약": "RSS 설명입니다."},
+        {"수집시간": "2026-11-30 09:05", "기사 제목": "옛 기사", "주소": "https://www.aitimes.com/news/articleView.html?idxno=2"},      # 요약 열이 없던 시절
+        {"수집시간": "2026-12-01 09:06", "기사 제목": "긱뉴스", "주소": "https://news.hada.io/topic?id=3&utm_source=geeknews", "요약": "목록 요약", "발행시각": "2026-12-01T09:00:00+09:00"},
+    ]
+    out = sheets.parse_news_rows(rows)
+    assert [r.summary for r in out] == ["RSS 설명입니다.", "", "목록 요약"]
+    assert out[2].source_name == "GeekNews" and "utm_" not in out[2].url
+
+
+def test_geeknews_sheet_url_is_optional_for_startup():
+    from src import config
+    assert "SHEET_CSV_NEWS_GEEKNEWS" not in config.APP_REQUIRED and "news_geeknews" in config.SHEET_URL_VARS

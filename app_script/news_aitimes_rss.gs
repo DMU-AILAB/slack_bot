@@ -2,8 +2,12 @@
 // AI타임스 / 인공지능신문 RSS 수집 → 슬랙 전송 + 시트 기록
 // 같은 코드를 두 스크립트 프로젝트(시트)에 각각 붙여넣고, 스크립트 속성으로 사이트를 고른다.
 //
-// 시트 열: A 수집시간 | B 기사 제목 | C 주소   (기준 시각은 수집시간. 발행일은 기록하지 않는다)
-// 새 기사는 모두 시트에 기록하고, 슬랙에는 최신 MAX_SLACK_POSTS(10)건만 올린다(나머지는 시트에만).
+// 시트 열: A 수집시간 | B 기사 제목 | C 주소 | D 요약(RSS 설명)   (기준 시각은 수집시간)
+// GeekNews(kr 프로젝트에서만): 같은 스프레드시트의 'GeekNews' 탭에 A 수집시간 | B 제목 | C 주소 | D 요약 | E 발행시각 으로 쌓는다.
+// 봇은 이 시트들을 읽어 시간대별로 기사별 한 줄 요약과 기사 목록을 슬랙에 올린다.
+// 새 기사는 모두 시트에 기록한다. 슬랙에는 기본으로 올리지 않는다(MAX_SLACK_POSTS = 0).
+// 채널에는 봇이 평일 오전·점심·오후에 그 시간대 새 기사를 정리해 올린다(src/news/digest.py).
+// 예전처럼 기사를 슬랙에 바로 올리려면 MAX_SLACK_POSTS 를 10 정도로 되돌린다.
 //
 // 스크립트 속성 (프로젝트 설정 > 스크립트 속성)
 //   SLACK_WEBHOOK_URL : 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
@@ -17,7 +21,7 @@
 function fetchAITimesAndSendToSlack() { sendAiTimesNews(); }
 
 var SHEET_NAME = "전송기록";   // 없으면 활성 시트 사용
-var MAX_SLACK_POSTS = 10;   // 한 번에 슬랙에 올리는 최대 기사 수. 넘치는 새 기사는 시트에만 기록한다(예: 주말에 쌓인 기사)
+var MAX_SLACK_POSTS = 0;    // 한 번에 슬랙에 올리는 최대 기사 수. 0이면 시트에만 기록(봇이 정리해서 올림). 넘치는 새 기사는 시트에만 기록한다
 var MAX_FEED_ITEMS = 100;   // RSS에서 읽는 최대 기사 수(피드는 보통 20~50건)
 var TEST_MAX_SEND = 3;      // 테스트 모드에서 보내는 최신 기사 수
 var SENT_IDS_KEEP = 500;
@@ -35,6 +39,8 @@ function sendAiTimesNews() {
   var site = SITES[siteKey];
   Logger.log("▶ 시작: 사이트=" + siteKey);
   if (!site) { Logger.log("❌ AITIMES_SITE 값이 올바르지 않습니다 (kr 또는 com)"); return; }
+  if (!isTestMode_()) ensureTriggers_();   // 코드를 새로 올린 뒤 첫 실행에서 트리거를 최신 설정으로 맞춘다
+  if (siteKey === "kr" && !isTestMode_()) collectGeekNews_();   // GeekNews는 kr 프로젝트의 시트 탭에만 쌓는다(중복 방지)
 
   try {
     var webhook = getWebhook_();
@@ -47,6 +53,7 @@ function sendAiTimesNews() {
     if (articles.length === 0) return;
 
     var sheet = getSheet_();
+    if (!testMode) ensureHeader_(sheet, 4, "요약");
     var seenIds = {};
     JSON.parse(props.getProperty("sentArticleIds") || "[]").forEach(function (id) { seenIds[id] = true; });
     Object.keys(existingIds_(sheet)).forEach(function (id) { seenIds[id] = true; }); // 시트 기준 중복 방지
@@ -63,7 +70,7 @@ function sendAiTimesNews() {
     var sent = JSON.parse(props.getProperty("sentArticleIds") || "[]");
     var nowStr = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm");
     sheetOnly.reverse().forEach(function (a) {          // 오래된 기사부터 기록. 슬랙에 올리지 않아도 중복 방지 목록에는 넣는다
-      sheet.appendRow([nowStr, a.title, a.link]);
+      sheet.appendRow([nowStr, a.title, a.link, a.summary]);
       sent.push(a.id);
     });
 
@@ -80,7 +87,7 @@ function sendAiTimesNews() {
       if (!postSlack_(webhook, { "text": mrkdwn, "blocks": [section, { "type": "divider" }] })) continue;
 
       if (!testMode) {
-        sheet.appendRow([nowStr, a.title, a.link]);
+        sheet.appendRow([nowStr, a.title, a.link, a.summary]);
         sent.push(a.id);
       }
       okCount++;
@@ -95,6 +102,64 @@ function sendAiTimesNews() {
   } catch (e) {
     Logger.log("❌ 에러: " + e.toString());
   }
+}
+
+// ===================== GeekNews (RSS → 시트 탭) =====================
+var GEEKNEWS_RSS = "https://news.hada.io/rss/news";
+var GEEKNEWS_TAB = "GeekNews";
+var GEEKNEWS_SUMMARY_MAX = 200;
+
+// 새 글만 'GeekNews' 탭에 기록한다(슬랙에는 올리지 않음). 실패해도 AI타임스 수집은 계속한다.
+function collectGeekNews_() {
+  try {
+    var res = UrlFetchApp.fetch(GEEKNEWS_RSS, { "muteHttpExceptions": true, "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" } });
+    if (res.getResponseCode() !== 200) { Logger.log("⚠ GeekNews RSS 실패: HTTP " + res.getResponseCode()); return; }
+    var items = parseGeekNews_(res.getContentText("UTF-8"));
+    if (items.length === 0) { Logger.log("⚠ GeekNews RSS에서 글을 읽지 못했습니다(형식 변경 확인)"); return; }
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(GEEKNEWS_TAB);
+    if (!sheet) {
+      sheet = ss.insertSheet(GEEKNEWS_TAB);
+      sheet.appendRow(["수집시간", "기사 제목", "주소", "요약", "발행시각"]);
+      Logger.log("🆕 '" + GEEKNEWS_TAB + "' 탭을 만들었습니다. 이 탭의 주소(gid 포함)를 봇 .env의 SHEET_CSV_NEWS_GEEKNEWS에 넣으세요");
+    }
+    var seen = {};
+    var last = sheet.getLastRow();
+    if (last >= 2) sheet.getRange(2, 3, last - 1, 1).getValues().forEach(function (r) {
+      var m = String(r[0]).match(/topic\?id=(\d+)/); if (m) seen[m[1]] = true;
+    });
+    var fresh = items.filter(function (it) { return !seen[it.id]; });
+    var nowStr = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm");
+    fresh.reverse().forEach(function (it) { sheet.appendRow([nowStr, it.title, it.link, it.summary, it.published]); });   // 오래된 글부터
+    Logger.log("🆕 GeekNews 새 글 " + fresh.length + "건 시트에 기록");
+  } catch (e) { Logger.log("⚠ GeekNews 수집 실패: " + e.toString()); }
+}
+
+// Atom 피드(<entry>)에서 id·제목·주소·발행시각·요약(본문 목록을 한 줄로)을 뽑는다.
+function parseGeekNews_(xml) {
+  var entries = xml.split(/<entry>/);
+  var out = [];
+  for (var i = 1; i < entries.length && out.length < MAX_FEED_ITEMS; i++) {
+    var e = entries[i];
+    var title = cdata_(e, "title");
+    var idm = e.match(/topic\?id=(\d+)/);
+    if (!title || !idm) continue;
+    var pub = (e.match(/<published>([^<]+)<\/published>/) || [])[1] || "";
+    var cm = e.match(/<content[^>]*>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))<\/content>/);
+    var html = cm ? (cm[1] !== undefined ? cm[1] : cm[2]) : "";
+    var summary = decode_(html.replace(/<\/li>/g, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+    if (summary.length > GEEKNEWS_SUMMARY_MAX) summary = summary.substring(0, GEEKNEWS_SUMMARY_MAX) + "...";
+    out.push({ id: idm[1], title: decode_(title.trim()), link: "https://news.hada.io/topic?id=" + idm[1], summary: summary, published: pub });
+  }
+  return out;
+}
+
+// 헤더 칸이 비어 있으면 이름을 적는다(기존 3열 시트에 요약 열을 추가할 때).
+function ensureHeader_(sheet, col, name) {
+  try {
+    var cell = sheet.getRange(1, col);
+    if (!String(cell.getValue() || "").trim()) cell.setValue(name);
+  } catch (e) { Logger.log("⚠ 헤더 확인 실패: " + e.toString()); }
 }
 
 // ===================== RSS =====================
@@ -212,7 +277,8 @@ function testSendAiTimesNews() {
 // 편집기에서 setupNewsTriggers() 를 한 번 실행하면 아래 일정으로 시간 트리거를 만든다.
 // 기존에 이 스크립트를 실행하던 시간 트리거(sendAiTimesNews, fetchAITimesAndSendToSlack)는 먼저 지운다.
 // 다시 실행해도 중복되지 않는다. 처음 실행하면 "트리거 관리" 권한 승인을 한 번 묻는다.
-// 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, 구글이 지정 시각 전후 약 15분 안에서 실행한다.
+// 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, nearMinute(0)으로 정시 전후 약 15분 안에서 실행한다.
+// 봇이 이 시트를 읽어 09:20·13:20·18:20에 정리해 올리므로 트리거는 그보다 앞서야 한다.
 var TRIGGER_HOURS = [9, 13, 18];            // 출근, 점심, 퇴근
 var TRIGGER_WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"];   // 평일만. 주말을 넣으려면 "SATURDAY", "SUNDAY" 추가
 var TRIGGER_HANDLER = "sendAiTimesNews";
@@ -228,11 +294,28 @@ function setupNewsTriggers() {
   });
   TRIGGER_WEEKDAYS.forEach(function (day) {
     TRIGGER_HOURS.forEach(function (hour) {
-      ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().onWeekDay(ScriptApp.WeekDay[day]).atHour(hour).create();
+      ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().onWeekDay(ScriptApp.WeekDay[day]).atHour(hour).nearMinute(0).create();   // 정시 ±15분 이내 실행. 봇의 게시는 그 뒤(09:20·13:20·18:20)
       created++;
     });
   });
   Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (" + TRIGGER_WEEKDAYS.length + "일 × " + TRIGGER_HOURS.join("·") + "시)");
+}
+
+// 트리거 설정(시각·요일·방식)이 바뀌면 다음 실행 때 스스로 setupNewsTriggers()를 다시 실행한다.
+// 그래서 코드를 올린 뒤 편집기에서 setupNewsTriggers()를 직접 실행하지 않아도 된다.
+// 방식(예: nearMinute 추가)을 바꾸면 TRIGGER_STYLE 값을 바꿔 두면 된다. 실패해도 수집은 계속하고 다음 실행에서 다시 시도한다.
+var TRIGGER_STYLE = "weekday-nearMinute0-v1";
+function ensureTriggers_() {
+  var want = TRIGGER_STYLE + "|" + TRIGGER_HOURS.join(",") + "|" + TRIGGER_WEEKDAYS.join(",");
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("TRIGGERS_VERSION") === want) return;
+  try {
+    setupNewsTriggers();
+    props.setProperty("TRIGGERS_VERSION", want);
+    Logger.log("🔁 트리거를 최신 설정으로 자동 갱신했습니다");
+  } catch (e) {
+    Logger.log("⚠ 트리거 자동 갱신 실패(편집기에서 setupNewsTriggers()를 한 번 실행하세요): " + e.toString());
+  }
 }
 
 // 현재 트리거 목록을 로그로 확인한다(어떤 함수가 몇 개 걸려 있는지).

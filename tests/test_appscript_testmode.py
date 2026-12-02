@@ -96,6 +96,7 @@ def test_setup_news_triggers_replaces_only_own_clock_triggers(r):
     assert {c["day"] for c in x["created"]} == {"MON", "TUE", "WED", "THU", "FRI"}                   # 평일만, 주말 없음
     assert len({(c["day"], c["hour"]) for c in x["created"]}) == 15                                   # 중복 없음
     assert any("15개 생성" in l for l in x["logs"])
+    assert {c["near"] for c in x["created"]} == {0}                                                   # 정시 ±15분(봇 게시 09:20·13:20·18:20보다 앞)
 
 
 # ---------------------------------------------------------------- 새 기사가 많을 때: 슬랙은 최신 10건, 나머지는 시트에만
@@ -116,6 +117,52 @@ def test_news_overflow_not_reposted_next_run(r):
     assert x["posts"] == [] and x["appended"] == [] and any("새 기사 없음" in l for l in x["logs"])
 
 
-def test_news_rows_have_only_three_columns_collected_time_basis(r):
+def test_news_rows_have_collected_time_title_link_and_summary(r):
     for key in ("news_normal", "news_overflow"):
-        assert r[key]["appended"] and all(len(row) == 3 for row in r[key]["appended"]), key   # 수집시간, 제목, 주소만
+        assert r[key]["appended"] and all(len(row) == 4 for row in r[key]["appended"]), key   # 수집시간, 제목, 주소, 요약(RSS 설명)
+        assert all(row[3] for row in r[key]["appended"]), key
+
+
+def test_news_default_records_sheet_only_and_does_not_post_to_slack(r):
+    """기본값(MAX_SLACK_POSTS=0): 슬랙에는 올리지 않고 시트에만 기록. 채널에는 봇이 정리해서 올린다."""
+    x = r["news_default"]
+    assert x["posts"] == []
+    assert len(x["appended"]) == 14 and all(len(row) == 4 for row in x["appended"])
+    assert "sentArticleIds" in x["propSets"]                                            # 다음 실행에서 중복 기록 방지
+    assert any("슬랙 0건, 시트에만 기록 14건" in l for l in x["logs"])
+
+
+def test_news_run_auto_refreshes_triggers_once_after_new_code(r):
+    first, again, test = r["news_auto_triggers_first"], r["news_auto_triggers_again"], r["news_auto_triggers_test_mode"]
+    assert len(first["created"]) == 15 and first["deleted"] == ["sendAiTimesNews/CLOCK"]      # 자기 트리거만 교체, 다른 함수는 그대로
+    assert "TRIGGERS_VERSION" in first["propSets"] and any("자동 갱신" in l for l in first["logs"])
+    assert again["created"] == [] and again["deleted"] == []                                    # 이미 최신이면 건드리지 않음
+    assert test["created"] == [] and test["deleted"] == []                                      # 테스트 실행은 트리거를 바꾸지 않음
+
+
+# ---------------------------------------------------------------- GeekNews → 시트 탭
+def test_geeknews_first_run_creates_tab_and_records_newest_last(r):
+    x = r["geek_first"]
+    assert x["insertedSheets"] == ["GeekNews"]
+    header, *rows = x["geekAppended"]
+    assert header == ["수집시간", "기사 제목", "주소", "요약", "발행시각"]
+    assert [row[2] for row in rows] == [f"https://news.hada.io/topic?id={i}" for i in (38003, 38002, 38001)]   # 오래된 글부터
+    assert rows[0][1] == "GeekNews 글 38003 & 테스트"                                        # CDATA·엔티티 처리
+    assert rows[0][3] == "AI 에이전트 로 일하는 방식이 바뀜 두 번째 항목 38003" and "utm" not in rows[0][2]
+    assert rows[0][4].startswith("2026-12-01T15:")                                           # 발행시각 기록
+    assert any("GeekNews 새 글 3건" in l for l in x["logs"]) and any("SHEET_CSV_NEWS_GEEKNEWS" in l for l in x["logs"])
+    assert x["posts"] == []                                                                  # 슬랙에는 올리지 않음
+
+
+def test_geeknews_skips_ids_already_in_sheet(r):
+    x = r["geek_existing"]
+    assert x["insertedSheets"] == [] and [row[2] for row in x["geekAppended"]] == ["https://news.hada.io/topic?id=38003"]
+
+
+def test_geeknews_only_in_kr_project_not_in_test_mode_and_failure_does_not_stop_aitimes(r):
+    assert r["geek_com_project"]["geekAppended"] == [] and r["geek_com_project"]["insertedSheets"] == []   # 중복 수집 방지
+    t = r["geek_test_mode"]
+    assert t["geekAppended"] == [] and t["insertedSheets"] == []                              # 테스트 모드는 시트를 바꾸지 않음
+    f = r["geek_rss_fails"]
+    assert f["geekAppended"] == [] and any("GeekNews RSS 실패" in l for l in f["logs"])
+    assert len(f["appended"]) == 2                                                           # AI타임스 기록은 그대로

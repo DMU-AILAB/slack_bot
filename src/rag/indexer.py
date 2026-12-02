@@ -12,7 +12,7 @@ from src import config
 from src.common.text import date_int, kst_now, kst_today, norm_text, parse_date, url_key
 from src.rag import state
 from src.rag.store import reset_all, upsert_changed
-from src.sources import sheets, slack_history, web
+from src.sources import feeds, sheets, slack_history, web
 
 log = logging.getLogger(__name__)
 _splitter = RecursiveCharacterTextSplitter(chunk_size=config.CHUNK_SIZE, chunk_overlap=config.CHUNK_OVERLAP)
@@ -20,7 +20,7 @@ CODING_INDEX = config.CACHE_DIR / "coding_index.json"
 
 AI_KEYWORDS = re.compile(
     r"\bAI\b|인공지능|LLM|GPT|딥러닝|머신러닝|생성형|에이전트|챗봇|오픈AI|OpenAI|Anthropic|Claude|Gemini|제미나이|"
-    r"엔비디아|NVIDIA|딥시크|DeepSeek|RAG|파인튜닝|트랜스포머|모델|학습|추론|GPU|거대 ?언어|자율주행|로봇",
+    r"엔비디아|NVIDIA|딥시크|DeepSeek|앤트로픽|클로드|코파일럿|퍼플렉시티|그록|딥마인드|미스트랄|허깅페이스|RAG|파인튜닝|트랜스포머|모델|학습|추론|GPU|거대 ?언어|자율주행|로봇",
     re.I)
 
 
@@ -107,6 +107,24 @@ def index_contest() -> str:
 
 
 # ---------------------------------------------------------------- 소식
+def _merge_feed(recs: dict[str, dict], items: list[dict]) -> int:
+    """봇이 RSS로 직접 모은 항목을 합친다. 시트·슬랙에 이미 있는 글은 시각을 유지하고 비어 있는 요약만 채운다."""
+    added = 0
+    for it in items:
+        k = _news_key(it["url"])
+        prev = recs.get(k)
+        if prev:
+            if not prev.get("summary") and it.get("summary"):
+                prev["summary"] = it["summary"]
+            continue
+        t = re.search(r"[?&]id=(\d+)", it["url"]) if it.get("source_name") == "GeekNews" else None
+        recs[k] = {"title": it["title"], "url": it["url"], "summary": it.get("summary", ""), "source_name": it["source_name"],
+                   "published_epoch": int(it.get("collected_epoch") or it.get("published_epoch") or 0), "truncated": False,
+                   "topic_id": t[1] if t else ""}
+        added += 1
+    return added
+
+
 def _news_key(url: str) -> str:
     m = re.search(r"idxno=(\d+)", url)
     if m and "aitimes" in url:
@@ -117,7 +135,7 @@ def _news_key(url: str) -> str:
 
 def index_news() -> str:
     recs: dict[str, dict] = {}
-    for key in ("news_inai", "news_aitimes"):
+    for key in ("news_inai", "news_aitimes", "news_geeknews"):
         u = config.sheet_url(key)
         if not u:
             continue
@@ -125,11 +143,13 @@ def index_news() -> str:
             for r in sheets.parse_news_rows(sheets.fetch_csv(u)):
                 t = r.collected_at   # 시트 기사의 기준 시각은 수집시간
                 recs[_news_key(r.url)] = {
-                    "title": r.title, "url": r.url, "summary": "", "source_name": r.source_name,
+                    "title": r.title, "url": r.url, "summary": r.summary, "source_name": r.source_name,
                     "published_epoch": int(t.timestamp()) if t else 0, "truncated": False, "topic_id": "",
                 }
         except Exception as e:  # 한 시트 실패가 전체를 막지 않게
             log.warning("소식 시트 %s 읽기 실패: %s", key, type(e).__name__)
+
+    feed_n = _merge_feed(recs, feeds.load_items())      # 봇이 직접 읽은 RSS(시트에 없는 글 포함)
 
     cid, slack_n = channel_id("news"), 0
     if cid:
@@ -138,7 +158,7 @@ def index_news() -> str:
             k = _news_key(a.url)
             prev = recs.get(k, {})
             recs[k] = {
-                "title": a.title or prev.get("title", ""), "url": a.url, "summary": a.summary,
+                "title": a.title or prev.get("title", ""), "url": a.url, "summary": a.summary or prev.get("summary", ""),
                 "source_name": a.source_name,
                 "published_epoch": prev.get("published_epoch") or a.published_epoch,
                 "truncated": a.truncated, "topic_id": a.topic_id,
@@ -160,7 +180,7 @@ def index_news() -> str:
             "body_fetched": False,
         }))
     changed, total = upsert_changed("news", docs)
-    return f"소식 {len(recs)}건(슬랙 {slack_n}건), 문서 {total}개 중 {changed}개 갱신"
+    return f"소식 {len(recs)}건(슬랙 {slack_n}건, RSS로 추가 {feed_n}건), 문서 {total}개 중 {changed}개 갱신"
 
 
 # ---------------------------------------------------------------- 코딩테스트

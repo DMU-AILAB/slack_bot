@@ -18,7 +18,6 @@ from src.common.text import KST, norm_text
 
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
-_last_request = 0.0
 _robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 
 
@@ -81,20 +80,40 @@ def robots_allows(url: str) -> bool:
     return True if rp is None else rp.can_fetch(config.HTTP_USER_AGENT, url)
 
 
+_host_last: dict[str, float] = {}
+MAX_CRAWL_DELAY = 60
+
+
+def crawl_delay(url: str) -> float:
+    """robots.txt의 Crawl-delay(초). 없으면 0. 비정상적으로 큰 값은 MAX_CRAWL_DELAY로 자른다."""
+    robots_allows(url)                                   # 캐시를 채운다
+    p = urlsplit(url)
+    rp = _robots.get(f"{p.scheme}://{p.netloc}")
+    d = rp.crawl_delay(config.HTTP_USER_AGENT) if rp else None
+    return min(float(d), MAX_CRAWL_DELAY) if d else 0.0
+
+
+def polite_wait(url: str) -> None:
+    """같은 사이트로 가는 요청 사이에 max(HTTP_DELAY_SEC, robots의 Crawl-delay)만큼 간격을 둔다."""
+    host = urlsplit(url).netloc
+    delay = max(config.HTTP_DELAY_SEC, crawl_delay(url))
+    with _lock:
+        now = time.time()
+        wait = max(0.0, delay - (now - _host_last.get(host, 0.0)))
+        _host_last[host] = now + wait                    # 이 요청이 나가는 시각을 미리 잡아 두어 동시 요청도 줄을 선다
+    if wait > 0:
+        time.sleep(wait)
+
+
 def fetch_html(url: str, *, check_robots: bool = True) -> str | None:
     """요청 사이에 HTTP_DELAY_SEC 지연을 둔다. 실패하면 None(상태 코드만 로그)."""
-    global _last_request
     if not is_safe_url(url):
         log.warning("허용되지 않는 주소라 읽지 않음")
         return None
     if check_robots and not robots_allows(url):
         log.info("robots.txt에서 허용되지 않아 읽지 않음: %s", urlsplit(url).netloc)
         return None
-    with _lock:
-        wait = config.HTTP_DELAY_SEC - (time.time() - _last_request)
-        if wait > 0:
-            time.sleep(wait)
-        _last_request = time.time()
+    polite_wait(url)
     try:
         r = requests.get(url, timeout=config.HTTP_TIMEOUT_SEC, headers={"User-Agent": config.HTTP_USER_AGENT})
         if r.status_code != 200:

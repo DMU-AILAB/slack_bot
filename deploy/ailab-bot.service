@@ -11,7 +11,8 @@ ExecStart=@APP_DIR@/.venv/bin/python app.py
 Restart=always
 RestartSec=10
 # 모델이 느려도 메모리 때문에 시스템이 멈추지 않게 한다
-MemoryMax=5G
+# 파이 4 4GB 기준: Ollama(모델 약 2.2GB)가 따로 쓰므로 봇은 1.5GB로 제한. 8GB 모델이면 3G로 올려도 됨
+MemoryMax=1500M
 Nice=5
 # 로그는 journalctl -u ailab-bot 으로 본다
 

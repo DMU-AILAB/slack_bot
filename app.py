@@ -158,6 +158,14 @@ def main() -> int:
         banner = testmode.banner()
         log.warning(banner)
         print(banner)
+    if config.FEED_POLL_ENABLED:
+        from src.sources import feeds
+        threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
+    if config.DIGEST_ENABLED:
+        from src.news import digest
+        threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()
+    else:
+        log.info("정기 소식 게시는 꺼져 있습니다 (켜려면 .env에 DIGEST_ENABLED=true)")
     log.info("봇 시작 (모델 %s)", config.GEN_MODEL)
     SocketModeHandler(app, config.env("SLACK_APP_TOKEN")).start()
     return 0
