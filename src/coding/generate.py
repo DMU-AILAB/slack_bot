@@ -65,3 +65,17 @@ def hints(p: Problem) -> str:
     prompt = (_problem_block(p) + "정답 코드나 정답 값은 쓰지 말고, 단계별 힌트 3개와 떠올릴 핵심 개념 1개만 써라.\n"
               "형식:\n힌트 1: ...\n힌트 2: ...\n힌트 3: ...\n핵심 개념: ...")
     return llm.generate(prompt, system=False, num_predict=500, run_name="coding-hints")
+
+
+_CODE_LIKE = re.compile(r"```|^\s*(def |return |import |from \S+ import |for .+:|while .+:|if .+:)", re.M)
+
+
+def hints_from_solution(p: Problem, approach: str) -> str | None:
+    """검증된 풀이의 '접근 설명'을 참고해 힌트를 쓴다(코드는 주지 않음). 코드·정답이 샌 것 같으면 None."""
+    prompt = (_problem_block(p) + "다음은 검증된 풀이의 접근 설명이다(사용자에게 그대로 보여 주지 마라):\n" + approach[:600] + "\n\n"
+              "이 설명을 바탕으로, 정답 코드나 정답 값은 쓰지 말고 단계별 힌트 3개와 떠올릴 핵심 개념 1개만 써라.\n"
+              "형식:\n힌트 1: ...\n힌트 2: ...\n힌트 3: ...\n핵심 개념: ...")
+    out = llm.generate(prompt, system=False, num_predict=500, run_name="coding-hints-from-solution").strip()
+    if not out or _CODE_LIKE.search(out):
+        return None
+    return out

@@ -58,25 +58,37 @@ _TITLE_RE = re.compile(r"제목\s*[:：]\s*(.+)")
 _SUM_RE = re.compile(r"요약\s*[:：]\s*(.+)", re.S)
 
 
-def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
+def cluster_prompt(items: list[dict]) -> str:
+    """같은 사건 이슈 요약용 프롬프트(모델 비교 평가와 실제 요약이 같은 문구를 쓰도록 분리)."""
     lines = [f"[{i}] {it['title']} ({it['source_name']}, {_fmt_day(it['published_epoch'])}) {it['excerpt']}".strip()
              for i, it in enumerate(items, 1)]
-    prompt = ("<자료>\n" + "\n".join(lines) + "\n</자료>\n위 기사들은 같은 주제를 다룬다. 무슨 일이 있었는지 2~3문장으로 요약하고, "
-              "주제를 20자 안팎의 제목으로 써라.\n자료에 없는 평가나 전망은 쓰지 마라.\n출력: 제목: ...\n요약: ...")
+    return ("<자료>\n" + "\n".join(lines) + "\n</자료>\n위 기사들은 같은 주제를 다룬다. 무슨 일이 있었는지 2~3문장으로 요약하고, "
+            "주제를 20자 안팎의 제목으로 써라.\n자료에 없는 평가나 전망은 쓰지 마라.\n출력: 제목: ...\n요약: ...")
+
+
+def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
+    """모델 출력에서 (제목, 요약)을 뽑는다. 형식이 깨지면 대표 기사 제목·설명으로 대체한다."""
     fallback_title = items[0]["title"]
     fallback_sum = items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
+    t, s = _TITLE_RE.search(out), _SUM_RE.search(out)
+    title = t[1].strip() if t else fallback_title
+    summary = s[1].strip() if s else (out.strip() or fallback_sum)
+    summary = re.sub(r"(?m)^\s*(제목|요약)\s*[:：].*$\n?", "", summary).strip()     # 모델이 형식 줄을 요약 안에 되풀이하는 경우 제거
+    summary = re.sub(r"^(제목|요약|주제)\s*[:：]\s*", "", summary).strip() or fallback_sum
+    summary = re.sub(r"^\*{2}\s*", "", summary)                       # exaone이 요약을 **로 시작하는 경우(마크다운 굵게)
+    title = re.sub(r"^\*{2}\s*|\s*\*{2}$", "", title)
+    return title[:60], summary[:500]
+
+
+def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     try:
-        out = llm.generate(prompt, run_name="news-cluster-summary", num_predict=300)
+        out = llm.generate(cluster_prompt(items), run_name="news-cluster-summary", num_predict=300)
     except llm.LLMUnavailable:
         raise
     except Exception:
         log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
-        return fallback_title, fallback_sum
-    t, s = _TITLE_RE.search(out), _SUM_RE.search(out)
-    title = t[1].strip() if t else fallback_title
-    summary = s[1].strip() if s else (out.strip() or fallback_sum)
-    summary = re.sub(r"(?m)^\s*(제목|요약)\s*[:：].*$\n?", "", summary).strip() or fallback_sum     # 모델이 형식 줄을 요약 안에 되풀이하는 경우 제거
-    return title[:60], summary[:500]
+        return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
+    return parse_cluster_output(out, items)
 
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,

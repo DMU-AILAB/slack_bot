@@ -34,6 +34,10 @@ LOG_DIR = ROOT / "logs"
 GEN_MODEL = env("GEN_MODEL", "gemma3:1b")
 EMBED_MODEL = env("EMBED_MODEL", "bge-m3")
 OLLAMA_HOST = env("OLLAMA_HOST", "http://localhost:11434")
+# 생각(추론) 모드: qwen3 같은 모델은 답하기 전에 길게 생각해 같은 질문이 6배(23초 vs 3.7초) 걸린다.
+# auto = 모델 이름이 qwen3로 시작하면 끔 / off = 항상 끔 / on = 건드리지 않음(생각 모드가 없는 모델에 off를 주면 오류가 날 수 있음)
+GEN_THINK = (env("GEN_THINK", "auto") or "auto").lower()
+GEN_THINK_OFF = GEN_THINK == "off" or (GEN_THINK == "auto" and (GEN_MODEL or "").lower().startswith("qwen3"))
 NUM_CTX = env_int("NUM_CTX", 4096)               # 느린 CPU(라즈베리파이)에서는 2048~3072로 줄이면 빨라짐
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)
@@ -62,7 +66,7 @@ FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 # --- 정기 소식 게시 (평일 오전·점심·오후 정리) ---
 # 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
-DIGEST_SLOTS = [("morning", "🌅 오전", 9, 20), ("lunch", "🍱 점심", 13, 20), ("evening", "🌆 오후", 18, 20)]  # (키, 라벨, 시, 분). 수집 스크립트 트리거(정시±15분)보다 늦어야 함
+DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20), ("lunch", "🍱 점심", 13, 20), ("evening", "🌆 저녁", 18, 20)]  # (키, 라벨, 시, 분). 수집 스크립트 트리거(정시±15분)보다 늦어야 함
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
 DIGEST_MAX_ISSUES = 5             # 한 번에 모델로 요약하는 이슈(2건 이상 다룬 것) 수. 넘치면 제목만
 # 정기 게시는 기다리는 사람이 없으므로 요약할 이슈의 대표 기사 본문을 모두 연다(이슈 수 × 이슈당 대표 기사 수). 요청 간 1초 지연과 robots.txt는 그대로 지킨다
@@ -76,6 +80,14 @@ RUN_TIMEOUT_SEC = 5
 RUN_MEM_LIMIT_MB = 256
 SANDBOX = env("SANDBOX", "docker")  # docker | local
 SANDBOX_IMAGE = "python:3.12-slim"
+
+# --- 매일 코딩 문제 (src/coding/daily.py): 새 알림이 오면 직전 문제를 채점·정답 공개하고 새 문제 본문+힌트를 올린다 ---
+# 채널에 직접 게시하므로 기본은 꺼짐(상시 운영하는 한 곳에서만 CODING_DAILY_ENABLED=true)
+CODING_DAILY_ENABLED = (env("CODING_DAILY_ENABLED", "false") or "false").lower() == "true"
+CODING_DAILY_PLATFORMS = ("programmers",)
+CODING_POLL_MIN = env_int("CODING_POLL_MIN", 5)                  # 새 알림이 왔는지 채널 기록을 확인하는 간격
+CODING_PRIVATE_ATTEMPTS = env_int("CODING_PRIVATE_ATTEMPTS", 5)  # 올리기 전에 비공개로 풀이를 검증하는 최대 시도(기다리는 사람이 없어 넉넉히)
+CODING_MAX_CODE_CHARS = 20000                                    # 제출 코드 길이 상한
 
 # --- 공모전 ---
 ENRICH_UNKNOWN_DEADLINE = (env("ENRICH_UNKNOWN_DEADLINE", "true") or "true").lower() == "true"

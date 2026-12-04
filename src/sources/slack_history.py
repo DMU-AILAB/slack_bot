@@ -121,6 +121,7 @@ class Notice:
     rate: float
     sent_date: date | None
     count: int = 0
+    ts: str = ""                # 알림 메시지의 슬랙 ts(스레드를 다는 기준)
 
 
 _N_LINK = re.compile(r"<(?P<url>https?://[^|>]+)\|(?P<id>\d+)번 : (?P<title>[^>]+)>")
@@ -215,5 +216,6 @@ def collect_notices(client, channel_id: str, oldest: str | float) -> tuple[list[
         if n:
             if n.sent_date is None:
                 n.sent_date = epoch_to_kst(msg["ts"]).date()
+            n.ts = msg.get("ts", "")
             out.append(n)
     return out, last_ts

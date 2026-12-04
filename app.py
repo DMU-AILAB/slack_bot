@@ -161,6 +161,9 @@ def main() -> int:
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
+    if config.CODING_DAILY_ENABLED:
+        from src.coding import daily
+        threading.Thread(target=daily.poll_loop, args=(app.client, _sem), daemon=True, name="coding-daily").start()
     if config.DIGEST_ENABLED:
         from src.news import digest
         threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()

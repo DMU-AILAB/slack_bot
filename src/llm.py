@@ -28,6 +28,8 @@ def _chat(temperature: float, num_predict: int, json_mode: bool):
               num_ctx=config.NUM_CTX, num_predict=num_predict, client_kwargs={"timeout": config.LLM_TIMEOUT_SEC})
     if json_mode:
         kw["format"] = "json"
+    if config.GEN_THINK_OFF:
+        kw["reasoning"] = False          # qwen3: 생각 토큰이 시간과 출력 한도를 먹지 않게
     return ChatOllama(**kw)
 
 

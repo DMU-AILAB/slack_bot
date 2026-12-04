@@ -238,3 +238,35 @@ def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
 
 def test_sections_do_not_crowd_each_other_out():
     assert digest.BODY_MAX["community"] > 0 and digest.BODY_MAX["dev"] > 0 and digest.BODY_MAX["news"] > 0
+
+
+def test_cluster_summary_drops_leading_label_prefix(monkeypatch):
+    monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 챗GPT 업데이트\\n요약: 주제: 오픈AI가 새 모델을 탑재했다.")
+    items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": ""}]
+    _, summary = flow._summarize_cluster(items)
+    assert summary == "오픈AI가 새 모델을 탑재했다."
+
+
+def test_summary_output_drops_leading_markdown_bold(monkeypatch):
+    items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": ""}]
+    t, s = flow.parse_cluster_output("제목: **오픈AI 새 모델**\n요약: ** 버지니아주가 SpaceX를 제소했다.", items)
+    assert s == "버지니아주가 SpaceX를 제소했다." and t == "오픈AI 새 모델"
+
+
+@pytest.mark.parametrize("model,think,expected", [("qwen3:1.7b", "auto", True), ("gemma3:1b", "auto", False), ("exaone3.5:2.4b", "auto", False),
+                                                   ("gemma3:1b", "off", True), ("qwen3:1.7b", "on", False)])
+def test_thinking_is_turned_off_only_where_needed(monkeypatch, model, think, expected):
+    import importlib
+    from src import config, llm
+    monkeypatch.setenv("GEN_MODEL", model); monkeypatch.setenv("GEN_THINK", think)
+    importlib.reload(config)
+    seen = {}
+    class Fake:
+        def __init__(self, **kw): seen.update(kw)
+    import langchain_ollama
+    monkeypatch.setattr(langchain_ollama, "ChatOllama", Fake)
+    llm._chat.cache_clear()
+    llm._chat(0.2, 300, False)
+    assert ("reasoning" in seen and seen["reasoning"] is False) == expected
+    llm._chat.cache_clear()
+    monkeypatch.undo(); importlib.reload(config)
