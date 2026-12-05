@@ -3,7 +3,7 @@ import re
 from datetime import date, timedelta
 
 URL_RE = re.compile(r"https?://[^\s|>)\]]+")
-DEADLINE_RE = re.compile(r"마감 (?:(\d{4})/)?(\d{2})/(\d{2})\([월화수목금토일]\) · \*(D-day|D-\d+|마감됨)\*")
+DEADLINE_RE = re.compile(r"마감:? (?:(\d{4})/)?(\d{2})/(\d{2})\([월화수목금토일]\) · \*(D-day|D-\d+|마감됨)\*")
 NUMBERED_RE = re.compile(r"^\s*\d+\.\s", re.M)
 ERROR_MARKERS = ("답변을 만들지 못했습니다", "모델 서버에 연결하지 못했습니다", "처리 중 오류가 났습니다", "너무 오래 걸려")
 EMPTY_MARKERS = ("찾지 못했습니다",)

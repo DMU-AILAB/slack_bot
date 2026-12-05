@@ -140,14 +140,14 @@ def test_detail_text_escapes_slack_characters(seeded):
 
 def test_render_item_escapes_slack_characters():
     it = _it("공모전", host="LIG Defense & Aerospace <팀>")
-    assert "주최 LIG Defense &amp; Aerospace &lt;팀&gt;" in render.render_item(it, date(2026, 12, 6))
+    assert "주최: LIG Defense &amp; Aerospace &lt;팀&gt;" in render.render_item(it, date(2026, 12, 6))
 
 
 def test_render_item_one_field_per_line():
     it = _it("공모전", elig="누구나", prize="총상금 500만 원 · 대상 1팀", host="한국수자원공사")
     lines = render.render_item(it, date(2026, 12, 6)).split("\n")
     assert len(lines) == 5 and lines[1].startswith("마감")
-    assert lines[2:] == ["대상 누구나", "시상 총상금 500만 원", "주최 한국수자원공사"]      # 중요한 순서: 마감 → 대상 → 시상 → 주최
+    assert lines[2:] == ["대상: 누구나", "시상: 총상금 500만 원", "주최: 한국수자원공사"]      # 중요한 순서: 마감 → 대상 → 시상 → 주최
     bare = render.render_item(_it("공모전", prize="상장 수여"), date(2026, 12, 6)).split("\n")
     assert len(bare) == 2 and "시상" not in "".join(bare)            # 값이 없는 줄은 만들지 않는다
 

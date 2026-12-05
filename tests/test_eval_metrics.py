@@ -9,6 +9,11 @@ TODAY = date(2026, 11, 23)
 KNOWN = {"https://linkareer.com/activity/1", "https://linkareer.com/activity/2"}
 
 
+def test_deadline_regex_reads_labelled_format():
+    from evals import metrics as M
+    assert M.DEADLINE_RE.findall("마감: 12/06(일) · *D-day*\n마감 2027/01/10(일) · *D-35*") == [("", "12", "06", "D-day"), ("2027", "01", "10", "D-35")]
+
+
 def test_golden_files_are_well_formed():
     routing = [json.loads(l) for l in (GOLD / "routing.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     assert len(routing) >= 40

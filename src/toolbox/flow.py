@@ -20,7 +20,7 @@ def _link(info: dict) -> str:
 def _when(deadline: str, today: date) -> str:
     d = date.fromisoformat(deadline)
     n = (d - today).days
-    return f"{'⏰ ' if 0 <= n <= 3 else ''}마감 {fmt_day(d, today)} · *{dday(n)}*"
+    return f"{'⏰ ' if 0 <= n <= 3 else ''}마감: {fmt_day(d, today)} · *{dday(n)}*"
 
 
 def _notify_day(deadline: str, days_before: int, today: date) -> str:

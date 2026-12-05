@@ -17,7 +17,7 @@
 {"id": "c17", "q": "12월 안에 마감되는 공모전", "empty_ok": true, "open_only": true, "not_contains": ["…"]}
 {"id": "c18", "q": "오늘 마감인 공모전 있어?", "empty_ok": true, "open_only": true, "deadline_within_days": 0, "not_contains": ["…"]}
 {"id": "c19", "q": "마감 임박한 공모전", "empty_ok": true, "open_only": true, "deadline_within_days": 7, "not_contains": ["…"]}
-{"id": "c20", "q": "11월에 마감된 공모전", "min_items": 1, "contains_any": ["마감됨"], "not_contains": ["마감일 확인 필요"], "note": "지난 기간 질문: 이미 마감된 공고만, 기간이 무시되지 않는다"}
+{"id": "c20", "q": "11월에 마감된 공모전", "min_items": 1, "contains_any": ["마감됨"], "not_contains": ["마감일 확인 필요", "마감: 확인 필요"], "note": "지난 기간 질문: 이미 마감된 공고만, 기간이 무시되지 않는다"}
 {"id": "c21", "q": "마감된 해커톤 보여줘", "min_items": 1, "contains_any": ["마감됨"], "not_contains": ["…"]}
 {"id": "c22", "q": "K-water AI 경진대회 주최가 어디야?", "contains_any": ["한국수자원공사"], "min_items": 1, "note": "주최 항목 질문"}
 {"id": "c23", "q": "스타트업에 날개를 공모전 마감 언제야?", "min_items": 1, "contains_any": ["한국벤처투자"], "note": "이름 질문은 해당 공고 한 건만"}

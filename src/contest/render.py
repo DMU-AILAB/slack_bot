@@ -147,17 +147,18 @@ def eligibility_label(t: str) -> str:
 
 # ---------------------------------------------------------------- 한 건
 def render_item(it: dict, today: date) -> str:
-    """항목마다 한 줄씩, 판단에 중요한 순서: 제목(링크) / 마감·D-day / 대상 / 시상(금액이 있을 때만) / 주최. 값이 없는 줄은 뺀다. 마감이 3일 이내면 ⏰."""
+    """항목마다 한 줄씩, 판단에 중요한 순서: 제목(링크) / 마감 / 대상 / 시상(금액이 있을 때만) / 주최. 값이 없는 줄은 뺀다.
+    항목 이름과 값을 ':'로 나눈다('대상: 대학생'). 마감이 3일 이내면 ⏰."""
     lines = [f"*<{it['url']}|{escape_slack(short_title(it['title']))}>*"]
     if it["deadline"]:
         n = (it["deadline"] - today).days
-        lines.append(f"{'⏰ ' if 0 <= n <= 3 else ''}마감 {fmt_day(it['deadline'], today)} · *{dday(n)}*")
+        lines.append(f"{'⏰ ' if 0 <= n <= 3 else ''}마감: {fmt_day(it['deadline'], today)} · *{dday(n)}*")
     else:
-        lines.append("마감일 확인 필요")
+        lines.append("마감: 확인 필요")
     if label := eligibility_label(it["eligibility"]):
-        lines.append(f"대상 {escape_slack(label)}")
+        lines.append(f"대상: {escape_slack(label)}")
     if prize_text_ok(it["prize"]) and (pz := amount_phrase(it["prize"])):
-        lines.append(f"시상 {escape_slack(pz)}")
+        lines.append(f"시상: {escape_slack(pz)}")
     if it["host"]:
-        lines.append(f"주최 {escape_slack(clip(it['host'], 30))}")
+        lines.append(f"주최: {escape_slack(clip(it['host'], 30))}")
     return "\n".join(lines)
