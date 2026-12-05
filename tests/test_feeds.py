@@ -46,7 +46,8 @@ def test_feed_with_entity_declaration_is_rejected():
 
 def test_config_matches_requested_intervals_and_counts():
     assert (GEEK.interval_min, GEEK.max_items) == (30, 20)
-    assert (KR.interval_min, KR.max_items) == (30, 20)
+    assert (KR.interval_min, KR.max_items) == (30, 50)
+    assert KR.url.endswith("/rss/allArticle.xml")                      # 섹션 피드(S1N4)는 인공지능신문 기사의 약 4%만 담는다
     assert (COM.interval_min, COM.max_items) == (60, 40)
 
 
@@ -64,6 +65,20 @@ def test_first_poll_seeds_old_articles_with_publication_time_then_new_ones_use_f
     assert feeds.poll_once(force=True, now=NOW + 1800) == {"GeekNews": 1, "인공지능신문": 0, "AI TIMES": 0}
     new = {i["url"]: i for i in feeds.load_items()}["https://news.hada.io/topic?id=3"]
     assert new["collected_epoch"] == int(NOW + 1800)                                              # 새 글은 처음 본 시각
+
+
+def test_changing_feed_url_reseeds_with_publication_time(tmp_data, monkeypatch):
+    """읽는 주소를 바꾸면 밀려 들어오는 옛 글을 '지금 처음 본 글'로 찍지 않고 발행 시각을 쓴다."""
+    _serve(monkeypatch, {"GeekNews": atom([1]), "인공지능신문": rss([20], "www.aitimes.kr"), "AI TIMES": rss([101])})
+    feeds.poll_once(force=True, now=NOW)
+    st = feeds.load_store()
+    st["seeded"]["인공지능신문"] = "https://www.aitimes.kr/rss/S1N4.xml"            # 예전 주소로 읽던 상태를 흉내
+    feeds._save_store(st)
+    _serve(monkeypatch, {"GeekNews": atom([1]), "인공지능신문": rss([20, 21], "www.aitimes.kr"), "AI TIMES": rss([101])})
+    assert feeds.poll_once(force=True, now=NOW + 7200)["인공지능신문"] == 1             # 21번만 새 글
+    new = {i["url"]: i for i in feeds.load_items()}["https://www.aitimes.kr/news/articleView.html?idxno=21"]
+    assert new["collected_epoch"] == new["published_epoch"] != int(NOW + 7200)       # 발행 시각을 쓴다
+    assert feeds.load_store()["seeded"]["인공지능신문"] == KR.url
 
 
 def test_interval_is_respected_unless_forced(tmp_data, monkeypatch):

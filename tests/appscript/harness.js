@@ -12,7 +12,7 @@ function fmt(date, f) {
     .replace(/\bM\b/g, d.getUTCMonth() + 1).replace(/\bu\b/g, dow);
 }
 
-const mkRss = n => `<rss><channel>${Array.from({ length: n }, (_, k) => k + 1).map(i => `<item><title><![CDATA[기사 ${i}]]></title><link>https://www.aitimes.kr/news/articleView.html?idxno=${100 + i}</link><description><![CDATA[요약 ${i}]]></description><pubDate>Sat, 21 Nov 2026 12:00:00 +0900</pubDate></item>`).join("")}</channel></rss>`;
+const mkRss = (n, base = 100, pre = "기사", host = "www.aitimes.kr") => `<rss><channel>${Array.from({ length: n }, (_, k) => k + 1).map(i => `<item><title><![CDATA[${pre} ${i}]]></title><link>https://${host}/news/articleView.html?idxno=${base + i}</link><description><![CDATA[요약 ${i}]]></description><pubDate>Sat, 21 Nov 2026 12:00:00 +0900</pubDate></item>`).join("")}</channel></rss>`;
 const RSS = mkRss(5);
 // GeekNews Atom 피드(실제 피드와 같은 구조: CDATA 제목, utm이 붙은 링크, published, 속성이 있는 content)
 const mkAtom = ids => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${ids.map(i => `<entry>
@@ -30,18 +30,19 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], sheetName, triggers = [], rssCount = 5, geekIds = [38001, 38002, 38003], geekExisting = null, geekStatus = 200, lk = LK, mail = [] }) {
-  const out = { posts: [], appended: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], geekAppended: [], insertedSheets: [], mails: [] };
+function run({ file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [] }) {
+  const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [] };
   const store = { ...props };
-  const sheet = {
-    appendRow: r => out.appended.push(r), getLastRow: () => rows.length + 1,
+  // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
+  const tabsData = { ...(sheetName ? { [sheetName]: rows } : {}), ...tabRows };
+  const sheets = {};
+  const mkSheet = name => (sheets[name] = sheets[name] || (() => { const data = (tabsData[name] = tabsData[name] || []); return {
+    appendRow: r => { if (r[0] === "수집시간") out.headers.push(name); else { out.appended.push(r); (out.byTab[name] = out.byTab[name] || []).push(r); data.push(r); } },
+    getLastRow: () => data.length + 1,
     getRange: (r, c, nr, nc) => ({
-      getValues: () => rows.map(x => x.slice(c - 1, c - 1 + (nc || x.length))),
-      getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) };
-  const geekRows = (geekExisting || []).map(id => ["x", "t", `https://news.hada.io/topic?id=${id}`]);
-  const geek = {
-    appendRow: r => out.geekAppended.push(r), getLastRow: () => geekRows.length + 1,
-    getRange: (r, c, nr, nc) => ({ getValues: () => geekRows.map(x => x.slice(c - 1, c - 1 + (nc || 1))), setValue() {} }) };
+      getValues: () => data.map(x => x.slice(c - 1, c - 1 + (nc || x.length))),
+      getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) }; })());
+  const defaultSheet = mkSheet(sheetName || "default");
   const FakeDate = class extends RealDate { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return new RealDate(now).getTime(); } };
   const ctx = vm.createContext({
     Date: FakeDate, JSON, Math, console, Array, Object, String, Number, RegExp, parseInt, parseFloat, isNaN, encodeURIComponent,
@@ -59,13 +60,14 @@ function run({ file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", r
       getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = v; out.propSets.push(k); }, deleteProperty: k => { delete store[k]; out.propSets.push("-" + k); } }) },
     MailApp: { sendEmail: (to, subj, body) => out.mails.push(subj) }, Session: { getEffectiveUser: () => ({ getEmail: () => "owner@test" }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({
-      getSheetByName: n => (n === "GeekNews" ? (geekExisting ? geek : null) : (!sheetName || n === sheetName ? sheet : null)),
-      insertSheet: n => { out.insertedSheets.push(n); return geek; }, getActiveSheet: () => sheet }) },
+      getSheetByName: n => (n in tabsData ? mkSheet(n) : (!sheetName ? defaultSheet : null)),
+      insertSheet: n => { out.insertedSheets.push(n); return mkSheet(n); }, getActiveSheet: () => defaultSheet }) },
     UrlFetchApp: { fetch: (url, o) => {
       if (/^https:\/\/hooks\.test\//.test(url)) { out.posts.push({ url, text: JSON.parse(o.payload).text }); return { getResponseCode: () => 200 }; }
       if (/api\.linkareer\.com/.test(url)) return { getResponseCode: () => 200, getContentText: () => lk };
       if (/news\.hada\.io\/rss/.test(url)) return { getResponseCode: () => geekStatus, getContentText: () => mkAtom(geekIds) };
-      if (/\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => (rssCount === 5 ? RSS : mkRss(rssCount)) };
+      if (/aitimes\.com\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => mkRss(comCount, comBase, "AT기사", "www.aitimes.com") };
+      if (/aitimes\.kr\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => (rssCount === 5 ? RSS : mkRss(rssCount)) };
       return { getResponseCode: () => 200, getContentText: () => '<meta property="og:image" content="http://img/x.jpg">' };
     } } });
   vm.runInContext(fs.readFileSync(path.join(SRC, file), "utf8") + "\n" + extra, ctx);
@@ -90,8 +92,8 @@ const res = {
   contest_fail_slack_alert: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, failCount: "1", SLACK_WEBHOOK_URL_ALERT: "https://hooks.test/ALERT" }, sheetName: "시트1", lk: JSON.stringify({ errors: [{ message: "x" }] }) }),
   contest_fail_then_ok: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, failCount: "3" }, sheetName: "시트1" }),
   contest_test_fail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, ...TEST, failCount: "1" }, sheetName: "시트1", lk: JSON.stringify({ errors: [{ message: "x" }] }) }),
-  news_normal: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr"; var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록" }),
-  news_test: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: { ...PROD, ...TEST, sentArticleIds: '["101","102","103","104","105"]' }, sheetName: "전송기록" }),
+  news_normal: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록" }),
+  news_test: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: { ...PROD, ...TEST, sentArticleKeys: '["com101","com102","com103","com104","com105"]' }, sheetName: "전송기록", comCount: 5 }),
   prog_sat_normal: run({ file: "coding_programmers.gs", fn: "sendDailyProgrammers", props: PROD, now: SAT, rows: PRG, sheetName: "Programmers" }),
   prog_sat_test: run({ file: "coding_programmers.gs", fn: "sendDailyProgrammers", props: { ...PROD, ...TEST }, now: SAT, rows: PRG, sheetName: "Programmers" }),
   prog_tue_normal: run({ file: "coding_programmers.gs", fn: "sendDailyProgrammers", props: PROD, now: TUE, rows: PRG, sheetName: "Programmers" }),
@@ -99,30 +101,44 @@ const res = {
   swea_mon_normal: run({ file: "coding_swea.gs", fn: "sendDailySWEA", props: PROD, now: MON, rows: SW, sheetName: "SWEA" }),
   // 속성 TEST_MODE 없이 test… 함수만으로 테스트 모드가 켜지는지(운영 속성: 테스트 웹훅만 있음)
   contest_wrapper: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "시트1" }),
-  news_wrapper: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "testSendAiTimesNews", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록" }),
+  news_wrapper: run({ file: "news_aitimes_rss.gs", fn: "testSendAiTimesNews", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록", comCount: 5 }),
   prog_wrapper_sat: run({ file: "coding_programmers.gs", fn: "testSendDailyProgrammers", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, now: SAT, rows: PRG, sheetName: "Programmers" }),
   swea_wrapper_sat: run({ file: "coding_swea.gs", fn: "testSendDailySWEA", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, now: SAT, rows: SW, sheetName: "SWEA" }),
   prog_after_wrapper_tue_normal: run({ file: "coding_programmers.gs", fn: "testSendDailyProgrammers", extra: "FORCE_TEST_ = false;", props: PROD, now: TUE, rows: PRG, sheetName: "Programmers" }),
-  news_setup_triggers: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "setupNewsTriggers", sheetName: "전송기록",
+  news_setup_triggers: run({ file: "news_aitimes_rss.gs", fn: "setupNewsTriggers", sheetName: "전송기록",
     triggers: [{ fn: "fetchAITimesAndSendToSlack", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "ON_OPEN" }] }),
   // 코드를 올린 뒤 첫 실행: 트리거를 스스로 갱신하고(1회), 이미 갱신했다면 다시 하지 않는다
-  news_auto_triggers_first: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 3,
+  news_auto_triggers_first: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
-  news_auto_triggers_again: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", sheetName: "전송기록", rssCount: 3,
-    props: { ...PROD, TRIGGERS_VERSION: "weekday-nearMinute0-v1|9,13,18|MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY" },
+  news_auto_triggers_again: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "sendAiTimesNews", sheetName: "전송기록", rssCount: 3,
+    props: { ...PROD, TRIGGERS_VERSION: "daily-nearMinute0-v2|9,13,18|MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY,SUNDAY" },
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
-  news_auto_triggers_test_mode: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "testSendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", rssCount: 3,
+  news_auto_triggers_test_mode: run({ file: "news_aitimes_rss.gs", fn: "testSendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", comCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
-  // GeekNews 시트 탭: 처음 실행(탭 생성) / 이미 있는 글은 건너뜀 / kr 프로젝트에서만 / 테스트 모드는 쓰지 않음 / RSS 실패해도 AI타임스 수집은 계속
-  geek_first: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2 }),
-  geek_existing: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2, geekExisting: [38001, 38002] }),
-  geek_com_project: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="com";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2 }),
-  geek_test_mode: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", rssCount: 2 }),
-  geek_rss_fails: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2, geekStatus: 503 }),
+  // GeekNews는 같은 시트에 기록한다: 처음 실행 / 이미 있는 글은 건너뜀 / 한 사이트만 지정하면 건너뜀 / 테스트 모드는 쓰지 않음 / RSS 실패해도 AI타임스 수집은 계속
+  geek_first: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2 }),
+  geek_existing: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2,
+    tabRows: { GeekNews: [38001, 38002].map(i => ["2026-11-20 09:00", "t", `https://news.hada.io/topic?id=${i}`, "s", ""]) } }),
+  geek_only_site: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: { ...PROD, AITIMES_SITE: "kr" }, sheetName: "전송기록", rssCount: 2 }),
+  geek_test_mode: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", rssCount: 2, comCount: 2 }),
+  geek_rss_fails: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 2, geekStatus: 503 }),
+  // 시트 시험 함수: '테스트_' 탭에만 기록(운영 탭·슬랙·트리거·중복 방지 기록은 그대로), 다시 실행하면 탭에 없는 기사만 더한다
+  news_tab_test: run({ file: "news_aitimes_rss.gs", fn: "testCollectNewsToTestTabs", props: { ...PROD, sentArticleKeys: '["kr101"]' }, sheetName: "전송기록",
+    rows: [["2026-11-20 09:00", "운영 행", "https://www.aitimes.com/news/articleView.html?idxno=999", "", ""]], rssCount: 3, comCount: 3,
+    triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
+  news_tab_test_again: run({ file: "news_aitimes_rss.gs", fn: "testCollectNewsToTestTabs", props: PROD, sheetName: "전송기록", rssCount: 4, comCount: 3,
+    tabRows: { "테스트_인공지능신문": [101, 102, 103].map(i => ["x", "t", `https://www.aitimes.kr/news/articleView.html?idxno=${i}`, "", ""]) } }),
+  // 한 스프레드시트의 매체별 탭(인공지능신문·AI TIMES·GeekNews)에: 같은 기사 번호(101~103)가 두 사이트에 있어도 서로 가리지 않는다
+  news_both_sites: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "전송기록", rssCount: 3, comCount: 3, comBase: 100 }),
+  // 인공지능신문 탭에 101번이 이미 있으면 그 탭에서만 건너뛰고, AI TIMES 탭의 101번은 기록한다. 웹훅 속성이 없어도 시트 기록은 된다
+  news_both_sites_existing: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "전송기록", rssCount: 3, comCount: 3, comBase: 100, geekIds: [],
+    tabRows: { "인공지능신문": [["2026-11-20 09:00", "기존", "https://www.aitimes.kr/news/articleView.html?idxno=101", "", ""]] } }),
+  // 한 사이트의 RSS가 실패해도 다른 사이트는 기록한다
+  news_kr_down: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "전송기록", rssCount: 0, comCount: 2, geekIds: [] }),
   // 새 기사 14건: 슬랙에는 최신 10건만, 나머지 4건은 시트에만
-  news_default: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr";', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
-  news_overflow: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr"; var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
-  news_overflow_second_run: run({ file: "news_aitimes_rss.gs", extra: 'var DEFAULT_SITE="kr"; var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: { ...PROD, sentArticleIds: JSON.stringify(Array.from({ length: 14 }, (_, k) => String(101 + k))) }, sheetName: "전송기록", rssCount: 14 }),
+  news_default: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
+  news_overflow: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
+  news_overflow_second_run: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "sendAiTimesNews", props: { ...PROD, sentArticleKeys: JSON.stringify(Array.from({ length: 14 }, (_, k) => "kr" + (101 + k))) }, sheetName: "전송기록", rssCount: 14 }),
   swea_sat_test: run({ file: "coding_swea.gs", fn: "sendDailySWEA", props: { ...PROD, ...TEST }, now: SAT, rows: SW, sheetName: "SWEA" }),
 };
 console.log(JSON.stringify(res));

@@ -69,7 +69,7 @@ def test_contest_test_mode_without_test_webhook_sends_nothing(r):
 def test_news_normal_vs_test(r):
     n, t = r["news_normal"], r["news_test"]
     assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 5 and len(n["appended"]) == 5
-    assert "sentArticleIds" in n["propSets"]
+    assert "sentArticleKeys" in n["propSets"]
     assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 3        # 이미 보낸 기사여도 최신 3건
     assert all("[TEST]" in p["text"] for p in t["posts"]) and t["appended"] == [] and t["propSets"] == []
 
@@ -112,11 +112,11 @@ def test_test_function_missing_test_webhook_sends_nothing(r):
 def test_setup_news_triggers_replaces_only_own_clock_triggers(r):
     x = r["news_setup_triggers"]
     assert sorted(x["deleted"]) == ["fetchAITimesAndSendToSlack/CLOCK", "sendAiTimesNews/CLOCK"]     # 다른 함수·다른 유형은 그대로
-    assert len(x["created"]) == 15 and {c["fn"] for c in x["created"]} == {"sendAiTimesNews"}
+    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"sendAiTimesNews"}
     assert {c["hour"] for c in x["created"]} == {9, 13, 18}
-    assert {c["day"] for c in x["created"]} == {"MON", "TUE", "WED", "THU", "FRI"}                   # 평일만, 주말 없음
-    assert len({(c["day"], c["hour"]) for c in x["created"]}) == 15                                   # 중복 없음
-    assert any("15개 생성" in l for l in x["logs"])
+    assert {c["day"] for c in x["created"]} == {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}     # 매일: 전체 기사 피드는 1~3일치뿐이라 주말에 쉬면 그 기사를 놓친다
+    assert len({(c["day"], c["hour"]) for c in x["created"]}) == 21                                   # 중복 없음
+    assert any("21개 생성" in l for l in x["logs"])
     assert {c["near"] for c in x["created"]} == {0}                                                   # 정시 ±15분(봇 게시 09:20·13:20·18:20보다 앞)
 
 
@@ -140,50 +140,85 @@ def test_news_overflow_not_reposted_next_run(r):
 
 def test_news_rows_have_collected_time_title_link_and_summary(r):
     for key in ("news_normal", "news_overflow"):
-        assert r[key]["appended"] and all(len(row) == 4 for row in r[key]["appended"]), key   # 수집시간, 제목, 주소, 요약(RSS 설명)
-        assert all(row[3] for row in r[key]["appended"]), key
+        assert r[key]["appended"] and all(len(row) == 5 for row in r[key]["appended"]), key   # 수집시간, 제목, 주소, 요약(RSS 설명), 발행시각
+        assert all(row[3] and row[4] == "2026-11-21 12:00" for row in r[key]["appended"]), key   # 발행시각은 RSS pubDate를 한국 시각으로
 
 
 def test_news_default_records_sheet_only_and_does_not_post_to_slack(r):
     """기본값(MAX_SLACK_POSTS=0): 슬랙에는 올리지 않고 시트에만 기록. 채널에는 봇이 정리해서 올린다."""
     x = r["news_default"]
     assert x["posts"] == []
-    assert len(x["appended"]) == 14 and all(len(row) == 4 for row in x["appended"])
-    assert "sentArticleIds" in x["propSets"]                                            # 다음 실행에서 중복 기록 방지
+    assert len(x["appended"]) == 14 and all(len(row) == 5 for row in x["appended"])
+    assert "sentArticleKeys" in x["propSets"]                                            # 다음 실행에서 중복 기록 방지
     assert any("슬랙 0건, 시트에만 기록 14건" in l for l in x["logs"])
 
 
 def test_news_run_auto_refreshes_triggers_once_after_new_code(r):
     first, again, test = r["news_auto_triggers_first"], r["news_auto_triggers_again"], r["news_auto_triggers_test_mode"]
-    assert len(first["created"]) == 15 and first["deleted"] == ["sendAiTimesNews/CLOCK"]      # 자기 트리거만 교체, 다른 함수는 그대로
+    assert len(first["created"]) == 21 and first["deleted"] == ["sendAiTimesNews/CLOCK"]      # 자기 트리거만 교체, 다른 함수는 그대로
     assert "TRIGGERS_VERSION" in first["propSets"] and any("자동 갱신" in l for l in first["logs"])
     assert again["created"] == [] and again["deleted"] == []                                    # 이미 최신이면 건드리지 않음
     assert test["created"] == [] and test["deleted"] == []                                      # 테스트 실행은 트리거를 바꾸지 않음
 
 
-# ---------------------------------------------------------------- GeekNews → 시트 탭
-def test_geeknews_first_run_creates_tab_and_records_newest_last(r):
-    x = r["geek_first"]
-    assert x["insertedSheets"] == ["GeekNews"]
-    header, *rows = x["geekAppended"]
-    assert header == ["수집시간", "기사 제목", "주소", "요약", "발행시각"]
-    assert [row[2] for row in rows] == [f"https://news.hada.io/topic?id={i}" for i in (38003, 38002, 38001)]   # 오래된 글부터
-    assert rows[0][1] == "GeekNews 글 38003 & 테스트"                                        # CDATA·엔티티 처리
-    assert rows[0][3] == "AI 에이전트 로 일하는 방식이 바뀜 두 번째 항목 38003" and "utm" not in rows[0][2]
-    assert rows[0][4].startswith("2026-12-01T15:")                                           # 발행시각 기록
-    assert any("GeekNews 새 글 3건" in l for l in x["logs"]) and any("SHEET_CSV_NEWS_GEEKNEWS" in l for l in x["logs"])
-    assert x["posts"] == []                                                                  # 슬랙에는 올리지 않음
+# ---------------------------------------------------------------- 한 스프레드시트의 매체별 탭
+def test_each_source_goes_to_its_own_tab_with_header_and_five_columns(r):
+    x = r["news_both_sites"]
+    assert set(x["byTab"]) == {"전송기록", "인공지능신문", "GeekNews"}                         # AI TIMES는 예전 탭 이름('전송기록')이 남아 있으면 그 탭을 쓴다
+    assert x["insertedSheets"] == ["인공지능신문", "GeekNews"] and x["headers"] == ["인공지능신문", "GeekNews"]   # 없는 탭만 만들고 헤더를 적는다
+    assert all("aitimes.com" in row[2] for row in x["byTab"]["전송기록"]) and len(x["byTab"]["전송기록"]) == 3
+    assert all("aitimes.kr" in row[2] for row in x["byTab"]["인공지능신문"]) and len(x["byTab"]["인공지능신문"]) == 3
+    assert all("news.hada.io" in row[2] for row in x["byTab"]["GeekNews"]) and len(x["byTab"]["GeekNews"]) == 3
+    assert all(len(row) == 5 for row in x["appended"])
+    assert x["posts"] == [] and not any("SLACK_WEBHOOK_URL" in l for l in x["logs"])         # 시트에만 기록할 때는 웹훅이 필요 없다
 
 
-def test_geeknews_skips_ids_already_in_sheet(r):
+def test_geeknews_newest_last_and_published_time_formatted(r):
+    geek = r["geek_first"]["byTab"]["GeekNews"]
+    assert [row[2] for row in geek] == [f"https://news.hada.io/topic?id={i}" for i in (38003, 38002, 38001)]   # 오래된 글부터
+    assert geek[0][1] == "GeekNews 글 38003 & 테스트"                                        # CDATA·엔티티 처리
+    assert geek[0][3] == "AI 에이전트 로 일하는 방식이 바뀜 두 번째 항목 38003" and "utm" not in geek[0][2]
+    assert geek[0][4] == "2026-12-01 15:33"                                                  # 발행시각(ISO)을 한국 시각 'yyyy-MM-dd HH:mm'으로
+    assert any("GeekNews 새 글 3건" in l for l in r["geek_first"]["logs"]) and r["geek_first"]["posts"] == []   # 슬랙에는 올리지 않음
+
+
+def test_geeknews_skips_links_already_in_its_tab(r):
     x = r["geek_existing"]
-    assert x["insertedSheets"] == [] and [row[2] for row in x["geekAppended"]] == ["https://news.hada.io/topic?id=38003"]
+    assert [row[2] for row in x["byTab"]["GeekNews"]] == ["https://news.hada.io/topic?id=38003"]      # byTab은 이번에 새로 쓴 행만 and x["insertedSheets"] == ["인공지능신문"]
 
 
-def test_geeknews_only_in_kr_project_not_in_test_mode_and_failure_does_not_stop_aitimes(r):
-    assert r["geek_com_project"]["geekAppended"] == [] and r["geek_com_project"]["insertedSheets"] == []   # 중복 수집 방지
+def test_single_site_property_skips_geeknews_and_test_mode_writes_nothing_and_failure_does_not_stop_others(r):
+    assert "GeekNews" not in r["geek_only_site"]["byTab"]                                    # AITIMES_SITE로 한 사이트만 돌릴 때는 GeekNews도 건너뜀
     t = r["geek_test_mode"]
-    assert t["geekAppended"] == [] and t["insertedSheets"] == []                              # 테스트 모드는 시트를 바꾸지 않음
+    assert t["appended"] == [] and t["insertedSheets"] == [] and t["propSets"] == [] and len(t["posts"]) == 2   # 테스트 모드는 시트·탭·기록을 바꾸지 않음
     f = r["geek_rss_fails"]
-    assert f["geekAppended"] == [] and any("GeekNews RSS 실패" in l for l in f["logs"])
-    assert len(f["appended"]) == 2                                                           # AI타임스 기록은 그대로
+    assert "GeekNews" not in f["byTab"] and any("GeekNews RSS 실패" in l for l in f["logs"])
+    assert len(f["byTab"]["인공지능신문"]) == 2                                              # 인공지능신문 기록은 그대로
+
+
+def test_same_article_numbers_in_two_sources_do_not_collide_and_dedupe_is_per_tab(r):
+    ex = r["news_both_sites_existing"]                                                       # 인공지능신문 탭에 101만 있다
+    kr = {row[2] for row in ex["byTab"]["인공지능신문"]}
+    assert "https://www.aitimes.kr/news/articleView.html?idxno=101" not in kr and len(kr) == 2   # 101은 건너뜀(102·103만 새로 기록)
+    assert "https://www.aitimes.com/news/articleView.html?idxno=101" in {row[2] for row in ex["byTab"]["전송기록"]}   # 번호가 같아도 AI TIMES 탭의 101은 기록
+
+
+def test_one_site_failing_does_not_stop_the_other(r):
+    x = r["news_kr_down"]
+    assert [row[2] for row in x["appended"]] == ["https://www.aitimes.com/news/articleView.html?idxno=102", "https://www.aitimes.com/news/articleView.html?idxno=101"]
+    assert any("모든 RSS 경로가 실패" in l for l in x["logs"])
+
+
+def test_sheet_test_function_writes_only_prefixed_tabs_and_changes_nothing_else(r):
+    x = r["news_tab_test"]
+    assert set(x["byTab"]) == {"테스트_인공지능신문", "테스트_AI TIMES", "테스트_GeekNews"}      # 운영 탭('전송기록')은 건드리지 않는다
+    assert set(x["insertedSheets"]) == set(x["byTab"]) and set(x["headers"]) == set(x["byTab"])
+    assert len(x["byTab"]["테스트_인공지능신문"]) == 3                                          # 운영 속성의 중복 방지 기록(kr101)과 무관하게 3건 모두 기록
+    assert x["posts"] == [] and x["propSets"] == [] and x["created"] == [] and x["deleted"] == []   # 슬랙·속성·트리거는 그대로
+    assert any("시트 테스트" in l for l in x["logs"]) and any("운영 탭은 그대로" in l for l in x["logs"])
+
+
+def test_sheet_test_function_adds_only_new_articles_when_run_again(r):
+    x = r["news_tab_test_again"]
+    assert [row[2] for row in x["byTab"]["테스트_인공지능신문"]] == ["https://www.aitimes.kr/news/articleView.html?idxno=104"]   # 탭에 없는 새 기사만
+    assert x["posts"] == [] and x["propSets"] == []

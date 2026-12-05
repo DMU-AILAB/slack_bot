@@ -47,3 +47,30 @@ def test_flag_beats_per_channel_overrides_from_environment():
 def test_custom_test_channel_name():
     r = run(["--test"], {"TEST_CHANNEL_NAME": "내-테스트"})
     assert set(r["channels"].values()) == {"내-테스트"}
+
+
+SHEET_CODE = r"""
+import json, sys
+argv = sys.argv[1:]
+from src import testmode
+testmode.apply(argv)
+from src import config
+print(json.dumps({"inai": config.sheet_url("news_inai"), "contest": config.sheet_url("contest")}))
+"""
+
+
+def _sheet(args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CHANNEL_NAME", "BOT_DATA", "TEST_CHANNEL", "SHEET_CSV", "TEST_SHEET"))}
+    env.update({"SHEET_CSV_NEWS_INAI": "https://example.test/prod-inai.csv", "SHEET_CSV_CONTEST": "https://example.test/prod-contest.csv",
+                "TEST_SHEET_CSV_NEWS_INAI": "https://example.test/test-inai.csv"})
+    p = subprocess.run([sys.executable, "-c", SHEET_CODE, *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def test_test_sheet_address_replaces_only_with_test_flag_and_only_that_sheet():
+    prod = _sheet([])
+    assert prod["inai"] == "https://example.test/prod-inai.csv"                       # --test 없이는 운영 시트
+    t = _sheet(["--test"])
+    assert t["inai"] == "https://example.test/test-inai.csv"                          # --test 에서만 시험용 시트
+    assert t["contest"] == "https://example.test/prod-contest.csv"                    # 시험용 주소를 정하지 않은 시트는 그대로

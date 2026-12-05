@@ -1,7 +1,7 @@
 """뉴스 RSS 직접 수집: 봇이 켜져 있는 동안 정해진 간격으로 피드를 읽어 data/news_feed.json 에 쌓는다.
 
 - 수집 스크립트(Apps Script)와 슬랙 채널 기록은 보완용으로 계속 읽는다(indexer가 주소로 합침).
-- 매체별 간격과 건수: GeekNews·인공지능신문 30분(피드 전체), AI타임스 60분(최신 40건).
+- 매체별 간격과 건수: GeekNews 30분(피드 전체), 인공지능신문 30분(최신 50건), AI타임스 60분(최신 40건).
   GeekNews 피드는 한 번에 최대 20건(약 6시간분)이고 인자로 늘릴 수 없어서 자주 읽는다.
 - 정리(digest) 직전에는 간격과 상관없이 전부 한 번씩 강제로 읽는다(poll_once(force=True)).
 - 기사 기준 시각은 '처음 본 시각'이다. 한 매체를 처음 읽을 때는 기존 글이 쏟아져 들어오는 것을 막으려고
@@ -40,7 +40,7 @@ class Feed:
 
 FEEDS = [
     Feed("GeekNews", "https://news.hada.io/rss/news", "atom", 30, 20),
-    Feed("인공지능신문", "https://www.aitimes.kr/rss/S1N4.xml", "rss", 30, 20, host="www.aitimes.kr"),
+    Feed("인공지능신문", "https://www.aitimes.kr/rss/allArticle.xml", "rss", 30, 50, host="www.aitimes.kr"),   # 전체 기사 피드(섹션 피드 S1N4는 기사의 약 4%만 담는다)
     Feed("AI TIMES", "https://www.aitimes.com/rss/allArticle.xml", "rss", 60, 40, host="www.aitimes.com"),
 ]
 SUMMARY_MAX = 300
@@ -178,7 +178,7 @@ def poll_once(*, force: bool = False, now: float | None = None) -> dict[str, int
                 result[feed.name] = -1
                 continue
             _backoff.pop(feed.name, None)
-            first = feed.name not in st["seeded"]
+            first = st["seeded"].get(feed.name) != feed.url          # 처음 읽는 매체이거나 읽는 주소가 바뀌었을 때(밀려 들어오는 옛 글을 지금 시각으로 찍지 않으려고 발행 시각을 쓴다)
             new = 0
             for it in items:
                 if it["url"] in st["items"]:
@@ -188,7 +188,7 @@ def poll_once(*, force: bool = False, now: float | None = None) -> dict[str, int
                     continue                                              # 발행이 보관 기한보다 오래된 글은 새 글이 아니므로 저장하지 않는다(매번 새 글로 되살아나는 것 방지)
                 st["items"][it["url"]] = {**it, "collected_epoch": int(min(pub, now) if first else now)}
                 new += 1
-            st["seeded"][feed.name] = True
+            st["seeded"][feed.name] = feed.url
             changed = changed or new > 0 or first
             result[feed.name] = new
         stale = [u for u, v in st["items"].items() if v.get("collected_epoch", 0) < cutoff]

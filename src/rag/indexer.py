@@ -135,19 +135,22 @@ def _news_key(url: str) -> str:
     return f"geek{t[1]}" if t else url_key(url)
 
 
+def _news_rec(r) -> dict:
+    """시트 한 행 → 기사 기록. 기준 시각은 발행시각이 있으면 그것, 없으면 수집시간(옛 행)."""
+    t = r.published_at or r.collected_at
+    return {"title": r.title, "url": r.url, "summary": r.summary, "source_name": r.source_name,
+            "published_epoch": int(t.timestamp()) if t else 0, "truncated": False, "topic_id": ""}
+
+
 def index_news() -> str:
     recs: dict[str, dict] = {}
-    for key in ("news_inai", "news_aitimes", "news_geeknews"):
+    for key in ("news_inai", "news_aitimes", "news_geeknews"):             # 한 파일의 탭 세 개(탭마다 CSV 주소가 다르다)
         u = config.sheet_url(key)
         if not u:
             continue
         try:
             for r in sheets.parse_news_rows(sheets.fetch_csv(u)):
-                t = r.collected_at   # 시트 기사의 기준 시각은 수집시간
-                recs[_news_key(r.url)] = {
-                    "title": r.title, "url": r.url, "summary": r.summary, "source_name": r.source_name,
-                    "published_epoch": int(t.timestamp()) if t else 0, "truncated": False, "topic_id": "",
-                }
+                recs[_news_key(r.url)] = _news_rec(r)
         except Exception as e:  # 한 시트 실패가 전체를 막지 않게
             log.warning("소식 시트 %s 읽기 실패: %s", key, type(e).__name__)
 

@@ -149,17 +149,16 @@ cp .env.example .env && chmod 600 .env
 
 ## 4. 수집 스크립트(Apps Script) 운영
 
-### 4.1 프로젝트 5개
+### 4.1 프로젝트 4개
 
 | 프로젝트 폴더(`app_script/projects/`) | 연결된 시트 | 코드 파일 | 진입 함수 | 일정 |
 |---|---|---|---|---|
 | `contest` | `2-공모전` | `contest_linkareer.gs` | `fetchAndSendContestToSlack` | 트리거 기반(수집 기록상 매일 12:40경). **편집기에서 확인** |
 | `programmers` | `코딩-테스트 (Programmers)` | `coding_programmers.gs` | `sendDailyProgrammers` | **화·금**에만 발송(함수가 요일 검사) |
 | `swea` | `코딩-테스트 (SWEA)` | `coding_swea.gs` | `sendDailySWEA` | **월·목**에만 발송(함수가 요일 검사) |
-| `aitimes_kr` | `인공지능-소식 (인공지능신문)` | `news_aitimes_rss.gs` (+`site.gs`) | `sendAiTimesNews` | **평일 09·13·18시**(아래 4.4) |
-| `aitimes_com` | `인공지능-소식 (AI TIEMS)` | `news_aitimes_rss.gs` (+`site.gs`) | `sendAiTimesNews` | **평일 09·13·18시**(아래 4.4) |
+| `news` | 뉴스 스프레드시트 한 파일(탭: `인공지능신문`·`AI TIMES`·`GeekNews`) | `news_aitimes_rss.gs` | `sendAiTimesNews` | **매일 09·13·18시**(아래 4.4) |
 
-- 뉴스 두 프로젝트는 **같은 코드**이고, `deploy.sh`가 프로젝트마다 `site.gs`(`DEFAULT_SITE = "kr"|"com"`)를 만들어 구분합니다.
+- 뉴스는 **프로젝트 하나·스프레드시트 한 파일**이고, 매체마다 자기 **탭**에 기록합니다(`인공지능신문`·`AI TIMES`·`GeekNews`, 없으면 스크립트가 만듭니다). 예전에는 인공지능신문용·AI타임스용 파일과 프로젝트가 따로였습니다(`aitimes_kr`, `aitimes_com`). 봇은 `.env`에서 **탭마다의 CSV 주소**(`SHEET_CSV_NEWS_INAI`, `SHEET_CSV_NEWS_AITIMES`, 선택 `SHEET_CSV_NEWS_GEEKNEWS`, 탭마다 gid가 다릅니다)를 읽습니다. 'AI TIMES' 탭이 아직 없고 예전 탭 이름 `전송기록`이 있으면 그 탭을 AI TIMES 탭으로 씁니다.
 - 프로그래머스·SWEA는 시트의 `완료여부`가 `완료`가 아닌 **첫 행**이 다음 문제이고, **전송에 성공한 뒤에만 `완료`로 표시**합니다. 수동으로 운영 함수를 실행하면 문제가 소진되므로 **시험은 반드시 `test…` 함수로** 하세요.
 
 ### 4.2 스크립트 속성 (각 프로젝트의 프로젝트 설정 → 스크립트 속성)
@@ -169,7 +168,7 @@ cp .env.example .env && chmod 600 .env
 | `SLACK_WEBHOOK_URL` | 운영 채널 웹훅 (코드에 직접 쓰지 않음) |
 | `SLACK_WEBHOOK_URL_TEST` | 테스트 채널 웹훅 (`test…` 함수가 사용) |
 | `TEST_MODE` | `true`이면 **트리거 실행까지** 테스트 모드가 됩니다. 평소에는 설정하지 말고 `test…` 함수를 쓰세요 |
-| `AITIMES_SITE` | (선택) 뉴스 사이트 지정. 보통 `site.gs`로 충분 |
+| `AITIMES_SITE` | (선택) 뉴스 `kr` 또는 `com` 한 곳만 수집(문제 확인용). 비우면 인공지능신문·AI타임스·GeekNews를 모두 수집 |
 
 ### 4.3 코드 배포 (clasp, 로컬 → 구글)
 Apps Script 코드는 **이 저장소의 `app_script/*.gs`가 원본**입니다. 편집기에서 직접 고치면 다음 배포 때 사라지거나 충돌합니다.
@@ -179,22 +178,30 @@ npm install -g @google/clasp
 clasp login                 # 동아리 계정으로 로그인(브라우저 승인). 토큰은 ~/.clasprc.json — 커밋 금지
 # Apps Script API 사용 설정: https://script.google.com/home/usersettings 에서 켜기
 ```
-1. 프로젝트별 **스크립트 ID**를 편집기의 *프로젝트 설정 → 스크립트 ID*에서 복사해 `app_script/projects/<이름>/.clasp.json`에 `{"scriptId":"…","rootDir":"."}` 형식으로 만듭니다(**`.gitignore`로 제외되어 저장소에 없음**, 5개 모두 필요).
-2. 배포: `cd app_script && ./deploy.sh [프로젝트…]` (인자를 생략하면 5개 전체). `DRY=1 ./deploy.sh`는 올리지 않고 파일만 준비합니다.
+1. 프로젝트별 **스크립트 ID**를 편집기의 *프로젝트 설정 → 스크립트 ID*에서 복사해 `app_script/projects/<이름>/.clasp.json`에 `{"scriptId":"…","rootDir":"."}` 형식으로 만듭니다(**`.gitignore`로 제외되어 저장소에 없음**, 4개 모두 필요).
+2. 배포: `cd app_script && ./deploy.sh [프로젝트…]` (인자를 생략하면 4개 전체). `DRY=1 ./deploy.sh`는 올리지 않고 파일만 준비합니다.
 3. **배포 전 점검(권장)**: 프로젝트 폴더에서 `clasp pull`로 편집기 코드를 받아 마지막 배포본과 비교하세요. 편집기에서 직접 고친 내용이 있으면 덮어쓰게 됩니다.
 4. 스크립트 속성은 코드와 별개라 배포해도 유지됩니다.
 5. `clasp run`은 GCP 프로젝트 연결이 필요해서 쓰지 않았습니다. 실행 확인은 편집기에서 함수를 실행하고 **실행 로그**를 봅니다.
 
 ### 4.4 트리거 — ⚠ 인수 시 반드시 확인
 - 트리거는 **편집기(왼쪽 시계 아이콘)에서만** 설정됩니다. `clasp`로 바꿀 수 없습니다.
-- 뉴스 프로젝트는 편집기에서 **`setupNewsTriggers()`를 한 번 실행**하면 평일(월~금) 09·13·18시 트리거 15개를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `logTriggers()`로 현재 트리거 현황을 확인하세요.
+- 뉴스 프로젝트는 편집기에서 **`setupNewsTriggers()`를 한 번 실행**하면 매일(주말 포함) 09·13·18시 트리거 21개를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `logTriggers()`로 현재 트리거 현황을 확인하세요.
 - 구글은 지정 시각 전후 약 15분 안에 실행합니다(`nearMinute(0)`).
-- **코드를 새로 올리면 트리거는 자동으로 갱신됩니다.** 뉴스 스크립트가 실행될 때마다 `TRIGGERS_VERSION`(스크립트 속성)을 확인하고, 시각·요일·방식(`TRIGGER_STYLE`)이 바뀌었으면 스스로 `setupNewsTriggers()`를 실행합니다. 코드 올리기는 `app_script/deploy.sh aitimes_com aitimes_kr`(clasp)이고, 기존 트리거가 다음에 한 번 실행될 때 새 트리거로 교체됩니다. 로그에 `트리거를 최신 설정으로 자동 갱신했습니다`가 나옵니다. 실패하면 편집기에서 `setupNewsTriggers()`를 직접 실행하세요.
+- **코드를 새로 올리면 트리거는 자동으로 갱신됩니다.** 뉴스 스크립트가 실행될 때마다 `TRIGGERS_VERSION`(스크립트 속성)을 확인하고, 시각·요일·방식(`TRIGGER_STYLE`)이 바뀌었으면 스스로 `setupNewsTriggers()`를 실행합니다. 코드 올리기는 `app_script/deploy.sh news`(clasp)이고, 기존 트리거가 다음에 한 번 실행될 때 새 트리거로 교체됩니다. 로그에 `트리거를 최신 설정으로 자동 갱신했습니다`가 나옵니다. 실패하면 편집기에서 `setupNewsTriggers()`를 직접 실행하세요.
+
+### 4.4-1 뉴스 시트 시험 절차 (운영을 건드리지 않고 `#봇-테스트`에서)
+1. 편집기에서 **`testCollectNewsToTestTabs()`** 를 실행합니다. 같은 스프레드시트에 `테스트_인공지능신문`·`테스트_AI TIMES`·`테스트_GeekNews` 탭이 만들어지고 새 코드로 수집한 기사가 쌓입니다(운영 탭·슬랙·트리거·중복 방지 기록은 그대로, 다시 실행하면 새 기사만 더함).
+2. 각 `테스트_…` 탭의 CSV 게시 주소를 `.env`에 `TEST_SHEET_CSV_NEWS_INAI`, `TEST_SHEET_CSV_NEWS_AITIMES`, `TEST_SHEET_CSV_NEWS_GEEKNEWS`로 적습니다(`--test`에서만 운영 주소 대신 쓰임).
+3. `python index.py --test --channel news` 로 시험 인덱스(`data-test/`)를 만들고, `python app.py --test` 를 켠 뒤 `#봇-테스트`에서 뉴스 질문을 해 봅니다. 정기 게시 미리보기는 `python news_digest.py --job lunch --test`, 실제 게시는 `--post`를 더합니다(테스트 채널에만 올라갑니다).
+4. 확인이 끝나면 `테스트_` 탭을 지우고 `.env`의 `TEST_SHEET_CSV_*`를 지웁니다. 슬랙 쪽 시험은 `testSendAiTimesNews()`(테스트 웹훅으로만 전송)입니다.
 
 ### 4.5 뉴스 수집 정책 (중요)
 - RSS의 새 기사를 **모두 시트에 기록**합니다. **슬랙에는 올리지 않습니다**(`MAX_SLACK_POSTS = 0`). 채널에는 **봇이 정기 게시**합니다(5.5). 예전처럼 기사를 바로 올리려면 `MAX_SLACK_POSTS`를 10 정도로 되돌리세요(이때는 정기 게시를 끄는 편이 낫습니다).
 - 슬랙에 올라가는 AI타임스 요약(120자)은 더 이상 생기지 않으므로, 봇은 새 기사의 제목만 알고 본문은 필요할 때 읽습니다(질문당 최대 12건). GeekNews는 별도 앱이 계속 올립니다.
-- 시트 열은 `수집시간 | 기사 제목 | 주소 | 요약`입니다(요약 열은 새 코드부터 기록, 첫 실행에서 헤더를 채움). **기준 시각은 수집시간**이며 발행일은 기록하지 않습니다(월요일 아침 실행분에는 주말 기사가 월요일 시각으로 들어감).
+- 시트 열은 `수집시간 | 기사 제목 | 주소 | 요약 | 발행시각`입니다(요약·발행시각 열은 새 코드부터 기록하고, 첫 실행에서 헤더를 채웁니다). 봇은 **발행시각이 있으면 그것을, 없으면(옛 행) 수집시간을 기준 시각**으로 씁니다. 중복 판별은 탭마다 따로 하므로 두 사이트의 기사 번호가 같아도 서로 가리지 않습니다.
+- **수집은 주말에도 합니다.** 전체 기사 피드는 AI타임스 약 1.3일, 인공지능신문 약 2.5일치만 담아서, 평일에만 수집하면 주말 기사를 영영 놓칩니다(2026-11-28·29가 이렇게 비었습니다). 봇의 정기 게시만 평일입니다.
+- 인공지능신문은 예전에 한 섹션 피드(`S1N4`)만 읽어 기사의 약 4%만 모았습니다. 지금은 전체 기사 피드(`allArticle.xml`)를 읽습니다.
 - AI타임스 RSS는 **최신 50건(약 3일치)** 만 유지합니다. **3일 넘게 수집이 멈추면 그 사이 기사는 복구할 수 없습니다.** 2026-10-30~11-21 기사는 이 때문에 영구히 빠졌습니다.
 - 과거 `AI TIEMS` 수집이 몇 주씩 비었던 것은 옛 HTML 스크래핑이 조용히 실패했기 때문으로 **추정**합니다(확정 못 함). 지금은 RSS이며 실패하면 로그를 남깁니다.
 

@@ -94,3 +94,13 @@ def test_contest_host_column_is_read_and_optional():
     assert a[0].host == "선봄(SEONBOM)" and a[0].deadline.isoformat() == "2026-12-14"
     b = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,B 공모전,https://linkareer.com/activity/2,,\n"))
     assert b[0].host == ""                       # 옛 시트(주최 열 없음)도 그대로 읽는다
+
+
+def test_news_rows_read_published_time_and_fall_back_to_collection_time():
+    rows = [
+        {"수집시간": "2026-12-04 9:07", "기사 제목": "발행시각 있음", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1", "요약": "s", "발행시각": "2026-12-03 18:30"},
+        {"수집시간": "2026-12-04 9:07", "기사 제목": "발행시각 없음(옛 행)", "주소": "https://www.aitimes.com/news/articleView.html?idxno=2"},
+    ]
+    a, b = sheets.parse_news_rows(rows)
+    assert (a.published_at.day, a.published_at.hour, a.collected_at.day) == (3, 18, 4) and a.source_name == "인공지능신문"
+    assert b.published_at is None and b.summary == ""                                    # 옛 3열 시트도 그대로 읽는다
