@@ -1,0 +1,16 @@
+■ 공모전 인덱스 (contest)
+  마지막 갱신 2026-12-06 03:25 · 임베딩 bge-m3 · 청크 크기 500자(겹침 50)
+  Document 189개 · 청크 846개
+  출처별:
+    - 링커리어: Document 189개 · 청크 846개
+  항목(section)별 청크: period 196 · overview 189 · prize 169 · eligibility 166 · theme 99 · criteria 27
+  청크 예시 3개 (id · 본문 앞부분 · metadata):
+    [contest:365130:overview:0]
+      본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 주최: 비디에이아이(BDAI) 분야: 과학/공학/기술/IT, 과학/공학, 학술 접수 기…
+      metadata: {'source': '링커리어', 'title': '2027 제 2회 Superb AI X BDAI Vision AI 해커톤', 'url': 'https://linkareer.com/activity/365130', 'section': 'overview', 'deadline_ts': 20270110, 'host': '비디에이아이(BDAI)', 'date': '2026-11-18T12:40:00+09:00'}
+    [contest:365130:eligibility:0]
+      본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 참가 대상: 대학생
+      metadata: {'source': '링커리어', 'title': '2027 제 2회 Superb AI X BDAI Vision AI 해커톤', 'url': 'https://linkareer.com/activity/365130', 'section': 'eligibility', 'deadline_ts': 20270110, 'host': '비디에이아이(BDAI)', 'date': '2026-11-18T12:40:00+09:00'}
+    [contest:365130:prize:0]
+      본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 시상 내역: 기타, 상장 수여
+      metadata: {'source': '링커리어', 'title': '2027 제 2회 Superb AI X BDAI Vision AI 해커톤', 'url': 'https://linkareer.com/activity/365130', 'section': 'prize', 'deadline_ts': 20270110, 'host': '비디에이아이(BDAI)', 'date': '2026-11-18T12:40:00+09:00'}

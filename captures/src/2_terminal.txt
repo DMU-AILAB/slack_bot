@@ -1,0 +1,41 @@
+운영 데이터(읽기 전용 질문 위주)로 실행합니다.
+MCP 도구: 켬(mcp_server.py를 자식 프로세스로 실행)
+질문을 입력하세요. 빈 줄이면 종료합니다.
+
+질문> 대학생이 참가할 수 있는 영상 공모전 알려줘
+경로: parse → contest_prepare → contest_answer → format
+*모집 중인 공모전 2건*  · 마감 임박순
+
+조건: 대학생 · 영상
+
+1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+마감: 12/10(목) · *D-4*
+대상: 누구나
+주최: 춘천MBC
+
+2. *<https://linkareer.com/activity/368502|한국벤처투자 '스타트업에 날개를!' 대국민 AI 영상 공모전>*
+마감: 12/29(화) · *D-23*
+대상: 누구나, 3인 이하 팀
+주최: 한국벤처투자
+
+_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:25_
+
+질문> 춘천MBC AI영상 공모전 마감 며칠 남았어?
+경로: parse → tool_run → format
+MCP 도구: days_left(MCP)
+⏳ *D-4*  ·  12/10(목) 마감
+*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+🔧 MCP `days_left` · 📚 공모전 시트
+
+질문> 그럼 이 공모전 시상 내역은?
+경로: parse → contest_prepare → contest_answer → format
+*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+마감: 12/10(목) · *D-4*
+대상: 누구나
+주최: 춘천MBC
+
+상장 수여
+
+_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:25_
+
+질문>

@@ -1,0 +1,62 @@
+🧪 테스트 모드: 채널 #봇-테스트 · 데이터 data-test/
+MCP 도구: 켬(mcp_server.py를 자식 프로세스로 실행)
+질문을 입력하세요. 빈 줄이면 종료합니다.
+
+질문> 안녕하세요
+경로: parse → format
+안녕하세요! 동아리 채널 자료로 답하는 도우미입니다. 이런 걸 물어보세요.
+• 공모전: `다음 주에 마감되는 공모전`, `대학생이 참가할 수 있는 영상 공모전`, `OO 공모전 시상 내역`
+• 인공지능 소식: `최근 3일 중요한 이슈 3가지`, `엔비디아 관련 소식`
+• 코딩테스트: `오늘의 문제 힌트`
+• 도구: `OO 공모전 마감 며칠 남았어?`, `그 공고 마감 3일 전에 알려줘`(승인 필요)
+_이 답은 자료를 검색하지 않고 바로 드렸습니다(📚 근거 없음)._
+
+질문> 춘천MBC AI영상 공모전 마감 며칠 남았어?
+경로: parse → tool_run → format
+MCP 도구: days_left(MCP)
+⏳ *D-4*  ·  12/10(목) 마감
+*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+🔧 MCP `days_left` · 📚 공모전 시트
+
+질문> 그 공고 마감 3일 전에 알려줘
+경로: parse → tool_run
+MCP 도구: days_left(MCP)
+⏸ *승인이 필요합니다* — 마감 알림 설정
+> *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+> 마감: 12/10(목) · *D-4*
+> 🔔 12/07(월) 오전부터 이 스레드로 알림
+👉 `@봇 승인` 하면 설정하고, `@봇 거부` 하면 설정하지 않습니다. (요청하신 분만 가능)
+
+질문> 승인
+경로: tool_confirm → format
+MCP 도구: days_left(MCP), add_reminder(MCP)·승인됨
+✅ *마감 알림을 설정했습니다*
+*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*  ·  마감: 12/10(목) · *D-4*
+🔔 12/07(월) 오전부터 이 스레드로 알려 드립니다.
+🔧 MCP `days_left` → `add_reminder` ✅승인
+
+질문> 선봄 AI 박람회 마감 5일 전에 알려줘
+경로: parse → tool_run
+MCP 도구: days_left(MCP)
+⏸ *승인이 필요합니다* — 마감 알림 설정
+> *<https://linkareer.com/activity/368357|제1회 선봄 AI 박람회 - AI로 만든 서비스 부업 상품 공모전>*
+> 마감: 12/14(월) · *D-8*
+> 🔔 12/09(수) 오전부터 이 스레드로 알림
+👉 `@봇 승인` 하면 설정하고, `@봇 거부` 하면 설정하지 않습니다. (요청하신 분만 가능)
+
+질문> 거부
+경로: tool_confirm → format
+MCP 도구: days_left(MCP), add_reminder(승인 거부, 실행 안 함)
+❎ 거부했습니다. 변경하지 않았습니다.
+🔧 MCP `days_left` → `add_reminder`(거부, 실행 안 함)
+
+질문> 내 마감 알림 보여줘
+경로: parse → tool_run → format
+MCP 도구: list_reminders(MCP)
+*내 마감 알림 1건*
+1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+    마감: 12/10(목) · *D-4*  →  🔔 12/07(월) 알림
+취소는 `@봇 1번 알림 취소`처럼 말해 주세요.
+🔧 MCP `list_reminders`
+
+질문>
