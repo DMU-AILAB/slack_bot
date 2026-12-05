@@ -11,3 +11,8 @@ def test_strip_mention_middle_and_label():
 
 def test_strip_mention_only_mention_is_empty():
     assert app.strip_mention("<@U0ABC123>") == ""
+
+
+def test_strip_mention_removes_sent_using_signature_added_for_other_apps():
+    assert app.strip_mention("<@U0ABC123|Inso Bot> 최근 3일 인공지능 소식 알려줘\n*다음을 사용하여 보냄* <@U0AHZPT3YJD|Claude>") == "최근 3일 인공지능 소식 알려줘"
+    assert app.strip_mention("<@U0ABC123> 공모전 뭐 있어? Sent using <@U0AHZPT3YJD|Claude>") == "공모전 뭐 있어?"

@@ -83,7 +83,7 @@ def apply_facets(items: list[dict], facets: dict) -> tuple[list[dict], str]:
 # ---------------------------------------------------------------- 목록 조립
 def _footer() -> str:
     t = state.last_refresh("contest")
-    return f"_근거: 동아리 공모전 시트 · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}_"
+    return f"_📚 근거: 동아리 공모전 시트 · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}_"
 
 
 def unique_by_activity(results: list[tuple], limit: int) -> list[tuple[dict, float]]:
@@ -180,7 +180,7 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
     if cq.aspects and "period" not in cq.aspects and cq.topic and not cq.facets:
         note = "질문에 맞는 공모전 이름을 찾지 못해 모집 중인 공고를 보여 드립니다. 공모전 이름을 함께 알려 주세요."
     elif uniq and cq.topic and uniq[0][1] > LOW_RELEVANCE_DISTANCE and not cq.facets:
-        note = "정확히 맞는 공고는 없고, 가장 가까운 공고는 아래와 같습니다."
+        note = "정확히 맞는 공고는 자료에서 찾지 못했습니다. 가장 가까운 공고를 아래에 보여 드립니다."
     if by_prize:
         n_amt = sum(1 for i in items if prize_amount(i["prize"]))
         extra = ("상금 금액이 확인되는 공고가 없어 마감 임박순으로 보여 드립니다." if not n_amt else

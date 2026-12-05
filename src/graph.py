@@ -103,6 +103,8 @@ def parse(s: BotState) -> dict:
     out.update(channel=p.channel, q=p.question, candidates=p.candidates, unsupported=p.unsupported)
     if p.unsupported:
         out["answer"] = router.unsupported_text(p.unsupported)
+    elif p.chat:                                   # 인사·도움말: 자료를 검색하지 않고 바로 답한다
+        out["answer"] = router.chat_text()
     return out
 
 

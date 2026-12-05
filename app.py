@@ -33,11 +33,12 @@ _seen: "OrderedDict[str, float]" = OrderedDict()   # 슬랙 재전송 이벤트 
 
 
 _MENTION = re.compile(r"<@[UW][A-Z0-9]+(?:\|[^>]*)?>")
+_SENT_USING = re.compile(r"\*?\s*(?:다음을 사용하여 보냄|Sent using)\s*\*?", re.I)      # 다른 앱이 사용자 대신 보낸 메시지에 슬랙이 붙이는 문구(질문이 아니다)
 
 
 def strip_mention(text: str) -> str:
-    """'<@U123> 질문' → '질문'. 질문 안의 다른 사용자 멘션도 지운다."""
-    return re.sub(r"\s+", " ", _MENTION.sub(" ", text)).strip()
+    """'<@U123> 질문' → '질문'. 질문 안의 다른 사용자 멘션과, 다른 앱이 대신 보냈다는 서명 문구('다음을 사용하여 보냄')도 지운다."""
+    return re.sub(r"\s+", " ", _SENT_USING.sub(" ", _MENTION.sub(" ", text))).strip()
 
 
 def _duplicate(key: str) -> bool:

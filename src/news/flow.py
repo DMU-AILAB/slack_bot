@@ -32,7 +32,7 @@ def _footer(nq: NewsQuery) -> str:
         last[s] = max(last.get(s, 0), int(m.get("published_epoch", 0)))
     t = state.last_refresh("news")
     srcs = " · ".join(f"{s} {_fmt_day(e)}" for s, e in sorted(last.items()))
-    return (f"_근거 기간 {nq.since:%m/%d}~{nq.until:%m/%d} · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}"
+    return (f"_📚 근거 기간 {nq.since:%m/%d}~{nq.until:%m/%d} · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}"
             f" · 매체별 마지막 기사 {srcs}_")
 
 

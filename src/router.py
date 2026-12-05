@@ -21,6 +21,9 @@ KEYWORDS = {
 # 일상어로도 자주 쓰이는 단어. 강한 키워드가 하나도 없을 때는 채널을 단정하지 않고 되묻기 후보로만 쓴다.
 WEAK_KEYWORDS = {"contest": ["참가"], "news": ["발표", "출시"]}
 _NUM_PROBLEM = re.compile(r"\d{2,}\s*번")
+# 인사·고마움·도움말은 자료를 검색하지 않고 바로 답한다(채널 키워드가 하나도 없고 짧을 때만)
+_CHAT = re.compile(r"^(안녕|하이|헬로|hello|hi\b|반가|고마워|감사|수고|ㅎㅇ)|뭘?\s*할\s*수|뭐\s*해\??$|도와\s*줘|도움말|사용법|\bhelp\b", re.I)
+_CHAT_MAX_CHARS = 30
 
 
 @dataclass
@@ -29,6 +32,7 @@ class Parsed:
     question: str
     candidates: list[str] = field(default_factory=list)
     unsupported: str | None = None
+    chat: bool = False             # 인사·도움말: 검색 없이 바로 답한다
 
 
 def _to_hash_form(text: str) -> str:
@@ -61,6 +65,8 @@ def parse(text: str) -> Parsed:
         hits.append("coding")
     if len(hits) == 1:
         return Parsed(hits[0], t)
+    if not hits and len(t) <= _CHAT_MAX_CHARS and _CHAT.search(t):
+        return Parsed(None, t, chat=True)
     if not hits:
         weak = [ch for ch, kws in WEAK_KEYWORDS.items() if any(k in low for k in kws)]
         if weak:
@@ -89,3 +95,13 @@ def ask_text(candidates: list[str]) -> str:
 def unsupported_text(name: str) -> str:
     return (f"`#{name}` 채널은 지원하지 않습니다. 지원 채널은 아래 3개입니다.\n"
             "1. 공모전 (`#2-공모전`)\n2. 인공지능-소식 (`#인공지능-소식`)\n3. 코딩테스트 (`#2026-코딩테스트`)")
+
+
+def chat_text() -> str:
+    """인사·도움말에 검색 없이 하는 답. 무엇을 물을 수 있는지 예시를 보여 준다."""
+    return ("안녕하세요! 동아리 채널 자료로 답하는 도우미입니다. 이런 걸 물어보세요.\n"
+            "• 공모전: `다음 주에 마감되는 공모전`, `대학생이 참가할 수 있는 영상 공모전`, `OO 공모전 시상 내역`\n"
+            "• 인공지능 소식: `최근 3일 중요한 이슈 3가지`, `엔비디아 관련 소식`\n"
+            "• 코딩테스트: `오늘의 문제 힌트`\n"
+            "• 도구: `OO 공모전 마감 며칠 남았어?`, `그 공고 마감 3일 전에 알려줘`(승인 필요)\n"
+            "_이 답은 자료를 검색하지 않고 바로 드렸습니다(📚 근거 없음)._")

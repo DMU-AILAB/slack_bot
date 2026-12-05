@@ -21,3 +21,10 @@ def test_this_week_is_monday_to_today_from_wednesday():
 def test_other_windows_unchanged():
     assert parse_window("오늘 소식", MON)[:2] == (MON, MON)
     assert parse_window("최근 3일", WED)[0] == date(2026, 11, 23)
+
+
+def test_extract_topic_keeps_ai_inside_words_and_drops_existence_words():
+    from src.news.window import extract_topic
+    assert extract_topic("OpenAI 소식 정리해줘") == "OpenAI"                 # 'AI'를 단어 안에서 지워 'Open'이 되던 버그
+    assert extract_topic("에이전트 관련 기사 있어?") == "에이전트"            # '있어'는 주제가 아니다
+    assert extract_topic("AI 뉴스 정리해줘") == "" and extract_topic("AI 에이전트 관련 소식") == "에이전트"   # 독립된 AI는 그대로 뺀다

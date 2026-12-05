@@ -43,3 +43,17 @@ def test_volatile_state_reset_between_requests(graph):
     graph.invoke({"question": "#general a", "today": "2026-11-14"}, c)
     out = graph.invoke({"question": "오늘 올라온 거", "today": "2026-11-14"}, c)
     assert "__interrupt__" in out        # 이전 요청의 answer가 남아 있지 않아 새로 되묻는다
+
+
+# ---------------------------------------------------------------- 인사·도움말은 검색 없이 바로 답한다
+@pytest.mark.parametrize("q", ["안녕하세요", "안녕", "뭘 할 수 있어?", "도움말", "고마워요", "hi"])
+def test_greetings_and_help_answer_without_asking_or_searching(graph, q):
+    out = graph.invoke({"question": q, "user_hash": "u", "today": "2026-12-06"}, {"configurable": {"thread_id": "chat:" + q}})
+    assert "검색하지 않고" in out["answer"] and "📚 근거 없음" in out["answer"]
+    assert not out.get("candidates") or out.get("channel") is None            # 되묻기(채널 선택)로 가지 않는다
+
+
+@pytest.mark.parametrize("q", ["안녕하세요 공모전 알려줘", "고마워 그럼 이번 주 뉴스 정리해줘", "마감 임박한 공모전 도와줘"])
+def test_chat_words_do_not_hijack_real_questions(q):
+    from src import router
+    assert router.parse(q).chat is False

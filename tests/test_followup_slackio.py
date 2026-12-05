@@ -26,3 +26,21 @@ def test_split_message_keeps_code_fences_balanced():
 
 def test_short_message_not_split():
     assert slack_io.split_message("안녕", 3500) == ["안녕"]
+
+
+# ---------------------------------------------------------------- 지시어로 이어 묻기(직전 답이 공고 한 건일 때)
+ONE = [{"id": "1", "title": "춘천MBC AI영상 공모전", "url": "https://linkareer.com/activity/1"}]
+TWO = ONE + [{"id": "2", "title": "선봄 AI 박람회", "url": "https://linkareer.com/activity/2"}]
+
+
+def test_demonstrative_followup_binds_to_the_single_previous_contest():
+    assert followup.resolve("그럼 이 공모전 시상 내역은?", "contest", ONE) == ("contest", "춘천MBC AI영상 공모전 시상 내역은?")
+    assert followup.resolve("그거 참가 자격 알려줘", "contest", ONE) == ("contest", "춘천MBC AI영상 공모전 참가 자격 알려줘")
+    assert followup.resolve("그럼 시상은?", "contest", ONE) == ("contest", "춘천MBC AI영상 공모전 시상은?")
+
+
+def test_demonstrative_followup_does_not_hijack_new_topics_or_ambiguous_lists():
+    assert followup.resolve("그럼 해커톤 공모전 알려줘", "contest", ONE) is None          # 새 주제: 항목을 묻는 말이 아니므로 이어받지 않는다
+    assert followup.resolve("그럼 이 공모전 시상 내역은?", "contest", TWO) is None         # 여러 건이면 어느 것인지 모호(순서로 말해야 함)
+    assert followup.resolve("그럼 두 번째 공고 시상은?", "contest", TWO) == ("contest", "선봄 AI 박람회 시상은?")   # 순서 지시는 그대로 동작
+    assert followup.resolve("그럼 이 공모전 시상 내역은?", None, None) is None
