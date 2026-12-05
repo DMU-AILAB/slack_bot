@@ -85,3 +85,12 @@ def test_news_rows_read_summary_column_and_tolerate_old_three_column_sheets():
 def test_geeknews_sheet_url_is_optional_for_startup():
     from src import config
     assert "SHEET_CSV_NEWS_GEEKNEWS" not in config.APP_REQUIRED and "news_geeknews" in config.SHEET_URL_VARS
+
+
+def test_contest_host_column_is_read_and_optional():
+    head = "수집시간,공모전 제목,주소,시작일,마감일"
+    a = sheets.parse_contest_rows(sheets.parse_csv_text(
+        head + ",주최\n2026-12-02 12:40,A 공모전,https://linkareer.com/activity/1,,2026-12-14,  선봄(SEONBOM) \n"))
+    assert a[0].host == "선봄(SEONBOM)" and a[0].deadline.isoformat() == "2026-12-14"
+    b = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,B 공모전,https://linkareer.com/activity/2,,\n"))
+    assert b[0].host == ""                       # 옛 시트(주최 열 없음)도 그대로 읽는다

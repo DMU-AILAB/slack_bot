@@ -24,11 +24,32 @@ def hooks(x):
 # ---------------------------------------------------------------- 공모전
 def test_contest_normal_mode_unchanged(r):
     x = r["contest_normal"]
-    assert hooks(x) == {"https://hooks.test/PROD"} and len(x["posts"]) == 2      # 1, 2번만 (TRAIN은 단어 경계로 제외)
-    assert len(x["appended"]) == 2 and "sentIdsArray" in x["propSets"]
+    assert hooks(x) == {"https://hooks.test/PROD"} and len(x["posts"]) == 3      # 1, 2, 4번 (TRAIN·그림책은 키워드 없음/단어 경계로 제외)
+    assert len(x["appended"]) == 3 and "sentIdsArray" in x["propSets"]
     by_title = {row[1]: row for row in x["appended"]}
     assert by_title["의료 AI 해커톤"][4] == "2026-11-30"          # API의 recruitCloseAt(ms) → KST 날짜
     assert by_title["데이터 경진대회 (~12/31)"][4] == "2026-12-31"  # API 필드가 없으면 제목의 (~12/31)로 보완
+    assert by_title["의료 AI 해커톤"][5] == "서울대병원"              # F열: 주최(organizationName)
+    assert by_title["LangChain Personal Agent Hackathon"][4] == "2026-12-21"   # 확장한 키워드(Agent, Hackathon)
+    first = next(p["text"] for p in x["posts"] if "의료" in p["text"])
+    assert "마감 11/30(월)" in first and "D-9" in first and "주최 서울대병원" in first   # 슬랙 메시지에 마감·주최
+
+
+def test_contest_syncs_deadline_extension_without_resending(r):
+    x = r["contest_sync"]
+    assert [1, 5, "2026-11-30"] not in x["setValues"] and [2, 5, "2026-11-30"] in x["setValues"]   # 마감 연장 반영
+    assert [2, 6, "서울대병원"] in x["setValues"] and [1, 6, "주최"] in x["setValues"]               # 주최·헤더 보충
+    assert all("의료" not in p["text"] for p in x["posts"])                                          # 이미 보낸 공고는 다시 보내지 않음
+
+
+def test_contest_failure_alert_after_two_consecutive_fails(r):
+    one, two, slack = r["contest_fail_first"], r["contest_fail_second"], r["contest_fail_slack_alert"]
+    assert "failCount" in one["propSets"] and one["mails"] == [] and one["posts"] == []              # 1회 실패는 알리지 않음
+    assert len(two["mails"]) == 1                                                                    # 2회 연속이면 메일
+    assert [p["url"] for p in slack["posts"]] == ["https://hooks.test/ALERT"] and slack["mails"] == []   # 알림 웹훅이 있으면 슬랙
+    assert "-failCount" in r["contest_fail_then_ok"]["propSets"]                                     # 성공하면 횟수 초기화
+    t = r["contest_test_fail"]
+    assert t["mails"] == [] and t["posts"] == [] and "failCount" not in t["propSets"]                # 테스트 모드는 기록·알림 없음
 
 
 def test_contest_test_mode_isolated(r):
@@ -36,7 +57,7 @@ def test_contest_test_mode_isolated(r):
     assert hooks(x) == {"https://hooks.test/TEST"}                                  # 테스트 웹훅으로만
     assert x["posts"] and all("[TEST]" in p["text"] for p in x["posts"])
     assert x["appended"] == [] and x["propSets"] == []                              # 시트·기록 변경 없음
-    assert len(x["posts"]) == 2                                                     # 이미 보낸 ID여도 다시 보냄(중복 무시)
+    assert len(x["posts"]) == 3                                                     # 이미 보낸 ID여도 다시 보냄(중복 무시)
 
 
 def test_contest_test_mode_without_test_webhook_sends_nothing(r):

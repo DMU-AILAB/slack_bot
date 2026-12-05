@@ -91,7 +91,8 @@ CODING_MAX_CODE_CHARS = 20000                                    # 제출 코드
 
 # --- 공모전 ---
 ENRICH_UNKNOWN_DEADLINE = (env("ENRICH_UNKNOWN_DEADLINE", "true") or "true").lower() == "true"
-ENRICH_RECENT_DAYS = 45
+ENRICH_RECENT_DAYS = 45          # 마감일 미상 공고를 '모집 중일 수 있음'으로 보는 기간(검색 필터가 쓴다. 바꾸면 안 됨)
+ENRICH_BACKFILL_DAYS = env_int("ENRICH_BACKFILL_DAYS", 45)   # 마감일이 빈 공고의 상세 페이지를 읽는 범위. 과거 행의 마감일을 한 번 채울 때만 크게(예: 400)
 ENRICH_MAX_PER_RUN = 30
 
 # --- 외부 요청 ---

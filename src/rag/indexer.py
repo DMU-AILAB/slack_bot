@@ -9,7 +9,7 @@ from datetime import timedelta
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src import config
-from src.common.text import date_int, kst_now, kst_today, norm_text, parse_date, url_key
+from src.common.text import date_int, kst_now, kst_today, parse_date, url_key
 from src.rag import state
 from src.rag.store import reset_all, upsert_changed
 from src.sources import feeds, sheets, slack_history, web
@@ -59,7 +59,7 @@ def _oldest(key: str, backfill_days: int) -> str:
 def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str, str, dict]]:
     detail = detail or {}
     sec = detail.get("sections") or {}
-    host, topic = detail.get("host", ""), detail.get("topic", "")
+    host, topic = row.host or detail.get("host", ""), detail.get("topic", "")
     start = row.start or parse_date(detail.get("start"))
     deadline = row.deadline or parse_date(detail.get("deadline"))
     src = row.deadline_source if row.deadline_source != "none" else ("detail" if deadline else "none")
@@ -70,7 +70,8 @@ def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str,
         "start_ts": date_int(start), "deadline_ts": date_int(deadline), "has_deadline": deadline is not None,
         "deadline_source": src, "host": host, "topic": topic, "eligibility": (sec.get("eligibility") or "")[:200],
     }
-    period = f"{start or '?'} ~ {deadline or '확인 필요'}"
+    # 링커리어 API에는 시작일이 없다. 시작일을 모를 때 '? ~ 마감'으로 쓰면 모르는 값이 있는 것처럼 보이므로 마감만 적는다.
+    period = f"{start} ~ {deadline or '확인 필요'}" if start else f"마감 {deadline or '확인 필요'}"
     texts = {
         "overview": f"{row.title}\n주최: {host or '정보 없음'}\n분야: {topic or '정보 없음'}\n접수 기간: {period}\n{detail.get('overview', '')[:300]}",
         "period": f"{row.title}\n접수 기간: {period}\n{sec.get('period', '')}",
@@ -95,7 +96,7 @@ def index_contest() -> str:
         detail = web.cache_get("contests", r.activity_id)
         open_known = r.deadline is not None and r.deadline >= today
         recent_unknown = (config.ENRICH_UNKNOWN_DEADLINE and r.deadline is None and r.collected_at is not None
-                          and (today - r.collected_at.date()).days <= config.ENRICH_RECENT_DAYS)
+                          and (today - r.collected_at.date()).days <= config.ENRICH_BACKFILL_DAYS)
         if not detail and (open_known or (recent_unknown and budget > 0)):
             if recent_unknown:
                 budget -= 1

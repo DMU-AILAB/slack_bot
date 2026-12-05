@@ -1,16 +1,19 @@
 // ============================================================
 // 링커리어 공모전 수집 → 슬랙 전송 + 시트 기록
-// 시트 열: A 수집시간 | B 공모전 제목 | C 주소 | D 시작일 | E 마감일
+// 시트 열: A 수집시간 | B 공모전 제목 | C 주소 | D 시작일(링커리어 API에 없어 비어 있음) | E 마감일 | F 주최
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
 //   SLACK_WEBHOOK_URL : 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
 //   TEST_MODE              : (선택) "true"이면 테스트 모드. 아래 '테스트 모드' 참고
 //   SLACK_WEBHOOK_URL_TEST : (테스트 모드용) 테스트 채널 웹훅 주소
+//   SLACK_WEBHOOK_URL_ALERT: (선택) 수집 실패 알림을 받을 웹훅 주소. 없으면 스크립트 소유자에게 메일
 // ============================================================
 
 var SHEET_NAME = "시트1";               // 기록할 탭 이름. 없으면 활성 시트 사용
-var KEYWORDS_KO = ["인공지능", "데이터"]; // 한글 키워드: 부분 문자열 일치
-var KEYWORDS_EN = ["AI"];               // 영문 키워드: 독립된 단어일 때만 일치 (TRAIN, MAIN 제외)
+// 링커리어 카테고리 35(IT·과학·공학)에서 가져온 공고 중 제목에 아래 말이 있는 것만 보낸다.
+var KEYWORDS_KO = ["인공지능", "데이터", "해커톤", "머신러닝", "딥러닝", "에이전트", "알고리즘", "코딩", "소프트웨어", "프로그래밍", "생성형", "로봇"]; // 부분 문자열 일치
+var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data", "Python", "Coding"];                  // 독립된 단어일 때만 일치 (TRAIN, MAIN 제외)
+var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 보내는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
 
@@ -26,8 +29,12 @@ function fetchAndSendContestToSlack() {
 
     var sheet = getSheet_();
     var activities = fetchActivities_();
-    if (activities === null) return;
+    if (activities === null) { if (!testMode) recordFailure_("링커리어 API 응답 오류(로그 확인)"); return; }
+    if (!testMode) recordSuccess_();
     Logger.log("받은 공고 수: " + activities.length);
+
+    // 이미 기록한 공고의 마감일·주최를 최신 값으로 맞춘다(주최 측이 마감을 연장하는 경우)
+    if (!testMode) syncExistingRows_(sheet, activities);
 
     var matching = activities.filter(function (a) { return isMatch_(a.title || ""); });
     Logger.log("키워드 일치 공고 수: " + matching.length);
@@ -47,13 +54,15 @@ function fetchAndSendContestToSlack() {
 
       var title = (testMode ? "🧪 [TEST] " : "") + (c.title || "새로운 AI/데이터 공모전");
       var dates = extractDates_(c, title);
+      var host = hostOf_(c);
+      var info = infoLine_(dates.end, host);
       var poster = (c.thumbnailImage && c.thumbnailImage.url) ? c.thumbnailImage.url : "https://linkareer.com/favicon.ico";
 
       var ok = postSlack_(webhook, {
         // text는 conversations.history에서 읽을 수 있도록 넣는 대체 문구 (봇 수집용)
-        "text": title + "\n" + link,
+        "text": title + (info ? "\n" + info : "") + "\n" + link,
         "blocks": [
-          { "type": "section", "text": { "type": "mrkdwn", "text": "*" + title + "*" } },
+          { "type": "section", "text": { "type": "mrkdwn", "text": "*" + title + "*" + (info ? "\n" + info : "") } },
           { "type": "image", "title": { "type": "plain_text", "text": "공모전 포스터", "emoji": true }, "image_url": poster, "alt_text": "공모전 포스터" },
           { "type": "actions", "elements": [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기", "emoji": true }, "url": link, "action_id": "button_click" }] }
         ]
@@ -62,11 +71,11 @@ function fetchAndSendContestToSlack() {
 
       if (!testMode) {
         var now = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm");
-        sheet.appendRow([now, title, link, dates.start, dates.end]);
+        sheet.appendRow([now, title, link, dates.start, dates.end, host]);
         sentIds.push(String(c.id));
       }
       sentCount++;
-      Logger.log("✅ 전송·기록: " + title + " | 시작 " + (dates.start || "-") + " 마감 " + (dates.end || "-"));
+      Logger.log("✅ 전송·기록: " + title + " | 마감 " + (dates.end || "-") + " | 주최 " + (host || "-"));
       Utilities.sleep(1500);
     }
 
@@ -77,6 +86,7 @@ function fetchAndSendContestToSlack() {
     Logger.log("■ 완료: 새로 보낸 공고 " + sentCount + "건");
   } catch (e) {
     Logger.log("❌ 에러: " + e.toString());
+    if (!isTestMode_()) recordFailure_(e.toString());
   }
 }
 
@@ -170,7 +180,8 @@ function extractDates_(node, title) {
 function toDateStr_(v) {
   if (v === null || v === undefined || v === "") return "";
   var d;
-  if (typeof v === "number") d = new Date(v < 1e12 ? v * 1000 : v);
+  if (Object.prototype.toString.call(v) === "[object Date]") d = v;
+  else if (typeof v === "number") d = new Date(v < 1e12 ? v * 1000 : v);
   else d = new Date(String(v));
   if (isNaN(d.getTime())) return "";
   return Utilities.formatDate(d, "GMT+9", "yyyy-MM-dd");
@@ -186,6 +197,73 @@ function titleDeadline_(title) {
   var month = Number(m[1]), day = Number(m[2]);
   if (month < curMonth) year += 1;
   return year + "-" + ("0" + month).slice(-2) + "-" + ("0" + day).slice(-2);
+}
+
+// ===================== 마감일·주최 동기화 / 실패 알림 =====================
+function hostOf_(node) {
+  return String(node.organizationName || "").replace(/\s+/g, " ").trim();
+}
+
+// 시트에 있는 공고 중 API(최신 20건)에 다시 나타난 것의 마감일·주최를 갱신한다.
+// 제목의 (~M/D) 추정값으로는 덮어쓰지 않고, API가 준 마감일(recruitCloseAt)만 쓴다.
+function syncExistingRows_(sheet, activities) {
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  if (!sheet.getRange(1, 6).getValue()) sheet.getRange(1, 6).setValue("주최");
+  var rows = sheet.getRange(2, 1, last - 1, 6).getValues();
+  var byLink = {};
+  rows.forEach(function (r, i) { byLink[String(r[2])] = { row: i + 2, end: toDateStr_(r[4]), host: String(r[5] || "") }; });
+  var changed = 0;
+  activities.forEach(function (a) {
+    var cur = byLink["https://linkareer.com/activity/" + a.id];
+    if (!cur) return;
+    var d = extractDates_(a, a.title || "");
+    if (d.source === "api" && d.end && d.end !== cur.end) {
+      sheet.getRange(cur.row, 5).setValue(d.end);
+      Logger.log("🔁 마감일 갱신: " + a.title + " " + (cur.end || "-") + " → " + d.end);
+      changed++;
+    }
+    var h = hostOf_(a);
+    if (h && !cur.host) { sheet.getRange(cur.row, 6).setValue(h); changed++; }
+  });
+  if (changed) Logger.log("시트 갱신 " + changed + "건");
+}
+
+// "마감 12/14(월) · D-9 · 주최 선봄" 한 줄. 날짜가 없으면 주최만.
+function infoLine_(end, host) {
+  var parts = [];
+  if (end) {
+    var m = String(end).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      var wd = ["일", "월", "화", "수", "목", "금", "토"][d.getDay()];
+      var today = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd").split("-");
+      var left = Math.round((d.getTime() - new Date(Number(today[0]), Number(today[1]) - 1, Number(today[2])).getTime()) / 86400000);
+      parts.push("마감 " + m[2] + "/" + m[3] + "(" + wd + ")" + (left > 0 ? " · D-" + left : left === 0 ? " · D-day" : " · 마감됨"));
+    }
+  }
+  if (host) parts.push("주최 " + host);
+  return parts.join(" · ");
+}
+
+function recordSuccess_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("failCount")) props.deleteProperty("failCount");
+}
+
+// 링커리어가 쿼리 해시를 만료시키거나 응답 형식이 바뀌면 조용히 멈추기 쉬워서, 연속 실패 시 알려 준다.
+function recordFailure_(reason) {
+  var props = PropertiesService.getScriptProperties();
+  var n = Number(props.getProperty("failCount") || "0") + 1;
+  props.setProperty("failCount", String(n));
+  Logger.log("⚠ 연속 실패 " + n + "회: " + reason);
+  if (n !== ALERT_AFTER_FAILS && !(n > ALERT_AFTER_FAILS && (n - ALERT_AFTER_FAILS) % 7 === 0)) return;
+  var msg = "⚠ 공모전 수집이 " + n + "회 연속 실패했습니다. 원인: " + String(reason).substring(0, 200) +
+            "\n링커리어 API 쿼리 해시(persistedQuery) 만료나 응답 형식 변경일 수 있습니다. Apps Script 실행 로그를 확인해 주세요.";
+  var alertHook = props.getProperty("SLACK_WEBHOOK_URL_ALERT");
+  if (alertHook) { postSlack_(alertHook, { "text": msg }); return; }
+  try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), "[공모전 수집] 연속 실패", msg); }
+  catch (e) { Logger.log("알림 메일 전송 실패: " + e.toString()); }
 }
 
 // ===================== 테스트 모드 =====================
