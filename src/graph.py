@@ -1,6 +1,7 @@
 """LangGraph 구성 (상세구현명세서 7.3).
 
-START → parse → (unsupported/ambiguous → ask(interrupt) | channel) → contest | news | coding | winners → format → END
+START → parse → (unsupported/ambiguous → ask(interrupt) | channel) → contest | news | coding | winners | tool → format → END
+tool: tool_run → (쓰기 도구면 tool_confirm: 승인 interrupt 후 실행) → format
 
 - 되묻기는 interrupt로 일시 정지하고, 같은 thread_id로 resume한다. 상태는 체크포인터에 저장된다.
 - 상태에는 비밀값(계정, 쿠키)을 넣지 않는다.
@@ -22,6 +23,7 @@ from src.contest.query import analyze as contest_analyze
 from src.followup import resolve as resolve_followup
 from src.news import flow as news_flow
 from src.rag import indexer, state as rstate
+from src.toolbox import flow as tool_flow, route as tool_route
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +64,13 @@ class BotState(TypedDict, total=False):
     entries: list[dict]
     extracted_urls: list[str]
     features: list
+    # 도구(MCP)
+    tool: dict | None
+    pending: dict | None
+    confirm_text: str
+    tool_calls: list[str]
+    slack_channel: str
+    slack_thread: str
 
 
 # 요청마다 초기화할 휘발성 키 (같은 thread_id의 이전 실행 값이 남지 않게)
@@ -70,6 +79,7 @@ VOLATILE = {
     "hint_only": False, "target": None, "problem": {}, "attempt": 0, "approach": "", "code": "", "results": [],
     "verified": None, "last_failure": None, "hint_text": "", "message": None, "topic": "", "queries": [],
     "search_round": 0, "unavailable": False, "to_read": [], "pages": [], "entries": [], "extracted_urls": [], "features": [],
+    "tool": None, "pending": None, "confirm_text": "", "tool_calls": [],
 }
 
 
@@ -81,6 +91,10 @@ def _today(s: BotState) -> date:
 def parse(s: BotState) -> dict:
     out: dict[str, Any] = dict(VOLATILE)
     out["today"] = s.get("today") or kst_today().isoformat()
+    tc = tool_route.detect(s["question"], s.get("last_channel"), s.get("last_results"), _today({**s, "today": out["today"]}))
+    if tc:                                     # 마감 일수·마감 알림·기사 제목 목록은 MCP 도구로 처리한다
+        out.update(channel="tool", tool=tc)
+        return out
     fu = resolve_followup(s["question"], s.get("last_channel"), s.get("last_results"))
     if fu:
         out.update(channel=fu[0], q=fu[1])
@@ -174,6 +188,20 @@ def w_compose(s: BotState) -> dict:
         {"id": e["url"], "title": e["work"], "url": e["url"]} for e in s.get("entries", [])[:8]]}
 
 
+def tool_run(s: BotState) -> dict:
+    kind = (s.get("tool") or {}).get("kind")
+    stale = False
+    if kind in ("days_left", "add_reminder"):
+        stale = not indexer.refresh_if_stale("contest")
+    elif kind == "news_titles":
+        stale = not indexer.refresh_if_stale("news")
+    return {**tool_flow.run(s), "stale": stale, "channel": "contest" if kind in ("days_left", "add_reminder") else "news" if kind == "news_titles" else "tool"}
+
+
+def tool_confirm(s: BotState) -> dict:
+    return tool_flow.confirm(s)
+
+
 def format_answer(s: BotState) -> dict:
     text = s.get("answer") or "답변을 만들지 못했습니다."
     if s.get("stale"):
@@ -187,6 +215,10 @@ def after_parse(s: BotState) -> str:
     if s.get("answer"):
         return "format"
     return s["channel"] if s.get("channel") else "ask"
+
+
+def after_tool_run(s: BotState) -> str:
+    return "tool_confirm" if s.get("pending") else "format"
 
 
 def after_ask(s: BotState) -> str:
@@ -230,11 +262,13 @@ def build_graph(checkpointer=None):
                      ("news_answer", news_answer), ("c_resolve", c_resolve), ("c_fetch", c_fetch), ("c_generate", c_generate),
                      ("c_run", c_run), ("c_compose", c_compose), ("w_queries", w_queries), ("w_search", w_search),
                      ("w_select", w_select), ("w_read", w_read), ("w_extract", w_extract), ("w_synth", w_synth),
-                     ("w_compose", w_compose), ("format", format_answer)]:
+                     ("w_compose", w_compose), ("tool_run", tool_run), ("tool_confirm", tool_confirm), ("format", format_answer)]:
         g.add_node(name, fn)
     g.add_edge(START, "parse")
     g.add_conditional_edges("parse", after_parse, {"format": "format", "ask": "ask", "contest": "contest_prepare",
-                                                    "news": "news_answer", "coding": "c_resolve"})
+                                                    "news": "news_answer", "coding": "c_resolve", "tool": "tool_run"})
+    g.add_conditional_edges("tool_run", after_tool_run, {"tool_confirm": "tool_confirm", "format": "format"})
+    g.add_edge("tool_confirm", "format")
     g.add_conditional_edges("ask", after_ask, {"format": "format", "contest": "contest_prepare",
                                                 "news": "news_answer", "coding": "c_resolve"})
     g.add_conditional_edges("contest_prepare", after_contest_prepare, {"w_queries": "w_queries", "contest_answer": "contest_answer"})

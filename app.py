@@ -66,7 +66,11 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
     try:
         snap = graph.get_state(cfg)
         resume = False
-        if snap.next:  # 되묻기로 멈춰 있는 스레드
+        if snap.next and snap.values.get("pending") and snap.values.get("user_hash") != uh:
+            # 승인 대기 중인 요청은 요청한 사람만 승인·거부할 수 있다(다른 사람의 말은 무시하고 안내만)
+            slack_io.post_answer(client, channel, thread_ts, ack_ts, "이 승인 요청은 요청하신 분만 승인하거나 거부할 수 있습니다.")
+            return
+        if snap.next:  # 되묻기·승인으로 멈춰 있는 스레드
             created = datetime.fromisoformat(snap.created_at) if snap.created_at else None
             age = (datetime.now(timezone.utc) - created).total_seconds() / 60 if created else 0
             if age > config.PENDING_TTL_MIN:
@@ -74,7 +78,8 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
                 graph.update_state(cfg, {"answer": None}, as_node="format")  # 대기 종료
                 return
             resume = True
-        inp = Command(resume=text) if resume else {"question": text, "user_hash": uh, "today": kst_today().isoformat()}
+        inp = Command(resume=text) if resume else {"question": text, "user_hash": uh, "today": kst_today().isoformat(),
+                                                    "slack_channel": channel, "slack_thread": thread_ts}
         interrupt_text = None
         for update in graph.stream(inp, cfg, stream_mode="updates"):
             for node, val in update.items():
@@ -164,6 +169,11 @@ def main() -> int:
     if config.CODING_DAILY_ENABLED:
         from src.coding import daily
         threading.Thread(target=daily.poll_loop, args=(app.client, _sem), daemon=True, name="coding-daily").start()
+    if config.REMINDER_ENABLED:
+        from src.toolbox import reminders
+        threading.Thread(target=reminders.poll_loop, args=(app.client,), daemon=True, name="reminders").start()
+    else:
+        log.info("마감 알림 발송은 꺼져 있습니다 (켜려면 .env에 REMINDER_ENABLED=true)")
     if config.DIGEST_ENABLED:
         from src.news import digest
         threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()
