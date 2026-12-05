@@ -104,7 +104,7 @@
    - `LANGSMITH_API_KEY`, `LANGSMITH_TRACING`
    - `SWEA_ID`, `SWEA_PW` (SWEA 문제 읽기 전용 계정)
    - 수상작 분석: `SEARCH_PROVIDER`(`naver` 또는 `searxng`), `NAVER_CLIENT_ID`와 `NAVER_CLIENT_SECRET`(또는 `SEARXNG_URL`)
-   - `GEN_MODEL` (`gemma3:1b` 또는 `gemma3:4b`), `EMBED_MODEL` (`bge-m3`)
+   - `GEN_MODEL` (`gemma3:1b` 또는 `gemma3:4b`), `EMBED_MODEL` (`bge-m3`). `EMBED_MODEL`을 바꾸면 봇이 다음 갱신 때 인덱스를 자동으로 다시 만듭니다(`data/cache/embed_model.txt`에 만든 모델을 기록)
    - 시트 CSV URL 5개: `SHEET_CSV_CONTEST`, `SHEET_CSV_NEWS_INAI`(인공지능신문), `SHEET_CSV_NEWS_AITIMES`, `SHEET_CSV_CODING_PROGRAMMERS`, `SHEET_CSV_CODING_SWEA`. 이 URL을 아는 사람은 시트를 읽을 수 있으므로 토큰처럼 취급합니다.
 4. 데이터 인덱싱: `python index.py` (처음 한 번. 이후에는 봇이 시작할 때와 질문이 들어왔을 때 필요하면 자동으로 갱신)
 5. 봇 실행: `python app.py`

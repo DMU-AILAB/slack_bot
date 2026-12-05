@@ -66,8 +66,31 @@ def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32
     return len(changed), len(docs)
 
 
+def _stamp_file():
+    return config.CACHE_DIR / "embed_model.txt"
+
+
+def stamped_embed_model() -> str | None:
+    """이 인덱스를 만들 때 쓴 임베딩 모델 이름. 기록이 없으면 None."""
+    try:
+        return _stamp_file().read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def stamp_embed_model() -> None:
+    _stamp_file().parent.mkdir(parents=True, exist_ok=True)
+    _stamp_file().write_text(config.EMBED_MODEL, encoding="utf-8")
+
+
 def reset_all() -> None:
     import shutil
     shutil.rmtree(config.CHROMA_DIR, ignore_errors=True)
     HASH_FILE.unlink(missing_ok=True)
+    _stamp_file().unlink(missing_ok=True)
     get_store.cache_clear()
+    try:                                     # 이미 열려 있던 연결이 지워진 파일을 계속 가리키지 않게 한다
+        from chromadb.api.shared_system_client import SharedSystemClient
+        SharedSystemClient.clear_system_cache()
+    except ImportError:
+        pass

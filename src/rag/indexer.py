@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import threading
 import time
 from dataclasses import asdict
 from datetime import timedelta
@@ -11,7 +12,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from src import config
 from src.common.text import date_int, kst_now, kst_today, parse_date, url_key
 from src.rag import state
-from src.rag.store import reset_all, upsert_changed
+from src.rag.store import reset_all, stamp_embed_model, stamped_embed_model, upsert_changed
 from src.sources import feeds, sheets, slack_history, web
 
 log = logging.getLogger(__name__)
@@ -223,9 +224,30 @@ def index_coding() -> str:
 CHANNELS = {"contest": index_contest, "news": index_news, "coding": index_coding}
 
 
+_model_lock = threading.Lock()
+
+
+def ensure_embedding_model() -> bool:
+    """임베딩 모델이 인덱스를 만들 때와 달라졌으면 벡터를 전부 지우고 처음부터 다시 만들도록 준비한다(True).
+    변경 감지 해시는 문서 내용만 보므로, 이 검사가 없으면 모델을 바꿔도 옛 벡터를 그대로 쓰게 된다.
+    기록이 없으면(이 기능 이전에 만든 인덱스) 지금 모델로 만든 것으로 보고 기록만 남긴다."""
+    with _model_lock:
+        old = stamped_embed_model()
+        if old == config.EMBED_MODEL:
+            return False
+        if old is None:
+            stamp_embed_model()
+            return False
+        log.warning("임베딩 모델이 %s → %s 로 바뀌어 벡터스토어를 처음부터 다시 만듭니다", old, config.EMBED_MODEL)
+        rebuild()
+        stamp_embed_model()
+        return True
+
+
 def refresh_channel(name: str) -> tuple[bool, str]:
     """(성공 여부, 메시지). 실패해도 예외를 밖으로 던지지 않는다."""
     try:
+        ensure_embedding_model()
         msg = CHANNELS[name]()
         state.mark_refreshed(name)
         log.info(msg)
