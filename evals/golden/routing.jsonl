@@ -10,7 +10,6 @@
 {"q": "대학생이 참가할 수 있는 공모전 추천해줘", "channel": "contest", "intent": "search"}
 {"q": "마감된 공모전도 보여줘", "channel": "contest", "intent": "search"}
 {"q": "#공모전 영상 아이디어 대회", "channel": "contest", "intent": "search"}
-{"q": "#2-공모전 상금 큰 거 알려줘", "channel": "contest", "intent": "search"}
 {"q": "공모전 시상 내역 알려줘", "channel": "contest", "intent": "search"}
 {"q": "해커톤 일정 알려줘", "channel": "contest", "intent": "search"}
 {"q": "공공데이터 활용 공모전 참가 자격이 뭐야?", "channel": "contest", "intent": "search"}
@@ -47,3 +46,16 @@
 {"q": "발표 자료 만드는 법 알려줘", "channel": "ask", "note": "'발표'만으로 소식으로 오분류하기 쉬움"}
 {"q": "#잡담 안녕", "channel": "unsupported"}
 {"q": "#general 오늘 뭐해", "channel": "unsupported"}
+{"q": "다음 주에 마감되는 공모전 알려줘", "channel": "contest", "intent": "deadline_soon"}
+{"q": "12월 안에 마감되는 공모전", "channel": "contest", "intent": "deadline_soon"}
+{"q": "오늘 마감인 공모전 있어?", "channel": "contest", "intent": "deadline_soon"}
+{"q": "내일까지 마감되는 공모전", "channel": "contest", "intent": "deadline_soon"}
+{"q": "대학생이 참가할 수 있는 영상 공모전 있어?", "channel": "contest", "intent": "search"}
+{"q": "마감된 AI 공모전도 보여줘", "channel": "contest", "intent": "search"}
+{"q": "#2-공모전 상금 큰 거 알려줘", "channel": "contest", "intent": "search"}
+{"q": "#2-공모전 11월에 마감된 공모전", "channel": "contest", "intent": "deadline_soon"}
+{"q": "#2-공모전 이번 달 마감되는 공모전", "channel": "contest", "intent": "deadline_soon"}
+{"q": "#2-공모전 K-water 공모전 주최가 어디야?", "channel": "contest", "intent": "search"}
+{"q": "#2-공모전 팀으로 참가 가능한 공모전", "channel": "contest", "intent": "search"}
+{"q": "#2-공모전 대학생이 참가할 수 있는 영상 공모전", "channel": "contest", "intent": "search"}
+{"q": "#2-공모전 지난달에 마감된 공모전", "channel": "contest", "intent": "deadline_soon"}
