@@ -131,6 +131,18 @@ def test_eligibility_label(raw, label):
     assert render.eligibility_label(raw) == label
 
 
+def test_detail_text_escapes_slack_characters(seeded):
+    detail = {"host": "A & B", "sections": {"eligibility": "누구나 <개인|팀> 참가"}, "overview": "", "topic": ""}
+    store.upsert_changed("contest", [d for d in contest_docs(row("55", "특수문자 대회", date(2026, 12, 20)), detail)])
+    text, _ = flow.answer("특수문자 대회 참가 자격 알려줘", TODAY)
+    assert "&lt;개인¦팀&gt;" in text and "<개인" not in text
+
+
+def test_render_item_escapes_slack_characters():
+    it = _it("공모전", host="LIG Defense & Aerospace <팀>")
+    assert "주최 LIG Defense &amp; Aerospace &lt;팀&gt;" in render.render_item(it, date(2026, 12, 6))
+
+
 def test_render_item_one_field_per_line():
     it = _it("공모전", elig="누구나", prize="총상금 500만 원 · 대상 1팀", host="한국수자원공사")
     lines = render.render_item(it, date(2026, 12, 6)).split("\n")

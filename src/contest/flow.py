@@ -223,11 +223,11 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
     for k in keys:
         body = docs.get(k) or ""
         if k == "host":
-            text = it["host"]
+            text = escape_slack(it["host"])
         elif not body or (k == "overview" and len(body) < 20) or (k == "prize" and not prize_text_ok(body.split("\n", 1)[-1])):
             text = ""
         else:
-            text = drop_title_lead(section_text(k, body), title)
+            text = escape_slack(drop_title_lead(section_text(k, body), title))
         label = ASPECT_LABEL.get(k, "개요")
         if not text:
             blocks.append(f"*{label}*: 자료에서 찾지 못했습니다. 상세 페이지에서 확인해 주세요.")

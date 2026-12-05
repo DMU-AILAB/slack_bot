@@ -155,9 +155,9 @@ def render_item(it: dict, today: date) -> str:
     else:
         lines.append("마감일 확인 필요")
     if label := eligibility_label(it["eligibility"]):
-        lines.append(f"대상 {label}")
+        lines.append(f"대상 {escape_slack(label)}")
     if prize_text_ok(it["prize"]) and (pz := amount_phrase(it["prize"])):
-        lines.append(f"시상 {pz}")
+        lines.append(f"시상 {escape_slack(pz)}")
     if it["host"]:
-        lines.append(f"주최 {clip(it['host'], 30)}")
+        lines.append(f"주최 {escape_slack(clip(it['host'], 30))}")
     return "\n".join(lines)
