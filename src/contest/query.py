@@ -1,6 +1,7 @@
 """공모전 질의 분석 (상세구현명세서 8.1). 규칙을 우선하고, 주제는 정리한 질문 문장을 그대로 임베딩 검색에 쓴다."""
+import calendar
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from src.common.text import norm_text, week_bounds
@@ -8,26 +9,107 @@ from src.common.text import norm_text, week_bounds
 ASPECTS = {
     "prize": ["시상", "상금", "혜택", "포상", "상품"],
     "eligibility": ["참가 자격", "참가자격", "자격", "참가 대상", "참가대상", "지원 대상", "응모 자격"],
-    "period": ["접수 기간", "접수기간", "일정", "언제까지", "기간"],
+    "period": ["접수 기간", "접수기간", "일정", "언제까지", "기간", "마감일", "마감 언제", "마감이 언제", "언제야", "며칠"],
     "theme": ["주제", "과제", "공모 분야"],
     "criteria": ["심사", "평가 기준", "평가기준"],
+    "host": ["주최", "주관"],
 }
 _STOP = re.compile(
-    r"(알려\s*줘|알려주세요|알려\s*주세요|있어\??|있나요\??|뭐야\??|뭐가|어떤|좀|지금|현재|모집\s*중(인|이야|인가)?|"
+    r"(알려\s*줘|알려주세요|알려\s*주세요|있어\??|있나요\??|뭐(?:야|가|라도)?\??|무슨|어떤|좀|지금|현재|모집\s*중(인|이야|인가)?|"
     r"나가고\s*싶은데|나가고\s*싶어|참가하고\s*싶은데|공모전|대회|이번\s*주(에)?|새로\s*올라온|마감(되는|임박)?|"
     r"찾아\s*줘|추천해\s*줘|보여\s*줘|정리해\s*줘|분석해\s*줘|특징|수상작들?|우수작|\?)")
 
 
 @dataclass
 class ContestQuery:
-    intent: str = "search"          # search | deadline_soon | new | detail | winners
+    intent: str = "search"          # search | deadline_soon | new | winners
     topic: str = ""                 # 임베딩 검색에 쓸 정리된 문장
-    title: str | None = None
-    aspect: str = "any"
+    aspects: list[str] = field(default_factory=list)
+    since: date | None = None       # deadline_soon의 첫 날(없으면 오늘)
+    facets: dict = field(default_factory=dict)   # 조건: audience(대학생 등), kinds(영상 등), team, prize_sort
     include_closed: bool = False
     window_days: int = 7
     until: date | None = None       # deadline_soon의 마지막 날
     raw: str = ""
+
+
+def _month_range(year: int, month: int) -> tuple[date, date]:
+    return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+
+
+def parse_window(q: str, today: date) -> tuple[date, date] | None:
+    """'마감' 질문의 기간 표현 → (첫 날, 마지막 날). 표현이 없으면 None."""
+    if re.search(r"다음\s*주", q):
+        mon = week_bounds(today)[0] + timedelta(days=7)
+        return mon, mon + timedelta(days=6)
+    if re.search(r"이번\s*주", q):
+        return today, week_bounds(today)[1]
+    if "오늘" in q:
+        return today, today
+    if "내일" in q:
+        t = today + timedelta(days=1)
+        return (today, t) if "까지" in q else (t, t)
+    if re.search(r"다음\s*달", q):
+        y, m = (today.year + (today.month == 12), today.month % 12 + 1)
+        return _month_range(y, m)
+    if re.search(r"이번\s*달", q):
+        return today, _month_range(today.year, today.month)[1]
+    m = re.search(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*까지|(\d{1,2})\s*/\s*(\d{1,2})\s*까지", q)
+    if m:
+        mo, d = int(m[1] or m[3]), int(m[2] or m[4])
+        try:
+            end = date(today.year, mo, d)
+            if end < today:
+                end = date(today.year + 1, mo, d)
+            return today, end
+        except ValueError:
+            return None
+    if re.search(r"지난\s*달|저번\s*달|전\s*달", q):
+        y, m = (today.year - (today.month == 1), (today.month - 2) % 12 + 1)
+        return _month_range(y, m)
+    m = re.search(r"(\d{1,2})\s*월\s*(?:안|내|중|말|까지|에|동안)", q)
+    if m and 1 <= int(m[1]) <= 12 and re.search(r"마감된|지난|종료된|끝난", q):      # 이미 지난 달: 올해(아직 안 온 달이면 작년) 그 달 전체
+        mo = int(m[1])
+        return _month_range(today.year - (mo > today.month), mo)
+    if m and 1 <= int(m[1]) <= 12:
+        mo = int(m[1])
+        y = today.year + (mo < today.month)
+        first, last = _month_range(y, mo)
+        return max(first, today), last
+    m = re.search(r"(\d+)\s*(일|주)\s*(이내|안에|내)", q)
+    if m:
+        days = int(m[1]) * (7 if m[2] == "주" else 1)
+        return today, today + timedelta(days=days)
+    if re.search(r"(일주일|한\s*주)\s*(이내|안에|내)", q):
+        return today, today + timedelta(days=7)
+    return None
+
+
+_AUDIENCES = {"대학생": r"대학생|대학원생|재학생", "청소년": r"청소년|중학생|고등학생|초등학생", "일반인": r"일반인|직장인|성인"}
+KINDS = {"영상": r"영상|동영상|숏폼|비디오|영화|릴스",
+          "해커톤": r"해커톤|hack(?:athon)?\b|프롬프톤|데이터톤",
+          "아이디어": r"아이디어|기획|창업|제안",
+          "개발": r"웹[·ᆞ\s]*앱|앱[·ᆞ\s]*웹|웹\s*개발|앱\s*개발|개발\s*(부문|공모|대회)|구현|플랫폼\s*구축",
+          "데이터 분석": r"데이터|분석|예측|알고리즘",
+          "디자인·창작": r"디자인|포스터|그림|일러스트|캐릭터|웹툰|창작|채널아트|콘텐츠",
+          "경진대회": r"챌린지|challenge|경진|대회|competition"}
+
+
+def detect_facets(q: str) -> dict:
+    """질문의 조건을 규칙으로 뽑는다. 비어 있으면 조건 없음."""
+    f: dict = {}
+    for name, rx in _AUDIENCES.items():
+        if re.search(rx, q):
+            f["audience"] = name
+            break
+    kinds = [name for name, rx in KINDS.items() if re.search(rx, q, re.I)]
+    if kinds:
+        f["kinds"] = kinds
+    if re.search(r"팀(으로|원|\s*참가|\s*단위)|단체|같이\s*나가|여럿이", q):
+        f["team"] = True
+    if re.search(r"상금.{0,4}(큰|높|많)|(큰|높|많은).{0,4}상금|시상금.{0,4}(큰|높|많)", q):
+        f["prize_sort"] = True
+    return f
 
 
 def clean_topic(q: str) -> str:
@@ -36,30 +118,28 @@ def clean_topic(q: str) -> str:
     return norm_text(t)
 
 
-def detect_aspect(q: str) -> str:
-    for asp, kws in ASPECTS.items():
-        if any(k in q for k in kws):
-            return asp
-    return "any"
+def detect_aspects(q: str) -> list[str]:
+    """질문에 들어 있는 항목을 모두(시상과 참가 자격을 함께 물으면 둘 다)."""
+    return [asp for asp, kws in ASPECTS.items() if any(k in q for k in kws)]
 
 
 def analyze(q: str, today: date) -> ContestQuery:
     q = norm_text(q)
-    cq = ContestQuery(raw=q, aspect=detect_aspect(q))
+    asps = detect_aspects(q)
+    cq = ContestQuery(raw=q, aspects=asps, facets=detect_facets(q))
     cq.include_closed = bool(re.search(r"마감된|지난|종료된|끝난|예전", q))
 
     if re.search(r"수상작|우수작|입상작|수상자|우승작|(대상|최우수상).{0,6}(분석|특징)|수상.{0,6}특징", q):
         cq.intent = "winners"
         return cq
-    m = re.search(r"(\d+)\s*일\s*(이내|안에|내)", q)
-    if re.search(r"이번\s*주.{0,6}마감|마감\s*임박|마감되는|곧\s*마감|마감.{0,4}임박", q) or (m and "마감" in q):
+    win = parse_window(q, today)
+    soon = re.search(r"마감\s*임박|곧\s*마감|마감.{0,4}임박|마감되는|마감인|마감하는", q) or (win and "마감" in q)
+    if soon and not (cq.aspects == ["period"] and not win and "마감되는" not in q and "임박" not in q):
         cq.intent = "deadline_soon"
-        if "이번 주" in q or "이번주" in q:
-            cq.until = week_bounds(today)[1]
-            cq.window_days = (cq.until - today).days
-        else:
-            cq.window_days = int(m[1]) if m else 7
-            cq.until = today + timedelta(days=cq.window_days)
+        cq.since, cq.until = win if win else (today, today + timedelta(days=7))
+        if cq.include_closed and win:                       # '마감된'은 이미 지난 것만
+            cq.until = min(cq.until, today - timedelta(days=1))
+        cq.window_days = (cq.until - today).days
         cq.topic = clean_topic(q)
         return cq
     if re.search(r"새로\s*올라온|신규|새\s*공고|새로운\s*공모전|이번\s*주.{0,6}올라", q):
@@ -73,15 +153,46 @@ def analyze(q: str, today: date) -> ContestQuery:
 
 
 _TITLE_STOP = {"공모전", "대회", "알려줘", "알려", "시상", "내역", "참가", "자격", "대상", "있어", "뭐야", "주제", "심사",
-               "기준", "접수", "기간", "일정", "상금", "혜택", "대한", "관련", "모집", "현재", "지금"}
+               "기준", "접수", "기간", "일정", "상금", "혜택", "대한", "관련", "모집", "현재", "지금", "마감", "마감일", "언제", "언제야", "언제까지",
+               "며칠", "몇일", "알려주세요", "궁금", "얼마", "공모", "주최", "주관", "어디", "어디야", "어디서", "누구"}
+_PARTICLE = re.compile(r"(에서는|에서|에게|으로|이랑|하고|이나|까지|부터|에는|은|는|이|가|을|를|의|에|도|로|와|과|랑)$")
+
+
+def _strip(t: str) -> str:
+    """'날개를' → '날개'. 조사를 떼어 질문과 제목의 낱말이 맞게 한다(떼고 두 글자 미만이 되면 그대로)."""
+    r = _PARTICLE.sub("", t)
+    return r if len(r) >= 2 and re.search(r"[가-힣]", t) else t
 
 
 def _tokens(s: str) -> set[str]:
-    return {t for t in re.findall(r"[0-9A-Za-z가-힣]+", norm_text(s).lower()) if len(t) >= 2 and t not in _TITLE_STOP}
+    return {_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", norm_text(s).lower()) if len(t) >= 2 and t not in _TITLE_STOP} - _TITLE_STOP
 
 
-def find_title(q: str, titles: dict[str, str]) -> str | None:
-    """질문에 들어 있는 공모전 이름을 시트 제목과 비교해 activity_id를 돌려준다. 확실하지 않으면 None."""
+_GENERIC = {"인공지능", "해커톤", "데이터", "경진대회", "아이디어", "ai", "대학생", "영상", "챌린지", "서비스", "기획", "개발", "해결", "활용"}
+
+
+def _ordered(s: str) -> list[str]:
+    return [_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", norm_text(s).lower()) if len(t) >= 2 and t not in _TITLE_STOP and _strip(t) not in _TITLE_STOP]
+
+
+def _phrase_match(q: str, title: str) -> bool:
+    """질문과 제목에 같은 순서로 이어진 낱말 둘 이상(여섯 글자 이상, 흔한 말만으로는 안 됨)이 있으면 그 공모전을 가리키는 것으로 본다.
+    질문에 군더더기가 길게 붙어도 이름 부분이 그대로 있으면 찾기 위한 보완."""
+    qs, ts = _ordered(q), _ordered(title)
+    for i in range(len(qs)):
+        for j in range(len(ts)):
+            k = 0
+            while i + k < len(qs) and j + k < len(ts) and qs[i + k] == ts[j + k]:
+                k += 1
+            run = qs[i:i + k]
+            if k >= 2 and sum(len(t) for t in run) >= 6 and any(t not in _GENERIC for t in run):
+                return True
+    return False
+
+
+def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> str | None:
+    """질문에 들어 있는 공모전 이름을 시트 제목과 비교해 activity_id를 돌려준다. 확실하지 않으면 None.
+    allow_single: 상세 항목(시상·심사 등)을 물은 질문이면, 질문의 이름 낱말이 하나뿐이어도 제목 하나에만 있으면 그 공고로 본다."""
     qt, ql = _tokens(q), norm_text(q).lower()
     best, best_score = None, 0.0
     for aid, title in titles.items():
@@ -92,6 +203,12 @@ def find_title(q: str, titles: dict[str, str]) -> str | None:
         score = len(shared)
         if norm_text(title).lower() in ql:
             score += 5
-        if score >= 2 and score / max(len(qt), 1) >= 0.5 and score > best_score:
+        if score >= 2 and (score / max(len(qt), 1) >= 0.5 or _phrase_match(q, title)) and score > best_score:
             best, best_score = aid, score
+    if best is None and allow_single and len(qt) == 1:
+        (tok,) = qt
+        if len(tok) >= 3 and tok not in _GENERIC:
+            hit = [aid for aid, title in titles.items() if tok in _tokens(title)]
+            if len(hit) == 1:
+                return hit[0]
     return best

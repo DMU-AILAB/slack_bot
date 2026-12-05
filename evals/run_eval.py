@@ -214,8 +214,10 @@ def _dynamic_item(it: dict, today) -> dict | None:
     section = {"시상 내역": "prize", "참가 자격": "eligibility"}[it["aspect"]]
     st = get_store("contest")
     got = st.get(where={"section": section}, include=["metadatas", "documents"])
+    from src.contest.render import prize_text_ok
     open_ = [(len(d), m["activity_id"]) for m, d in zip(got.get("metadatas") or [], got.get("documents") or [])
-             if m.get("has_deadline") and m.get("deadline_ts", 0) >= date_int(today)]
+             if m.get("has_deadline") and m.get("deadline_ts", 0) >= date_int(today)
+             and (section != "prize" or prize_text_ok(d.split("\n", 1)[-1]))]
     if not open_:
         return None
     ids = [max(open_)[1]]            # 항목 설명이 가장 긴 공고: 모델 요약 경로를 실제로 쓰게 한다

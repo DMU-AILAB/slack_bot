@@ -30,8 +30,8 @@ def test_score_route_variants():
 
 
 def test_check_answer_flags_invented_links_and_stale_deadlines():
-    ans = ("*A공모전*  ·  마감 2026-11-30 (D-7)\n<https://linkareer.com/activity/1|링커리어 상세>\n"
-           "*B공모전*  ·  마감 2026-11-01 (마감됨)\n<https://evil.example/x|링커리어 상세>")
+    ans = ("1. *<https://linkareer.com/activity/1|A공모전>*\n마감 11/30(월) · *D-7*\n"
+           "*<https://evil.example/x|B공모전>*\n마감 11/01(일) · *마감됨*")
     c = M.check_answer({"min_items": 2, "open_only": True}, ans, KNOWN, TODAY)
     assert c["links_known"] is False and c["open_only"] is False and c["min_items"] is True
 
@@ -40,7 +40,7 @@ def test_check_answer_empty_ok_and_deadline_window():
     empty = "해당 기간에 마감되는 공모전을 자료에서 찾지 못했습니다."
     assert M.passed(M.check_answer({"min_items": 3, "empty_ok": True}, empty, KNOWN, TODAY))
     assert not M.passed(M.check_answer({"min_items": 3}, empty, KNOWN, TODAY))
-    ans = "*A*  ·  마감 2026-12-20 (D-27)\n<https://linkareer.com/activity/2|링커리어 상세>"
+    ans = "1. *<https://linkareer.com/activity/2|A>*\n마감 12/20(일) · *D-27*"
     assert M.check_answer({"deadline_within_days": 7}, ans, KNOWN, TODAY)["deadline_within"] is False
 
 

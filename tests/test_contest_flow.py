@@ -5,7 +5,7 @@ import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from src.common.text import KST
-from src.contest import flow
+from src.contest import detail, flow, render
 from src.rag import store
 from src.rag.indexer import contest_docs
 from src.sources.sheets import ContestRow
@@ -62,6 +62,169 @@ def test_new_in_last_week_and_followup_detail(seeded):
 
 
 def test_plain_section_strips_title_and_label():
-    from src.contest.flow import _plain_section
+    from src.contest.detail import plain_section as _plain_section
     assert _plain_section("2026 AI 공모전\n시상 내역: 최우수상 300만원\n우수상 50만원") == "최우수상 300만원\n우수상 50만원"
     assert _plain_section("제목만") == "제목만"
+
+
+def test_host_from_sheet_and_period_without_start():
+    from dataclasses import replace
+    r = replace(row("77", "호스트 공모전", date(2026, 12, 14)), host="선봄")
+    meta = {m["section"]: (m, t) for _, t, m in contest_docs(r, {"host": "상세페이지주최"})}
+    assert meta["overview"][0]["host"] == "선봄"                        # 시트 값이 우선
+    assert "접수 기간: 마감 2026-12-14" in meta["period"][1] and "?" not in meta["period"][1]
+
+
+# ---------------------------------------------------------------- 표시·조건 거르기(수정분)
+def _it(title, elig="", prize="", host=""):
+    return {"id": title, "title": title, "url": "https://x/1", "deadline": date(2026, 12, 14), "start": None,
+            "host": host, "eligibility": elig, "prize": prize, "collected_ts": 0}
+
+
+def test_clip_does_not_cut_mid_parenthesis_or_segment():
+    assert render.clip("대한민국 국민 누구나(개인 또는 3인 이하 팀으로 참가 가능)", 26) == "대한민국 국민 누구나…"
+    assert render.dedupe_words("2026 AI 플레이 콘텐츠 제작 공모전 공모전") == "2026 AI 플레이 콘텐츠 제작 공모전"
+    assert not render.prize_text_ok("- 일시 : 2026. 12. 19(토), 오프라인")
+    assert render.clean_eligibility("- 대한민국 국민 누구나") == "대한민국 국민 누구나"
+
+
+def test_prize_amount():
+    assert render.prize_amount("총상금 500만 원 · 대상 1팀 · 300만 원") == 5_000_000
+    assert render.prize_amount("총상금 1,000만원") == 10_000_000
+    assert render.prize_amount("상장 수여") == 0
+    assert render.prize_amount("대상 : 1억 2,000만원") == 120_000_000
+
+
+def test_lead_amount_shows_money_first():
+    t = "시상 내역: - 총 상훈 6점(장관상 포함)\n- 총 상금 850만원 규모\n상장"
+    assert render.lead_amount(t).startswith("총 상금 850만원 규모")
+    assert render.lead_amount("상장 수여") == "상장 수여"
+
+
+def test_drop_title_lead():
+    t = "2026 제5회 K-water AI 경진대회"
+    assert detail.drop_title_lead(t + "의 참가 대상은 누구나 무료로 참여 가능합니다.", t) == "참가 대상은 누구나 무료로 참여 가능합니다."
+    assert detail.drop_title_lead("대한민국 국민 누구나", t) == "대한민국 국민 누구나"
+
+
+def test_generic_list_question_has_no_topic():
+    from src.contest import query
+    assert query.analyze("공모전 뭐 있어?", TODAY).topic == ""
+
+
+def test_short_title():
+    assert render.short_title("[HACK:ON] AI 게임 해커톤 2026, 로블록스·마인크래프트로 우리 동네 축제 만들기") == "AI 게임 해커톤 2026"
+    assert render.short_title("[데이콘]스마트 창고 출고 지연 예측 AI 경진대회(~5/4)") == "스마트 창고 출고 지연 예측 AI 경진대회"
+    assert render.short_title("『2026 SVC Seoul AI 해커톤』 ¦ 하나투어 관광 AI 아이디어 도전") == "2026 SVC Seoul AI 해커톤"
+    assert render.short_title("[AI] 공모전") == "[AI] 공모전"                       # 너무 짧아지면 원문
+    assert render.short_title("JB금융그룹 Fin:AI Challenge") == "JB금융그룹 Fin:AI Challenge"
+
+
+@pytest.mark.parametrize("raw,label", [
+    ("대한민국 국민 누구나 무료로 참가할 수 있습니다", "누구나, 무료"),
+    ("대학생, 직장인/일반인", "대학생/일반인"),
+    ("만 14세이상 ~ 만 18세 이하 하나은행 고객", "만 14~18세"),
+    ("국내 대학교에 재학·휴학 중인 대학생 (개인 또는 3인 이하 팀)", "대학생, 3인 이하 팀"),
+    ("전국 초·중·고등학교 재학생", "청소년"),
+    ("제한 없음", "누구나"), ("", "")])
+def test_eligibility_label(raw, label):
+    assert render.eligibility_label(raw) == label
+
+
+def test_render_item_one_field_per_line():
+    it = _it("공모전", elig="누구나", prize="총상금 500만 원 · 대상 1팀", host="한국수자원공사")
+    lines = render.render_item(it, date(2026, 12, 6)).split("\n")
+    assert len(lines) == 5 and lines[1].startswith("마감")
+    assert lines[2:] == ["대상 누구나", "시상 총상금 500만 원", "주최 한국수자원공사"]      # 중요한 순서: 마감 → 대상 → 시상 → 주최
+    bare = render.render_item(_it("공모전", prize="상장 수여"), date(2026, 12, 6)).split("\n")
+    assert len(bare) == 2 and "시상" not in "".join(bare)            # 값이 없는 줄은 만들지 않는다
+
+
+def test_prize_text_check_and_focus():
+    assert render.prize_text_ok("총 1,000만원 규모 시상")                       # '만원'처럼 단위가 끼어도 금액으로 본다
+    sched = "참가자 모집 : 2026. 11. 12.(목) ~ 12. 6.(일) 14:00\n서류심사 : 2026. 12. 7.\n발표 심사 및 시상 : 2026. 12. 15."
+    assert not render.prize_text_ok(sched) and render.prize_text_ok("대상 1팀 · 300만 원") and render.prize_text_ok("최우수상 : 상장")
+    t = "- 대한민국 국민 누구나(개인 또는 3인 이하 팀)\n● 접수기간: 2026. 12. 2.\n● 작품규격: 1분 내외\n* https://forms.gle/abc"
+    assert detail.focus("eligibility", t) == "- 대한민국 국민 누구나(개인 또는 3인 이하 팀)"
+    assert detail.focus("eligibility", "접수 안내") == "접수 안내"                     # 다 빠지면 원문
+
+
+def test_tabular_text_is_compacted():
+    t = "- 총 상금 850만원 규모\n시상명\n시상 수\n상금\n상장\n대상\n1\n300만원"
+    assert detail.is_tabular(t) and not detail.is_tabular("대학생 및 일반인\n개인 또는 팀으로 참가 가능")
+    out = detail.compact_table(t)
+    assert "총 상금 850만원" in out and "시상명" not in out and "원문에서 확인" in out
+    assert render.eligibility_label("참가 규모 50인 내외 대학생") == "대학생"
+
+
+def test_label_hides_schedule_text_and_amount_with_scale():
+    assert render.eligibility_label("■ 공모기간: 2026. 10. 1 ~ 11. 20") == ""
+    assert render.amount_phrase("총 1,000만원 규모 시상 · 대상 1팀") == "총 1,000만원 규모"
+
+
+def test_no_ellipsis_in_list_fields_and_age_labels():
+    assert render.amount_phrase("• 대상 1팀 : 300만원 · 우수상 : 100만원") == "최고 300만 원"
+    assert render.amount_phrase("경영관리상 : 4,200,100원") == "최고 약 420만 원"
+    assert render.amount_phrase("대상 : 1억 2,000만원") == "최고 1억 2,000만 원"
+    assert render.eligibility_label("만 19세 이상 ~ 39세 이하 청년") == "만 19~39세"
+    assert render.eligibility_label("만 19세 이상 누구나") == "누구나/만 19세 이상"
+    assert render.eligibility_label("참고사항 - 본 부문은 자유주제형이며 별도 제한이 있습니다") == ""
+    assert render.eligibility_label("전국 청소년 (2008~2013년생 / 만 12~18세), 2~3인 팀 구성") == "청소년/만 12~18세, 3인 팀"
+    assert render.eligibility_label("청소년 및 청년 누구나 참여 가능\n- 만 39세까지 지원 가능") == "누구나/만 39세 이하"
+    assert render.eligibility_label("충남도민") == "충남도민"
+    assert render.eligibility_label("공공데이터와 AI기술을 모두 활용하여 서비스를 개발할 수 있는 누구나 참가 가능한 사람") != ""   # '누구나'는 라벨로 잡힌다
+    assert render.short_title("2026 모두의 AI 라운지(수도권) <마이 AI 랩> 참여팀 공모") == "2026 모두의 AI 라운지(수도권) <마이 AI 랩>"
+    assert render.short_title("제주 바이오 AX 해커톤: AI로 설계하는 제주 바이오의 미래 참가팀 모집") == "제주 바이오 AX 해커톤"
+
+
+def test_amount_phrase():
+    assert render.amount_phrase("총 6개 팀, 총상금 1,000만원 · 대상 1팀") == "총상금 1,000만원"
+    assert render.amount_phrase("1등 500만 원 · 2등 300만 원") == "최고 500만 원"
+
+
+def test_grounded_and_trim():
+    src = "총상금 500만 원 대상 1팀 300만 원 최우수상 1팀 150만 원"
+    assert detail.grounded("총상금은 500만 원이며 대상은 300만 원입니다.", src)
+    assert not detail.grounded("총상금은 900만 원입니다.", src)                 # 원문에 없는 숫자
+    assert not detail.grounded("우승팀에게 해외 연수 기회를 제공합니다.", src)    # 원문에 없는 내용
+    assert detail.trim("가나다. " * 200, 100).endswith("…") and len(detail.trim("가나다. " * 200, 100)) <= 104
+    assert detail.trim("짧은 글", 100) == "짧은 글"
+
+
+def test_apply_facets_audience_kind_team_and_fallback():
+    a = _it("AI 영상 공모전", elig="대학생")
+    b = _it("해커톤", elig="중학생만")
+    c = _it("아이디어 공모전", elig="")
+    d = _it("누구나 챌린지", elig="대한민국 국민 누구나(3인 이하 팀 가능)")
+    out, note = flow.apply_facets([a, b, c, d], {"audience": "대학생"})
+    assert [i["title"] for i in out] == ["AI 영상 공모전", "아이디어 공모전", "누구나 챌린지"] and "확인하지 못한 1건" in note
+    assert [i["title"] for i in flow.apply_facets([a, b, c, d], {"kinds": ["영상"]})[0]] == ["AI 영상 공모전"]
+    assert [i["title"] for i in flow.apply_facets([a, b, c, d], {"team": True})[0]] == ["누구나 챌린지"]
+    out, note = flow.apply_facets([b], {"audience": "대학생"})          # 하나도 안 맞으면 거르지 않고 알린다
+    assert out == [b] and "찾지 못해" in note
+    assert flow.apply_facets([a], {"prize_sort": True}) == ([a], "")    # 정렬만 요청: 안내 문구 없음
+
+
+def test_deadline_windows_in_flow(seeded):
+    text, last = flow.answer("다음 주에 마감되는 공모전", TODAY)        # 11/23 ~ 11/29: 해당 없음
+    assert last == [] and "가장 가까운 마감은" in text and "12/20" in text
+    text, last = flow.answer("오늘 마감인 공모전 있어?", TODAY)
+    assert last == [] and "11/21" in text
+    _, last = flow.answer("12월 안에 마감되는 공모전", TODAY)
+    assert [x["id"] for x in last] == ["2"]
+
+
+def test_past_month_window_and_unknown_name_note(seeded):
+    text, last = flow.answer("11월에 마감된 공모전", TODAY)          # 오늘이 11/21이므로 11/01~11/30 중 지난 공고
+    assert [x["id"] for x in last] == ["3"] and "11/01" in text
+    text, _ = flow.answer("존재하지않는공모전이름 시상 내역", TODAY)
+    assert "이름을 찾지 못해" in text
+
+
+def test_detail_answers_every_requested_aspect(seeded):
+    detail = {"host": "포항시", "sections": {"prize": "총상금 500만 원", "eligibility": "대학생"}, "overview": "", "topic": ""}
+    r = row("9", "상세 해커톤", date(2026, 12, 20))
+    store.upsert_changed("contest", [d for d in contest_docs(r, detail)])
+    text, last = flow.answer("상세 해커톤 시상 내역이랑 참가 자격 알려줘", TODAY)
+    assert "*시상 내역*" in text and "총상금 500만 원" in text and "*참가 대상*" in text and "대학생" in text
+    assert last[0]["id"] == "9"

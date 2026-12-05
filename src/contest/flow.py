@@ -1,18 +1,19 @@
-"""공모전 검색과 답변 조립 (상세구현명세서 8.1). 목록과 링크는 코드가 조립하고 LLM은 상세 항목 요약에만 쓴다."""
-import logging
+"""공모전 검색과 답변 조립 (상세구현명세서 8.1). 목록과 링크는 코드가 조립하고 LLM은 상세 항목 요약에만 쓴다.
+한 건의 표시 규칙은 render.py, 상세 항목 본문 정리는 detail.py, 질문 분석은 query.py."""
 import re
 from datetime import date, timedelta
 
-from src import config, llm
-from src.common.text import date_int, escape_slack, kst_today, norm_text
-from src.contest.query import ContestQuery, analyze, find_title
+from src import config
+from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
+from src.contest.detail import ASPECT_LABEL, drop_title_lead, section_text
+from src.contest.query import KINDS, ContestQuery, analyze, find_title
+from src.contest.render import dedupe_words, prize_amount, prize_text_ok, render_item
 from src.rag import state
 from src.rag.store import get_store
 from src.sources import web
 
-log = logging.getLogger(__name__)
-SHORT_SECTION_CHARS = 120      # 이보다 짧은 항목은 모델 요약 없이 원문을 보여 준다
 LOW_RELEVANCE_DISTANCE = 0.55  # [측정] 코사인 거리. 이보다 멀면 "정확히 맞는 공고 없음"으로 안내
+LIST_MAX = 10                  # 기간·신규 질문에서 한 번에 보여 주는 최대 건수
 
 
 def open_filter(today: date) -> dict:
@@ -29,65 +30,63 @@ def _all_titles() -> dict[str, str]:
     return {m["activity_id"]: m["title"] for m in got.get("metadatas", [])}
 
 
-def _int_to_date(n: int) -> date | None:
+def int_to_date(n: int) -> date | None:
     try:
         return date(n // 10000, n // 100 % 100, n % 100) if n else None
     except ValueError:
         return None
 
 
-def _one_line(s: str, n: int) -> str:
-    s = norm_text(s.replace("\n", " "))
-    return s if len(s) <= n else s[:n - 1] + "…"
-
-
-def _plain_section(doc: str) -> str:
-    """'제목\n시상 내역: ...' 형태의 청크에서 제목 줄과 항목 이름을 떼어 본문만 남긴다."""
-    lines = [l for l in doc.splitlines() if l.strip()]
-    body = "\n".join(lines[1:]) if len(lines) > 1 else (lines[0] if lines else "")
-    return re.sub(r"^[^:：\n]{2,10}[:：]\s*", "", body, count=1).strip()
-
-
 def _item(meta: dict, today: date) -> dict:
     d = web.cache_get("contests", meta["activity_id"]) or {}
     sec = d.get("sections") or {}
-    deadline = _int_to_date(meta.get("deadline_ts", 0)) if meta.get("has_deadline") else None
+    deadline = int_to_date(meta.get("deadline_ts", 0)) if meta.get("has_deadline") else None
     return {
         "id": meta["activity_id"], "title": meta["title"], "url": meta["url"], "deadline": deadline,
-        "start": _int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
+        "start": int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
         "eligibility": sec.get("eligibility", ""), "prize": sec.get("prize", ""),
         "collected_ts": meta.get("collected_ts", 0),
     }
 
 
-def render_item(it: dict, today: date) -> str:
-    if it["deadline"]:
-        n = (it["deadline"] - today).days
-        head = f"*{escape_slack(it['title'])}*  ·  마감 {it['deadline']} ({'D-day' if n == 0 else f'D-{n}' if n > 0 else '마감됨'})"
-    else:
-        head = f"*{escape_slack(it['title'])}*  ·  마감일 확인 필요"
-    bits = []
-    if it["host"]:
-        bits.append(f"주최 {it['host']}")
-    if it["start"] or it["deadline"]:
-        bits.append(f"접수 {it['start'] or '?'}~{it['deadline'] or '?'}")
-    if it["eligibility"]:
-        bits.append(f"대상 {_one_line(it['eligibility'], 60)}")
-    if it["prize"]:
-        bits.append(f"시상 {_one_line(it['prize'], 60)}")
-    lines = [head]
-    if bits:
-        lines.append(" · ".join(bits))
-    lines.append(f"<{it['url']}|링커리어 상세>")
-    return "\n".join(lines)
+# ---------------------------------------------------------------- 조건(대상·종류·팀) 거르기
+_AUD_OK = {"대학생": r"대학생|대학원생|재학생|청년|제한\s*없|누구나|누구든|국민|일반|전체|무관",
+           "청소년": r"청소년|중학생|고등학생|초등학생|제한\s*없|누구나|누구든|국민|전체|무관",
+           "일반인": r"일반인|직장인|성인|제한\s*없|누구나|누구든|국민|일반|전체|무관"}
 
 
-def _footer(n_docs_hint: str = "") -> str:
+def apply_facets(items: list[dict], facets: dict) -> tuple[list[dict], str]:
+    """질문 조건에 맞는 공고만 남긴다. (결과, 안내 문구). 하나도 안 남으면 거르지 않고 그 사실을 알린다."""
+    tags, out = [], list(items)
+    if not items or not facets:
+        return items, ""
+    if aud := facets.get("audience"):
+        out = [i for i in out if not i["eligibility"] or re.search(_AUD_OK[aud], i["eligibility"])]     # 대상을 모르는 공고는 남긴다
+        tags.append(aud)
+    if facets.get("kinds"):
+        out = [i for i in out if any(re.search(KINDS[k], i["title"], re.I) for k in facets["kinds"])]
+        tags += facets["kinds"]
+    if facets.get("team"):
+        out = [i for i in out if re.search(r"팀|단체|\d\s*인|인\s*이내|동아리", f"{i['title']} {i['eligibility']}")]
+        tags.append("팀 참가")
+    if not tags:
+        return items, ""
+    label = " · ".join(tags)
+    if not out:
+        return items, f"'{label}' 조건에 맞는 공고를 자료에서 찾지 못해, 조건 없이 보여 드립니다."
+    note = f"조건: {label}"
+    if facets.get("audience") and (unknown := sum(1 for i in out if not i["eligibility"])):
+        note += f" · 참가 대상을 확인하지 못한 {unknown}건 포함"
+    return out, note
+
+
+# ---------------------------------------------------------------- 목록 조립
+def _footer() -> str:
     t = state.last_refresh("contest")
-    return f"_근거: 동아리 공모전 시트{n_docs_hint} · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}_"
+    return f"_근거: 동아리 공모전 시트 · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}_"
 
 
-def _unique_by_activity(results: list[tuple], limit: int) -> list[tuple[dict, float]]:
+def unique_by_activity(results: list[tuple], limit: int) -> list[tuple[dict, float]]:
     seen, out = set(), []
     for doc, dist in results:
         m = doc.metadata
@@ -101,92 +100,139 @@ def _unique_by_activity(results: list[tuple], limit: int) -> list[tuple[dict, fl
 
 
 def _compose_list(items: list[dict], today: date, header: str, empty_msg: str, note: str = "",
-                  by_deadline: bool = True) -> str:
-    """by_deadline=False(검색)이면 관련도 순서를 유지하고, 마감일 미상 공고만 따로 묶는다."""
-    known = [i for i in items if i["deadline"]]
-    if by_deadline:
-        known.sort(key=lambda i: i["deadline"])
-    unknown = [i for i in items if not i["deadline"]]
+                  order: str = "deadline", more: int = 0) -> str:
+    """order: 'deadline' 마감 임박순 / 'past_first' 지난 공고(최근순) 뒤에 모집 중(임박순) / 'given' 받은 순서 그대로.
+    마감일 미상 공고는 따로 묶어 뒤에 둔다."""
     if not items:
         return f"{empty_msg}\n{_footer()}"
+    known = [i for i in items if i["deadline"]]
+    if order == "past_first":
+        past = sorted((i for i in known if i["deadline"] < today), key=lambda i: i["deadline"], reverse=True)
+        known = past + sorted((i for i in known if i["deadline"] >= today), key=lambda i: i["deadline"])
+    elif order == "deadline":
+        known.sort(key=lambda i: i["deadline"])
+    unknown = [i for i in items if not i["deadline"]]
     parts = [header]
     if note:
         parts.append(note)
-    parts += [render_item(i, today) for i in known]
+    parts += [f"{k}. " + render_item(i, today) for k, i in enumerate(known, 1)]
     if unknown:
         parts.append("*마감일 확인 필요*  (모집 중인지 단정할 수 없습니다)")
         parts += [render_item(i, today) for i in unknown]
+    if more > 0:
+        parts.append(f"_외 {more}건이 더 있습니다. 조건을 좁히거나 '마감 임박한 공모전'처럼 물어보세요._")
     parts.append(_footer())
     return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------- 질문 종류별 답변
+def _answer_deadline(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
+    """'다음 주에 마감되는', '11월에 마감된' 같은 기간 질문."""
+    store, since = get_store("contest"), cq.since or today
+    flt = {"$and": [{"has_deadline": True}, {"deadline_ts": {"$gte": date_int(since)}}, {"deadline_ts": {"$lte": date_int(cq.until)}}]}
+    if cq.topic:
+        res = store.similarity_search_with_score(cq.topic, k=40, filter={"$and": [flt, {"section": "overview"}]})
+        metas = [m for m, _ in unique_by_activity(res, 30)]
+    else:
+        metas = store.get(where={"$and": [flt, {"section": "overview"}]}, include=["metadatas"])["metadatas"]
+    items, fnote = apply_facets([_item(m, today) for m in metas], cq.facets)
+    span = fmt_day(since, today) if since == cq.until else f"{fmt_day(since, today)} ~ {fmt_day(cq.until, today)}"
+    empty = f"{span}에 마감되는 공모전을 자료에서 찾지 못했습니다."
+    if not items:
+        nxt = store.get(where={"$and": [{"has_deadline": True}, {"deadline_ts": {"$gt": date_int(cq.until)}}, {"section": "overview"}]},
+                        include=["metadatas"])["metadatas"]
+        if nxt:
+            m0 = min(nxt, key=lambda m: m["deadline_ts"])
+            d0 = int_to_date(m0["deadline_ts"])
+            empty += f"\n가장 가까운 마감은 {fmt_day(d0, today)} *<{m0['url']}|{escape_slack(dedupe_words(m0['title']))}>* ({dday((d0 - today).days)})입니다."
+    past = cq.until < today
+    total = len(items)
+    items = sorted(items, key=lambda i: i["deadline"], reverse=past)[:LIST_MAX]      # 지난 기간은 최근 마감 순
+    txt = _compose_list(items, today, f"*{span} 마감 공모전 {total}건*", empty, fnote,
+                        order="past_first" if past else "deadline", more=total - len(items))
+    return txt, items
+
+
+def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
+    flt = {"$and": [{"collected_ts": {"$gte": date_int(today - timedelta(days=cq.window_days))}}, {"section": "overview"}]}
+    metas = get_store("contest").get(where=flt, include=["metadatas"])["metadatas"]
+    if not cq.include_closed:
+        metas = [m for m in metas if not m.get("has_deadline") or m["deadline_ts"] >= date_int(today)]
+    items = sorted((_item(m, today) for m in metas), key=lambda i: -i["collected_ts"])[:LIST_MAX]
+    txt = _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.")
+    return txt, items
+
+
+def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, list[dict]]:
+    """주제·조건 검색. 상금순 정렬, 지난 공고 먼저 같은 정렬 요청도 여기서 처리한다."""
+    res = get_store("contest").similarity_search_with_score(
+        cq.topic or question, k=config.TOP_K_CONTEST * 6, filter=None if cq.include_closed else open_filter(today))
+    uniq = unique_by_activity(res, 40)
+    pool, note = apply_facets([_item(m, today) for m, _ in uniq], cq.facets)
+    by_prize = bool(cq.facets.get("prize_sort"))
+    if by_prize:
+        pool.sort(key=lambda i: (-prize_amount(i["prize"]), i["deadline"] or date.max))
+    elif cq.include_closed:                          # 지난 공고를 물었으면 최근에 마감된 것부터 채운다
+        past = sorted((i for i in pool if i["deadline"] and i["deadline"] < today), key=lambda i: i["deadline"], reverse=True)
+        pool = past + [i for i in pool if i not in past]
+    items, more = pool[:config.TOP_K_CONTEST], max(len(pool) - config.TOP_K_CONTEST, 0)
+
+    if cq.aspects and "period" not in cq.aspects and cq.topic and not cq.facets:
+        note = "질문에 맞는 공모전 이름을 찾지 못해 모집 중인 공고를 보여 드립니다. 공모전 이름을 함께 알려 주세요."
+    elif uniq and cq.topic and uniq[0][1] > LOW_RELEVANCE_DISTANCE and not cq.facets:
+        note = "정확히 맞는 공고는 없고, 가장 가까운 공고는 아래와 같습니다."
+    if by_prize:
+        n_amt = sum(1 for i in items if prize_amount(i["prize"]))
+        extra = ("상금 금액이 확인되는 공고가 없어 마감 임박순으로 보여 드립니다." if not n_amt else
+                 f"상금 금액이 확인되는 공고는 {n_amt}건이고, 나머지는 상장·미정이라 뒤에 두었습니다." if n_amt < len(items) else "")
+        note = "\n".join(x for x in (note, extra) if x)
+        by_prize = bool(n_amt)
+
+    order_label = "상금 높은순" if by_prize else "지난 공고 먼저(최근순)" if cq.include_closed else "마감 임박순"
+    order = "given" if by_prize else "past_first" if cq.include_closed else "deadline"
+    txt = _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items)}건*  · {order_label}",
+                        "조건에 맞는 모집 중 공모전을 자료에서 찾지 못했습니다.", note, order=order, more=more)
+    return txt, items
 
 
 def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
     """(슬랙 답변, 이번에 보여 준 공고 목록[{id,title,url}])  — 목록은 후속 질문 해석에 쓴다."""
     today = today or kst_today()
-    store = get_store("contest")
     cq = analyze(question, today)
     titles = _all_titles()
-
     # 개별 상세: 질문에 공모전 이름이 들어 있을 때
-    aid = find_title(question, titles) if (cq.aspect != "any" or cq.intent == "search") else None
-    if aid and (cq.aspect != "any" or "알려" in question or "상세" in question):
+    aid = find_title(question, titles, allow_single=bool(cq.aspects)) if (cq.aspects or cq.intent == "search") else None
+    if aid and (cq.aspects or "알려" in question or "상세" in question):
         return _answer_detail(cq, aid, titles[aid], today)
-
     if cq.intent == "deadline_soon":
-        flt = {"$and": [{"has_deadline": True}, {"deadline_ts": {"$gte": date_int(today)}},
-                        {"deadline_ts": {"$lte": date_int(cq.until)}}]}
-        if cq.topic:
-            res = store.similarity_search_with_score(cq.topic, k=40, filter={"$and": [flt, {"section": "overview"}]})
-            metas = [m for m, _ in _unique_by_activity(res, 30)]
-        else:
-            metas = store.get(where={"$and": [flt, {"section": "overview"}]}, include=["metadatas"])["metadatas"]
-        items = [_item(m, today) for m in metas]
-        txt = _compose_list(items, today, f"*{today} ~ {cq.until} 마감 공모전*", "해당 기간에 마감되는 공모전을 자료에서 찾지 못했습니다.")
+        txt, items = _answer_deadline(cq, today)
     elif cq.intent == "new":
-        cutoff = date_int(today - timedelta(days=cq.window_days))
-        flt = {"$and": [{"collected_ts": {"$gte": cutoff}}, {"section": "overview"}]}
-        metas = store.get(where=flt, include=["metadatas"])["metadatas"]
-        if not cq.include_closed:
-            metas = [m for m in metas if not m.get("has_deadline") or m["deadline_ts"] >= date_int(today)]
-        items = sorted((_item(m, today) for m in metas), key=lambda i: -i["collected_ts"])[:10]
-        txt = _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.")
-    else:  # search
-        flt = None if cq.include_closed else open_filter(today)
-        query = cq.topic or question
-        res = store.similarity_search_with_score(query, k=config.TOP_K_CONTEST * 4, filter=flt)
-        uniq = _unique_by_activity(res, config.TOP_K_CONTEST)
-        items = [_item(m, today) for m, _ in uniq]
-        note = ""
-        if uniq and uniq[0][1] > LOW_RELEVANCE_DISTANCE:
-            note = "정확히 맞는 공고는 없고, 가장 가까운 공고는 아래와 같습니다."
-        label = "공모전" if cq.include_closed else "모집 중인 공모전"
-        txt = _compose_list(items, today, f"*{label}*  (질문: {_one_line(question, 40)})",
-                            "조건에 맞는 모집 중 공모전을 자료에서 찾지 못했습니다.", note, by_deadline=False)
+        txt, items = _answer_new(cq, today)
+    else:
+        txt, items = _answer_search(cq, question, today)
     return txt, [{"id": i["id"], "title": i["title"], "url": i["url"]} for i in items]
 
 
 def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple[str, list[dict]]:
-    store = get_store("contest")
-    got = store.get(where={"activity_id": aid}, include=["metadatas", "documents"])
+    """질문에 든 항목(시상, 참가 자격 등)을 모두 보여 준다. 마감·접수 기간 질문은 맨 위 카드의 마감 표시가 답이다."""
+    got = get_store("contest").get(where={"activity_id": aid}, include=["metadatas", "documents"])
     docs = {m["section"]: d for m, d in zip(got["metadatas"], got["documents"])}
-    meta = got["metadatas"][0]
-    it = _item(meta, today)
-    key = cq.aspect if cq.aspect != "any" else "overview"
-    body = docs.get(key) or ""
-    head = render_item(it, today)
-    if not body or key == "overview" and len(body) < 20:
-        txt = f"{head}\n\n요청하신 항목({key})은 자료에서 찾지 못했습니다. 상세 페이지에서 확인해 주세요.\n{_footer()}"
-        return txt, [{"id": aid, "title": title, "url": it["url"]}]
-    summary = _plain_section(body)
-    # 근거가 짧으면 요약할 것이 없다. 소형 모델이 "찾지 못했다"와 "기타로 되어 있다"를 함께 쓰는 모순을 막기 위해 원문 그대로 보여 준다.
-    if len(summary) > SHORT_SECTION_CHARS:
-        try:
-            out = llm.generate(f"<자료>\n{body[:1500]}\n</자료>\n질문: {cq.raw}\n자료에 적힌 내용만 정리해서 3문장 이내로 답해라.",
-                               run_name="contest-detail")
-            if out and "찾지 못했습니다" not in out:   # 자료가 있는데 '찾지 못했다'고 하면 모순이므로 원문 사용
-                summary = out
-        except llm.LLMUnavailable:
-            raise
-        except Exception:
-            log.exception("상세 요약 실패, 원문 사용")
-    return f"{head}\n\n{summary}\n\n{_footer()}", [{"id": aid, "title": title, "url": it["url"]}]
+    it = _item(got["metadatas"][0], today)
+    keys = [k for k in cq.aspects if k != "period"] or ([] if "period" in cq.aspects else ["overview"])
+    blocks = []
+    for k in keys:
+        body = docs.get(k) or ""
+        if k == "host":
+            text = it["host"]
+        elif not body or (k == "overview" and len(body) < 20) or (k == "prize" and not prize_text_ok(body.split("\n", 1)[-1])):
+            text = ""
+        else:
+            text = drop_title_lead(section_text(k, body), title)
+        label = ASPECT_LABEL.get(k, "개요")
+        if not text:
+            blocks.append(f"*{label}*: 자료에서 찾지 못했습니다. 상세 페이지에서 확인해 주세요.")
+        elif k == "host":
+            blocks.append(f"*{label}*: {text}")
+        else:
+            blocks.append(f"*{label}*\n{text}" if k in ASPECT_LABEL and len(keys) > 1 else text)
+    return "\n\n".join([render_item(it, today), *blocks, _footer()]), [{"id": aid, "title": title, "url": it["url"]}]

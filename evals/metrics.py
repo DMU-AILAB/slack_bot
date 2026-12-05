@@ -3,7 +3,7 @@ import re
 from datetime import date, timedelta
 
 URL_RE = re.compile(r"https?://[^\s|>)\]]+")
-DEADLINE_RE = re.compile(r"마감 (\d{4}-\d{2}-\d{2}) \((D-day|D-\d+|마감됨)\)")
+DEADLINE_RE = re.compile(r"마감 (?:(\d{4})/)?(\d{2})/(\d{2})\([월화수목금토일]\) · \*(D-day|D-\d+|마감됨)\*")
 NUMBERED_RE = re.compile(r"^\s*\d+\.\s", re.M)
 ERROR_MARKERS = ("답변을 만들지 못했습니다", "모델 서버에 연결하지 못했습니다", "처리 중 오류가 났습니다", "너무 오래 걸려")
 EMPTY_MARKERS = ("찾지 못했습니다",)
@@ -55,7 +55,7 @@ def check_answer(item: dict, answer: str, known_urls: set[str], today: date, ext
     if "max_numbered" in item:
         c["max_numbered"] = len(NUMBERED_RE.findall(answer)) <= item["max_numbered"]
 
-    dls = DEADLINE_RE.findall(answer)
+    dls = [(date(int(y) if y else today.year, int(m), int(d)).isoformat(), tag) for y, m, d, tag in DEADLINE_RE.findall(answer)]
     if item.get("open_only"):
         c["open_only"] = all(tag != "마감됨" and date.fromisoformat(d) >= today for d, tag in dls)
     if item.get("deadline_within_days") is not None:

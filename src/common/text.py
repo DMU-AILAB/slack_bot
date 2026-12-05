@@ -48,6 +48,20 @@ def epoch_to_kst(ts: float) -> datetime:
     return datetime.fromtimestamp(float(ts), KST)
 
 
+_WEEKDAY = "월화수목금토일"
+
+
+def fmt_day(d: date, today: date | None = None) -> str:
+    """'12/10(목)'. 올해가 아니면 연도를 붙인다('2027/01/10(일)')."""
+    today = today or kst_today()
+    base = f"{d.month:02d}/{d.day:02d}" if d.year == today.year else f"{d.year}/{d.month:02d}/{d.day:02d}"
+    return f"{base}({_WEEKDAY[d.weekday()]})"
+
+
+def dday(left: int) -> str:
+    return "D-day" if left == 0 else f"D-{left}" if left > 0 else "마감됨"
+
+
 def date_int(d: date | None) -> int:
     """YYYYMMDD 정수. None이면 0 (Chroma 필터용)."""
     return d.year * 10000 + d.month * 100 + d.day if d else 0
