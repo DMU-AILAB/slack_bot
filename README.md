@@ -35,7 +35,7 @@
 | 역할 | 모델 | 비고 |
 |---|---|---|
 | 생성 | `gemma3:1b` | 설정값 `GEN_MODEL` 한 곳에서 바꿉니다 |
-| 임베딩 | `bge-m3` | 한국어 자료에 적합, 8K 컨텍스트. 바꾸면 봇이 인덱스를 자동으로 다시 만듭니다 |
+| 임베딩 | `qwen3-embedding:0.6b` | 시상·참가자격 같은 **항목별 찾기가 bge-m3보다 높음**(86.9%→95.6%, 비교는 `docs/최종보고서.md` 2-8). 질문 앞에 지시문을 붙이고 `num_ctx` 1024로 호출(둘 다 `EMBED_MODEL`만 정하면 자동). 바꾸면 봇이 인덱스를 자동으로 다시 만듭니다. 기존 모델 `bge-m3`로 되돌릴 수도 있습니다 |
 | 도구 선택 | **모델 없음 (규칙)** | `src/toolbox/route.py`가 질문을 규칙으로 도구 호출로 바꿉니다. 도구 선택용 모델(예: `llama3.2:3b`)을 따로 올리지 않아 메모리에 더해지지 않습니다 |
 
 - **선택 근거** (비용·보안·오프라인·VRAM·실행 환경): ① 모든 모델이 로컬이라 호출 비용이 없고 "상용 API 금지"에 맞습니다. ② 추론이 로컬이라 슬랙·시트 내용이 모델 제공사로 가지 않습니다(PC 밖으로 나가는 것은 LangSmith 추적, 수상작 분석 때의 웹 검색어뿐). ③ 상시 실행 대상인 NAS(라즈베리파이 4, GPU 없는 CPU)에서 `gemma3:4b`는 돌아가지 않아 쓰지 않았고(시험하지 않음), 같은 환경에서 돌아가는 `gemma3:1b`로 정했습니다. 12B급은 8GB에 올리기 어려워 처음부터 제외했습니다.
@@ -45,8 +45,10 @@
   | 모델 | 어림(가중치+KV 캐시+오버헤드) | 실측 `ollama ps` SIZE |
   |---|---|---|
   | `gemma3:1b` (Q4_K_M, 파일 0.8GB) | 약 1.2~1.6GB | **0.88GB** |
-  | `bge-m3` (파일 1.2GB) | 약 1.9~2.0GB | **1.2GB** |
-  | 합계 | 약 3.1~3.6GB | **약 2.0GB** → 8GB 이내 ✅ (여유 약 6GB) |
+  | `qwen3-embedding:0.6b` (파일 0.6GB, `num_ctx` 1024) | 약 1.2~1.6GB | **1.4GB** |
+  | 합계 | 약 2.4~3.2GB | **약 2.3GB** → 8GB 이내 ✅ (여유 약 5.7GB) |
+
+  (이전 임베딩 `bge-m3`는 1.2GB, 합계 약 2.0GB였습니다. qwen3-embedding은 `num_ctx`를 기본 32768로 두면 2.3GB까지 커지므로 1024로 줄여 씁니다.)
 
   실측은 2026-12-06에 두 모델을 함께 올린 상태에서 `ollama ps`로 읽은 값입니다. 이 노트북에는 GPU가 없어 `PROCESSOR`가 `100% CPU`이므로 **VRAM이 아니라 메모리(RAM) 점유**입니다. 같은 모델을 8GB GPU에 올렸을 때의 VRAM 값은 측정하지 못했습니다 `[확인 필요]`. 다만 합계가 8GB의 4분의 1 수준이라 여유가 큽니다. 생성 중에 프로세스 메모리가 최대 약 2.2GB까지 오르는 것도 확인했습니다(2026-12-04, 같은 설정).
 
@@ -97,7 +99,7 @@ python app.py                # 슬랙 봇 실행 (Socket Mode)
 | 변수 | 값 |
 |---|---|
 | `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` | 슬랙 앱 토큰(봇 토큰은 `xoxb`, 앱 토큰은 `xapp`으로 시작). 스코프는 `docs/HANDOVER.md` |
-| `GEN_MODEL`, `EMBED_MODEL`, `OLLAMA_HOST` | `gemma3:1b`, `bge-m3`, `http://localhost:11434` |
+| `GEN_MODEL`, `EMBED_MODEL`, `OLLAMA_HOST` | `gemma3:1b`, `qwen3-embedding:0.6b`(코드 기본은 `bge-m3`), `http://localhost:11434` |
 | `LANGSMITH_API_KEY`, `LANGSMITH_TRACING`, `LANGSMITH_PROJECT` | LangSmith 키, `true`, 프로젝트 이름 |
 | `SHEET_CSV_CONTEST` 등 시트 CSV 주소 5개 | 아래 "자료 출처"의 시트 주소(운영진에게 요청). 아는 사람은 시트를 읽을 수 있으니 토큰처럼 취급 |
 | `SWEA_ID`, `SWEA_PW` | SWEA 읽기 전용 전용 계정(코딩테스트 채널을 쓸 때만) |
