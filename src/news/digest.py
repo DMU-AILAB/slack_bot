@@ -89,7 +89,10 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
     metas = got["metadatas"]
     if metas is None or len(metas) == 0:
         return [], None
-    return list(metas), np.array(got["embeddings"])
+    keep = [i for i, m in enumerate(metas) if indexer.is_news_title(m.get("title", ""))]
+    if not keep:
+        return [], None
+    return [metas[i] for i in keep], np.array(got["embeddings"])[keep]
 
 
 # ---------------------------------------------------------------- 메시지 만들기

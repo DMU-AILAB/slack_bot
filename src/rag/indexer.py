@@ -24,6 +24,13 @@ AI_KEYWORDS = re.compile(
     r"엔비디아|NVIDIA|딥시크|DeepSeek|앤트로픽|클로드|코파일럿|퍼플렉시티|그록|딥마인드|미스트랄|허깅페이스|RAG|파인튜닝|트랜스포머|모델|학습|추론|GPU|거대 ?언어|자율주행|로봇",
     re.I)
 
+# 이슈로 묶을 사건 기사가 아닌 고정 코너(만평·서평·연재 칼럼). 색인에는 그대로 두고 이슈 요약·정기 게시에서만 뺀다.
+NON_NEWS_TITLE = re.compile(r"^\s*\[(AI카툰|AI리더의 서가|내면 지도 그리기)\]")
+
+
+def is_news_title(title: str) -> bool:
+    return not NON_NEWS_TITLE.match(title or "")
+
 
 # ---------------------------------------------------------------- 슬랙 클라이언트
 _client = None

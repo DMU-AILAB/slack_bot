@@ -11,7 +11,7 @@ from src import config, llm
 from src.common.text import KST, escape_slack, kst_now, kst_today
 from src.news import cluster as cl
 from src.news.window import NewsQuery, analyze
-from src.rag import state
+from src.rag import indexer, state
 from src.rag.store import get_store
 from src.sources import web
 
@@ -122,7 +122,11 @@ def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
     metas, emb = got["metadatas"], got["embeddings"]
     if metas is None or len(metas) == 0:
         return f"{nq.label} 기간의 기사를 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
-    labels = cl.cluster_embeddings(np.array(emb))
+    keep = [i for i, m in enumerate(metas) if indexer.is_news_title(m.get("title", ""))]      # 만평·서평 같은 고정 코너는 이슈에서 뺀다
+    metas, emb = [metas[i] for i in keep], np.array(emb)[keep]
+    if not keep:
+        return f"{nq.label} 기간의 기사를 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
+    labels = cl.cluster_embeddings(emb)
     top = cl.rank_clusters(labels, metas, time.time(), nq.top_n)
 
     blocks, shown = render_issues(top, metas)
@@ -131,36 +135,35 @@ def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
 
 
 # ---------------------------------------------------------------- 주제 검색형
-def _sanitize_links(text: str, allowed: set[str]) -> str:
-    """모델이 만든 URL은 제거한다(7.4)."""
-    def repl(m):
-        return m[0] if m[1] in allowed else ""
-    text = re.sub(r"<(https?://[^|>]+)(?:\|[^>]*)?>", repl, text)
-    return re.sub(r"https?://\S+", lambda m: m[0] if m[0].rstrip(").,]") in allowed else "", text)
+def _one_line(text: str, limit: int = 110) -> str:
+    """기사 설명의 첫 문장(없으면 앞부분)을 한 줄로. 모델 없이 원문 그대로 쓴다."""
+    text = re.sub(r"\s+", " ", re.sub(r"[*`_]+", "", text or "")).strip()          # 원문의 마크다운 기호가 슬랙에서 서식으로 번지지 않게
+    first = re.split(r"(?<=[.!?다요])\s", text, maxsplit=1)[0] if text else ""
+    first = first if 0 < len(first) <= limit else text[:limit]
+    return first + ("…" if first and len(first) < len(text) and not first.endswith(("다.", ".")) else "")
 
 
 def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
+    """주제 관련 기사 목록. 코드가 근거 기사(제목·링크·매체·날짜·설명 첫 문장)를 그대로 늘어놓고 모델은 쓰지 않는다.
+    (모델에게 정리를 맡기면 인용 번호가 어긋나고 없는 항목을 지어내는 일이 있었다.)"""
     store = get_store("news")
     flt = {"$and": [{"published_epoch": {"$gte": int(nq.since.timestamp())}},
                     {"published_epoch": {"$lte": int(nq.until.timestamp())}}]}
     res = store.similarity_search_with_score(nq.topic, k=config.TOP_K_NEWS, filter=flt)
-    res = [(d, s) for d, s in res if s <= TOPIC_MAX_DISTANCE]
+    res = [(d, s) for d, s in res if s <= TOPIC_MAX_DISTANCE and indexer.is_news_title(d.metadata.get("title", ""))]
     if not res:
         return f"'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
-    ev = []
-    for i, (d, _) in enumerate(res, 1):
+    lines, shown = [], []
+    for d, _ in res:
         m = d.metadata
-        ev.append({"n": i, "title": m["title"], "url": m["url"], "src": m["source_name"], "date": m.get("date", ""),
-                   "text": (m.get("summary") or d.page_content)[:300]})
-    prompt = ("<자료>\n" + "\n".join(f"[{e['n']}] {e['title']} ({e['src']}, {e['date']}) {e['text']}" for e in ev) +
-              f"\n</자료>\n질문: {nq.raw}\n관련 기사를 3~5개의 항목으로 정리해라. 각 항목 끝에 근거 번호([1])를 붙여라.")
-    body = llm.generate(prompt, run_name="news-topic-answer", num_predict=450)
-    allowed = {e["url"] for e in ev}
-    body = _sanitize_links(body, allowed)
-    body = re.sub(r"\[(\d+)\]", lambda m: f"<{ev[int(m[1]) - 1]['url']}|[{m[1]}]>" if 1 <= int(m[1]) <= len(ev) else "", body)
-    sources = "\n".join(f"• <{e['url']}|{escape_slack(e['title'])[:60]}> ({e['src']}, {e['date']})" for e in ev)
-    txt = f"*'{nq.topic}' 관련 소식* ({nq.label})\n{body}\n\n*출처*\n{sources}\n{_footer(nq)}"
-    return txt, [{"id": e["url"], "title": e["title"], "url": e["url"]} for e in ev]
+        line = f"• <{m['url']}|{escape_slack(m['title'])[:70]}>  _({m['source_name']}, {m.get('date', '')[5:].replace('-', '/')})_"
+        brief = _one_line(m.get("summary") or "")
+        if brief and brief[:20] != m["title"][:20]:
+            line += f"\n   {escape_slack(brief)}"
+        lines.append(line)
+        shown.append({"id": m["url"], "title": m["title"], "url": m["url"]})
+    txt = f"*'{nq.topic}' 관련 소식 {len(res)}건* ({nq.label}, 관련도 순)\n" + "\n".join(lines) + f"\n{_footer(nq)}"
+    return txt, shown
 
 
 def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:

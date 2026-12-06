@@ -54,3 +54,36 @@ def test_single_doc_and_representatives():
     c = cl.Cluster([0, 1, 2], 3, 2, 9)
     picked = cl.pick_representatives(c, metas, 2)
     assert {metas[i]["source_name"] for i in picked} == {"A", "B"}   # 서로 다른 매체 우선
+
+
+def test_non_news_columns_are_recognized_by_title():
+    from src.rag.indexer import is_news_title
+    assert not is_news_title("[AI카툰] Bob, Senior IT guy - 밥, 휴먼러닝하기")
+    assert not is_news_title("[AI리더의 서가] 에이전틱 코딩 완성의 기술")
+    assert not is_news_title("[내면 지도 그리기] 44 Inner Mapping")
+    assert is_news_title("[게시판] KT, 육군교육사령부와 AI 기반 지휘통제체계 고도화 등 단신")     # 단신 모음은 뉴스로 둔다
+    assert is_news_title("[11월23일] 'GPT-6'가 로봇의 두뇌까지 맡기 시작했다는 것의 의미") and is_news_title("")
+
+
+def test_topic_answer_is_assembled_by_code_without_the_model(monkeypatch):
+    """주제 검색은 근거 기사를 그대로 늘어놓는다 — 모델을 부르면 실패하도록 막아 두고, 번호가 어긋날 여지가 없음을 확인."""
+    from types import SimpleNamespace as NS
+    from src import llm
+    from src.news import flow
+    from src.news.window import NewsQuery
+
+    def doc(i, title, summary, src="AI TIMES"):
+        return NS(metadata={"title": title, "url": f"https://x/{i}", "source_name": src, "date": "2026-12-01", "summary": summary})
+    hits = [(doc(1, "로봇 수출 제한", "중국이 군사 활용 가능한 *로봇* 수출을 제한했다. 핵심 기술도 통제한다."), 0.30),
+            (doc(2, "[AI카툰] 로봇 만평", "만평"), 0.31), (doc(3, "먼 기사", "관련 없음"), 0.9)]
+    store = NS(similarity_search_with_score=lambda *a, **k: hits)
+    monkeypatch.setattr(flow, "get_store", lambda name: store)
+    monkeypatch.setattr(flow, "_footer", lambda nq: "_푸터_")
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: (_ for _ in ()).throw(AssertionError("모델을 부르면 안 된다")))
+    from datetime import datetime
+    from src.common.text import KST
+    nq = NewsQuery(kind="topic", since=datetime(2026, 11, 30, tzinfo=KST), until=datetime(2026, 12, 6, tzinfo=KST), label="최근 7일", top_n=3, topic="로봇", raw="로봇 소식")
+    text, shown = flow.answer_topic(nq)
+    assert "관련 소식 1건" in text and "<https://x/1|로봇 수출 제한>" in text and "12/01" in text
+    assert "중국이 군사 활용 가능한 로봇 수출을 제한했다." in text and "*로봇*" not in text      # 원문 첫 문장, 마크다운 기호 제거
+    assert "만평" not in text and "먼 기사" not in text and [s["url"] for s in shown] == ["https://x/1"]
