@@ -66,8 +66,9 @@ def cluster_prompt(items: list[dict]) -> str:
     """같은 사건 이슈 요약용 프롬프트(모델 비교 평가와 실제 요약이 같은 문구를 쓰도록 분리)."""
     lines = [f"[{i}] {it['title']} ({it['source_name']}, {_fmt_day(it['published_epoch'])}) {it['excerpt']}".strip()
              for i, it in enumerate(items, 1)]
-    return ("<자료>\n" + "\n".join(lines) + "\n</자료>\n위 기사들은 같은 주제를 다룬다. 무슨 일이 있었는지 2~3문장으로 요약하고, "
-            "주제를 20자 안팎의 제목으로 써라.\n자료에 없는 평가나 전망은 쓰지 마라.\n출력: 제목: ...\n요약: ...")
+    return ("<자료>\n" + "\n".join(lines) + "\n</자료>\n위 기사들은 같은 사건을 다룬다. 무슨 일이 있었는지 1~2문장으로 요약하고, 주제를 20자 안팎의 제목으로 써라.\n"
+            "규칙: 기사에 적힌 사실과 표현만 써라. 기사에 없는 원인·결과·이유·전망·평가는 절대 덧붙이지 마라. 숫자와 이름은 기사에 나온 그대로 써라.\n"
+            "출력: 제목: ...\n요약: ...")      # 1~2문장+표현 제한: 근거 밖 낱말 평균 24%→17%, 30% 초과 50%→17%(evals/compare_prompts.py)
 
 
 def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
