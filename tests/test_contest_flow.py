@@ -226,6 +226,23 @@ def test_deadline_windows_in_flow(seeded):
     assert [x["id"] for x in last] == ["2"]
 
 
+def test_detail_uses_whole_section_not_just_the_last_chunk(seeded, monkeypatch):
+    """항목이 500자를 넘어 청크가 둘 이상일 때 마지막 청크(뒷부분)만 보여 주던 오류."""
+    from src.contest import detail
+    from src.sources import web
+    monkeypatch.setattr(detail.llm, "generate", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("모델 없음")))   # 요약 대신 원문을 줄여 쓰는 경로로
+    head = "총상금 1,000만 원\n- 대상 1팀: 우승 트로피와 부상"                                # 카드(맨 윗줄)에는 금액만 나오므로 '우승 트로피'는 상세 본문에서만 확인된다
+    prize = head + "\n" + "\n".join(f"- 부대 안내 {i}: 참가자 전원에게 기념품과 멘토링 기회를 제공합니다." for i in range(14))   # 700자 안팎 → 청크 2개
+    detail = {"host": "포항시", "sections": {"prize": prize}, "overview": "", "topic": ""}
+    r = row("42", "긴 시상 해커톤", date(2026, 12, 20))
+    docs = [d for d in contest_docs(r, detail)]
+    assert sum(1 for i, _, m in docs if m["section"] == "prize") >= 2                         # 실제로 나뉘었는지 먼저 확인
+    store.upsert_changed("contest", docs)
+    web.cache_put("contests", "42", detail)
+    text, _ = flow.answer("긴 시상 해커톤 시상 내역 알려줘", TODAY)
+    assert "우승 트로피" in text                                                                # 시상 목록의 첫 부분이 나온다(마지막 청크의 부대 안내만이 아니라)
+
+
 def test_past_month_window_and_unknown_name_note(seeded):
     text, last = flow.answer("11월에 마감된 공모전", TODAY)          # 오늘이 11/21이므로 11/01~11/30 중 지난 공고
     assert [x["id"] for x in last] == ["3"] and "11/01" in text

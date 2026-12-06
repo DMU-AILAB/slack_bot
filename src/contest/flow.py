@@ -213,15 +213,26 @@ def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
     return txt, [{"id": i["id"], "title": i["title"], "url": i["url"]} for i in items]
 
 
+def _first_chunks(got: dict) -> dict[str, str]:
+    """항목별 첫 청크. 항목이 500자를 넘어 청크가 둘 이상이면 마지막 것이 덮어써서 엉뚱한 뒷부분이 나오던 것을 막는다(id 끝의 순번이 가장 작은 것)."""
+    best: dict[str, tuple[int, str]] = {}
+    for i, m, d in zip(got["ids"], got["metadatas"], got["documents"]):
+        n = int(i.rsplit(":", 1)[-1]) if i.rsplit(":", 1)[-1].isdigit() else 0
+        if m["section"] not in best or n < best[m["section"]][0]:
+            best[m["section"]] = (n, d)
+    return {k: v[1] for k, v in best.items()}
+
+
 def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple[str, list[dict]]:
     """질문에 든 항목(시상, 참가 자격 등)을 모두 보여 준다. 마감·접수 기간 질문은 맨 위 카드의 마감 표시가 답이다."""
     got = get_store("contest").get(where={"activity_id": aid}, include=["metadatas", "documents"])
-    docs = {m["section"]: d for m, d in zip(got["metadatas"], got["documents"])}
+    docs = _first_chunks(got)
+    full = (web.cache_get("contests", aid) or {}).get("sections") or {}        # 항목 원문 전체(청크 하나가 500자로 잘리기 전)
     it = _item(got["metadatas"][0], today)
     keys = [k for k in cq.aspects if k != "period"] or ([] if "period" in cq.aspects else ["overview"])
     blocks = []
     for k in keys:
-        body = docs.get(k) or ""
+        body = f"{title}\n{ASPECT_LABEL.get(k, '')}: {full[k]}" if full.get(k) else docs.get(k) or ""
         if k == "host":
             text = escape_slack(it["host"])
         elif not body or (k == "overview" and len(body) < 20) or (k == "prize" and not prize_text_ok(body.split("\n", 1)[-1])):

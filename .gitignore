@@ -1,42 +1,40 @@
-# 비밀값
+# ===== 비밀값 (절대 올리지 않는다) =====
 .env
 *.local
 .webhooks*
 
-# 로컬 데이터
+# ===== RAG 자료·인덱스 (다시 만들 수 있고 원본 자료이므로 올리지 않는다) =====
+# 안내서의 my_data/·index_my/ 에 해당하는 이 프로젝트의 폴더:
+#   data/ = 운영 인덱스·캐시·상태·마감 알림, data-test/ = 시험용, logs/ = 실행 기록
 data/
 data-test/
 logs/
+
+# ===== 다시 만들 수 있는 것 =====
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-
-# 편집기
-.idea/
-.vscode/
-
-# clasp (스크립트 ID)
-.clasp.json
-app_script/projects/*/*.gs
-
-# 평가 결과(재생성 가능)
+# 평가 결과: python evals/run_eval.py 로 다시 만든다
 evals/results/
 
-# NAS 접속 정보(비밀번호 포함)
-NAS_*.pdf
-
-# 수업 자료(내 코드가 아님, 저장소에 올리지 않음)
-code_exam/
-미니프로젝트_최종제출_안내.html
-
-# 하나로 합치기 전의 뉴스 Apps Script 폴더(스크립트 ID가 들어 있어 합친 뒤 정리)
+# ===== Apps Script (clasp) =====
+# 스크립트 ID (app_script/projects/*/.clasp.json)
+.clasp.json
+# deploy.sh 가 app_script/*.gs 를 복사해 만든 사본(원본은 app_script/*.gs)
+app_script/projects/*/*.gs
+# 하나로 합치기 전의 뉴스 프로젝트 폴더(스크립트 ID가 들어 있음, 합친 뒤 정리)
 app_script/projects/aitimes_com/
 app_script/projects/aitimes_kr/
+
+# ===== 올리면 안 되는 문서 =====
+# NAS 접속 정보(비밀번호 포함)
+NAS_*.pdf
+# 수업 예제·자료(내 코드가 아님)
+code_exam/
+미니프로젝트_최종제출_안내.html
 프로젝트_착수.pdf
 
-# 안내서 4절: 다시 만들 수 있는 것·RAG 자료는 올리지 않는다
-my_data/
-index_my/
-venv/
-.langgraph_api/
+# ===== 편집기 (지금은 없지만 생기면 올리지 않도록) =====
+.idea/
+.vscode/
