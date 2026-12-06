@@ -86,8 +86,8 @@ def compose(s: dict) -> str:
     if p["kind"] == "sql":
         return f"{head}\n\nSQL 문제라 풀이를 만들지 않습니다. (이 봇은 Python 풀이만 지원합니다.)"
     if s.get("hint_only"):
-        return f"{head}\n\n*힌트* (정답 코드는 포함하지 않았습니다)\n{s.get('hint_text', '').strip()}"
-    parts = [head, f"*접근*  {s.get('approach', '').strip() or '(설명을 만들지 못했습니다)'}"]
+        return f"{head}\n\n*힌트* (정답 코드는 포함하지 않았습니다)\n{generate.tidy_hints(s.get('hint_text', ''))}"
+    parts = [head, f"*접근*  {generate.tidy_approach(s.get('approach', '')) or '(설명을 만들지 못했습니다)'}"]
     if s.get("code"):
         parts.append(f"```python\n{s['code']}\n```")
     res, n = s.get("results", []), len(s.get("results", []))

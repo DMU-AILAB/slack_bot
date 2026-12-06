@@ -107,3 +107,10 @@ def test_sandbox_stdio_and_no_examples():
     code = "n=int(input())\nfor i in range(n):\n    a,b=map(int,input().split())\n    print(f'#{i+1} {a+b}')"
     assert sb.run_examples("stdio", code, [{"input": "2\n1 2\n3 4\n", "expected": "#1 3\n#2 7"}])[0].passed
     assert sb.run_examples("function", GOOD, []) == []
+
+
+def test_unsupported_sites_are_named_instead_of_blaming_the_sheet():
+    from datetime import date
+    from src.coding import resolve
+    r = resolve.resolve("백준 1000번 풀어줘", {"problems": {}, "notices": []}, date(2026, 12, 7))
+    assert r.target is None and "백준" in r.message and "지원하지 않습니다" in r.message and "시트" not in r.message

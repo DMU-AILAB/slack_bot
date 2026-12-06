@@ -45,6 +45,42 @@ def parse_solution(text: str) -> tuple[str, str]:
     return re.sub(r"\n{3,}", "\n\n", approach), m[1].strip("\n")
 
 
+_BOILER = re.compile(r"^\s*(다음은|아래는|이하는)[^\n]{0,60}(작성한|만든|구현한|풀이한)\s*(것|코드)?(입니다|이다)?[.:]?\s*", re.M)
+
+
+def tidy(text: str) -> str:
+    """소형 모델이 섞는 서식을 슬랙에 맞게 정리한다: `**굵게**`→`*굵게*`, '다음은 …코드를 작성한 것입니다' 같은 상투 문구와 겹친 빈 줄 제거."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text or "", flags=re.S)
+    text = _BOILER.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def tidy_approach(text: str) -> str:
+    """접근 설명이 문장 중간에서 끊겨 있으면(모델이 설명 도중 코드를 시작한 경우) 마지막 완결된 문장까지만 남긴다."""
+    text = tidy(text)
+    if not text or re.search(r"[.!?다요음함]\s*$", text) or text.rstrip().endswith(("`", ")")):
+        return text
+    end = max(text.rfind(c) for c in ".!?")
+    return text[:end + 1].rstrip() if end > 10 else text
+
+
+_HINT = re.compile(r"\*{0,2}\s*(힌트)\s*(?:는\s*)?([1-9])\s*[:：]?\s*\*{0,2}\s*[:：]?\s*(.+?)(?=\n\s*\*{0,2}\s*(?:힌트|핵심)|\Z)", re.S)
+_CONCEPT = re.compile(r"\*{0,2}\s*핵심\s*개념\s*[:：]?\s*\*{0,2}\s*[:：]?\s*(.+)", re.S)
+
+
+def tidy_hints(text: str) -> str:
+    """'힌트 1: …' 형식으로 통일한다(`**힌트 1:**`, '힌트는 3:' 같은 변형을 바로잡음). 형식을 못 읽으면 tidy만 한다."""
+    text = tidy(text)
+    hs = [(int(m[2]), re.sub(r"\s+", " ", m[3]).strip()) for m in _HINT.finditer(text)]
+    if not hs:
+        return text
+    hs = sorted({n: t for n, t in hs}.items())
+    out = [f"*힌트 {n}*  {t}" for n, t in hs]
+    if c := _CONCEPT.search(text):
+        out.append(f"*핵심 개념*  {re.sub(r'\\s+', ' ', c[1]).strip()}")
+    return "\n".join(out)
+
+
 def feedback_block(failed: RunResult, example: dict, kind: str) -> str:
     inp = example.get("input") if kind == "stdio" else json.dumps(example.get("args"), ensure_ascii=False)
     return ("앞의 코드를 실행했더니 다음 케이스가 실패했다.\n"

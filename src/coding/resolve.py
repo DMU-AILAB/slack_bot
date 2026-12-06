@@ -70,9 +70,15 @@ def _latest_done_row(index: dict, platform: str) -> dict | None:
     return done[-1] if done else None
 
 
+_UNSUPPORTED = re.compile(r"백준|boj|acmicpc|baekjoon|리트코드|leetcode|코드업|codeup", re.I)
+
+
 def resolve(question: str, index: dict, today: date) -> Resolution:
     q = norm_text(question)
     res = Resolution(hint_only=detect_hint_only(q))
+    if m := _UNSUPPORTED.search(q):                  # 지원하지 않는 사이트를 '시트에서 못 찾았다'로 얼버무리지 않는다
+        res.message = f"'{m[0]}' 문제는 아직 지원하지 않습니다. 지금은 프로그래머스와 SWEA 문제만 다룹니다."
+        return res
     platform, number = detect_platform(q), detect_number(q)
     notices = sorted(index.get("notices", []), key=lambda n: n["sent_date"], reverse=True)
 

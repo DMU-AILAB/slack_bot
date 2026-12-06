@@ -137,7 +137,7 @@ def publish(client, lock, ent: dict, out: Out) -> None:
         hint = (generate.hints_from_solution(p, approach) if verified else None) or generate.hints(p)
     out.post(ent["ts"], compose_body(p, ent))
     note = "" if verified else "\n_봇이 이 문제의 풀이를 검증하지 못해 일반 힌트만 드립니다(정답 공개도 없습니다)._"
-    out.post(ent["ts"], "💡 *힌트*\n" + escape_slack(hint) + note)
+    out.post(ent["ts"], "💡 *힌트*\n" + escape_slack(generate.tidy_hints(hint)) + note)
     ent.update(status="published", published_at=kst_now().isoformat(),
                solution={"approach": approach, "code": code, "verified": verified}, kind=p.kind)
 
