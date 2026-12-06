@@ -75,6 +75,12 @@ def grounded(out: str, src: str) -> bool:
     return not pairs or sum(p in flat for p in pairs) / len(pairs) >= 0.4
 
 
+def summary_prompt(key: str, body: str) -> str:
+    """상세 항목을 모델에게 요약시키는 프롬프트(모델 비교 평가와 실제 답변이 같은 문구를 쓰도록 분리)."""
+    return (f"<자료>\n{body[:1500]}\n</자료>\n질문: {ASPECT_LABEL.get(key, '내용')}을(를) 알려줘.\n"
+            "자료에 적힌 내용만 정리해서 2문장 이내로 답해라. 공모전 이름을 되풀이하지 말고 바로 내용부터 써라.")
+
+
 def section_text(key: str, body: str) -> str:
     """항목 하나의 본문. 표는 모델 없이 정리하고, 400자까지는 원문 그대로, 더 길면 모델 요약(원문에 없는 내용이 섞이면 원문을 줄여서 쓴다)."""
     text = focus(key, plain_section(body))
@@ -83,8 +89,7 @@ def section_text(key: str, body: str) -> str:
     if len(text) <= SHORT_SECTION_CHARS:
         return text
     try:
-        out = llm.generate(f"<자료>\n{body[:1500]}\n</자료>\n질문: {ASPECT_LABEL.get(key, '내용')}을(를) 알려줘.\n"
-                           "자료에 적힌 내용만 정리해서 2문장 이내로 답해라. 공모전 이름을 되풀이하지 말고 바로 내용부터 써라.", run_name="contest-detail")
+        out = llm.generate(summary_prompt(key, body), run_name="contest-detail")
         if out and "찾지 못했습니다" not in out and grounded(out, text):
             return out
     except llm.LLMUnavailable:
