@@ -33,6 +33,10 @@ LOG_DIR = ROOT / "logs"
 # --- 모델 ---
 GEN_MODEL = env("GEN_MODEL", "gemma3:1b")
 EMBED_MODEL = env("EMBED_MODEL", "bge-m3")
+# 질문 앞에 붙이는 지시문(문서에는 붙이지 않음). qwen3-embedding처럼 질문·문서를 다르게 임베딩하도록 학습된 모델용. 줄바꿈은 \n 로 적는다.
+EMBED_QUERY_PREFIX = (env("EMBED_QUERY_PREFIX", "") or "").replace("\\n", "\n")
+# 임베딩 호출의 컨텍스트 길이(토큰). 0이면 모델 기본값. 청크가 500자 안팎이라 1024면 충분하고, 기본값(qwen3-embedding은 32768)이면 메모리를 2배로 잡는다.
+EMBED_NUM_CTX = env_int("EMBED_NUM_CTX", 0)
 OLLAMA_HOST = env("OLLAMA_HOST", "http://localhost:11434")
 # 생각(추론) 모드: qwen3 같은 모델은 답하기 전에 길게 생각해 같은 질문이 6배(23초 vs 3.7초) 걸린다.
 # auto = 모델 이름이 qwen3로 시작하면 끔 / off = 항상 끔 / on = 건드리지 않음(생각 모드가 없는 모델에 off를 주면 오류가 날 수 있음)

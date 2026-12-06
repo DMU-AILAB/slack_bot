@@ -13,7 +13,13 @@ HASH_FILE = config.CACHE_DIR / "index_hash.json"
 @lru_cache(maxsize=1)
 def embeddings():
     from langchain_ollama import OllamaEmbeddings
-    return OllamaEmbeddings(model=config.EMBED_MODEL, base_url=config.OLLAMA_HOST)
+
+    class _Embeddings(OllamaEmbeddings):
+        def embed_query(self, text: str) -> list[float]:        # 질문에만 지시문을 붙인다(문서 임베딩은 그대로)
+            return super().embed_query(config.EMBED_QUERY_PREFIX + text)
+
+    extra = {"num_ctx": config.EMBED_NUM_CTX} if config.EMBED_NUM_CTX else {}
+    return _Embeddings(model=config.EMBED_MODEL, base_url=config.OLLAMA_HOST, **extra)
 
 
 @lru_cache(maxsize=4)
