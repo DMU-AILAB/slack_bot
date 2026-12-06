@@ -34,3 +34,9 @@ code_exam/
 app_script/projects/aitimes_com/
 app_script/projects/aitimes_kr/
 프로젝트_착수.pdf
+
+# 안내서 4절: 다시 만들 수 있는 것·RAG 자료는 올리지 않는다
+my_data/
+index_my/
+venv/
+.langgraph_api/

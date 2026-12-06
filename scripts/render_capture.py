@@ -6,6 +6,7 @@
 Pillow는 requirements.txt에 넣지 않았다(제출 캡처를 만들 때만 필요: pip install pillow).
 폰트: 맑은 고딕(본문)·굴림체(터미널)·Segoe UI Symbol(이모지 대체)을 찾아 쓴다.
 """
+import html
 import json
 import re
 import sys
@@ -15,7 +16,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 FONT_DIRS = [Path.home() / ".local/share/fonts", Path("/mnt/c/Windows/Fonts"), Path("/usr/share/fonts/truetype")]
-EMOJI = {":alarm_clock:": "⏰", ":books:": "📚", ":wrench:": "🔧"}
+EMOJI = {":alarm_clock:": "⏰", ":books:": "📚", ":wrench:": "🔧", ":double_vertical_bar:": "⏸", ":bell:": "🔔", ":point_right:": "👉",
+         ":white_check_mark:": "✅", ":negative_squared_cross_mark:": "❎"}
 SYMBOL_RANGES = ((0x2190, 0x2BFF), (0x1F000, 0x1FFFF), (0x2600, 0x27BF))      # 화살표·기호·이모지는 기호 폰트로
 KST = timezone(timedelta(hours=9))
 NOTE = "※ 실제 실행 출력(2026-12-06)을 그림으로 옮긴 것입니다. 화면 캡처본으로 교체할 수 있습니다."
@@ -121,17 +123,20 @@ def parse_mrkdwn(line: str, bold: bool = False, color: str | None = None):
     """슬랙 mrkdwn 한 줄 → runs. *굵게*, _기울임_, <url|글자>, :이모지:를 처리한다(굵게 안의 링크도 해석)."""
     for k, v in EMOJI.items():
         line = line.replace(k, v)
+    line = html.unescape(line)                       # 슬랙이 &gt; &lt; &amp; 로 내보낸 글자
     runs, i = [], 0
-    tok = re.compile(r"\*([^*]+)\*|_([^_]+)_|<([^|>]+)\|([^>]+)>")
+    tok = re.compile(r"`([^`]+)`|\*([^*]+)\*|(?<!\w)_([^_]+)_(?!\w)|<([^|>]+)\|([^>]+)>")
     for m in tok.finditer(line):
         if m.start() > i:
             runs.append((line[i:m.start()], bold, color))
-        if m.group(1) is not None:
-            runs += parse_mrkdwn(m.group(1), True, color)
+        if m.group(1) is not None:                       # `코드`는 안쪽을 해석하지 않는다(days_left의 밑줄이 기울임으로 읽히지 않게)
+            runs.append((m.group(1), bold, "#c9542b"))
         elif m.group(2) is not None:
-            runs += parse_mrkdwn(m.group(2), bold, "#616061")
+            runs += parse_mrkdwn(m.group(2), True, color)
+        elif m.group(3) is not None:
+            runs += parse_mrkdwn(m.group(3), bold, "#616061")
         else:
-            runs.append((m.group(4), bold, "#1264a3"))
+            runs.append((m.group(5), bold, "#1264a3"))
         i = m.end()
     if i < len(line):
         runs.append((line[i:], bold, color))
@@ -168,7 +173,7 @@ def render_slack(spec: dict, out: str, title: str, width_px: int = 1000):
     for b in blocks:
         if b[0] == "thread":
             d.line([pad, y + 14, width_px - pad, y + 14], fill="#dddddd")
-            d.text((pad, y + 16), b[1], font=small.regular, fill="#868686")
+            draw_runs(d, pad, y + 16, [(b[1], False, None)], small, "#868686")
             y += 34
             continue
         m, lines = b[1], b[2]

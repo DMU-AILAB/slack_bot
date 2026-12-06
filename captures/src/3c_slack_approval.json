@@ -1,0 +1,54 @@
+{
+ "threads": [
+  {
+   "label": "위험한 도구(쓰기) 앞에서 승인 — ⏸ 승인 요청 → «승인» 하면 실행",
+   "messages": [
+    {
+     "who": "사용자",
+     "time": "11:35",
+     "text": "@Inso Bot 춘천MBC AI영상 공모전 마감 3일 전에 알려줘"
+    },
+    {
+     "who": "Inso Bot",
+     "time": "11:35",
+     "text": ":double_vertical_bar: *승인이 필요합니다* — 마감 알림 설정\n&gt; *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*\n&gt; 마감: 12/10(목) · *D-4*\n&gt; :bell: 12/07(월) 오전부터 이 스레드로 알림\n:point_right: `@봇 승인` 하면 설정하고, `@봇 거부` 하면 설정하지 않습니다. (요청하신 분만 가능)"
+    },
+    {
+     "who": "사용자",
+     "time": "11:37",
+     "text": "@Inso Bot 승인"
+    },
+    {
+     "who": "Inso Bot",
+     "time": "11:37",
+     "text": ":white_check_mark: *마감 알림을 설정했습니다*\n*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*  ·  마감: 12/10(목) · *D-4*\n:bell: 12/07(월) 오전부터 이 스레드로 알려 드립니다.\n:wrench: MCP `days_left` → `add_reminder` :white_check_mark:승인"
+    }
+   ]
+  },
+  {
+   "label": "위험한 도구(쓰기) 앞에서 승인 — ⏸ 승인 요청 → «거부» 하면 실행 안 됨",
+   "messages": [
+    {
+     "who": "사용자",
+     "time": "11:35",
+     "text": "@Inso Bot 제1회 선봄 AI 박람회 마감 5일 전에 알려줘"
+    },
+    {
+     "who": "Inso Bot",
+     "time": "11:35",
+     "text": ":double_vertical_bar: *승인이 필요합니다* — 마감 알림 설정\n&gt; *<https://linkareer.com/activity/368357|제1회 선봄 AI 박람회 - AI로 만든 서비스 부업 상품 공모전>*\n&gt; 마감: 12/14(월) · *D-8*\n&gt; :bell: 12/09(수) 오전부터 이 스레드로 알림\n:point_right: `@봇 승인` 하면 설정하고, `@봇 거부` 하면 설정하지 않습니다. (요청하신 분만 가능)"
+    },
+    {
+     "who": "사용자",
+     "time": "11:37",
+     "text": "@Inso Bot 거부"
+    },
+    {
+     "who": "Inso Bot",
+     "time": "11:37",
+     "text": ":negative_squared_cross_mark: 거부했습니다. 변경하지 않았습니다.\n:wrench: MCP `days_left` → `add_reminder`(거부, 실행 안 함)"
+    }
+   ]
+  }
+ ]
+}

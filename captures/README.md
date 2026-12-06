@@ -8,9 +8,19 @@
 | ② 터미널 | [`2_terminal.png`](2_terminal.png) | 내 자료 질문의 경로·`📚 근거`, **MCP 도구가 호출되는 질문**(`days_left`), 이어 묻기(`그럼 이 공모전 시상 내역은?`) — `--no-mcp` 없이 | [`src/2_terminal.txt`](src/2_terminal.txt) |
 | ③ 슬랙 | [`3_slack.png`](3_slack.png) | `#봇-테스트`에서 **내 자료 질문 3개**, 답 아래 `📚 근거`, **같은 스레드에서 «그럼 시상은?» 이어 묻기** 1개 | [`src/3_slack_threads.json`](src/3_slack_threads.json) |
 | (추가·5절) | [`3b_slack_memory_and_search.png`](3b_slack_memory_and_search.png) | 다른 스레드에서 같은 말을 하면 이어받지 못함(스레드별 기억), 인사에는 검색 없이 답함(📚 없음), 자료에 없는 질문은 «찾지 못했습니다» | [`src/3b_slack_memory_and_search.json`](src/3b_slack_memory_and_search.json) |
+| (추가·5절) | [`3c_slack_approval.png`](3c_slack_approval.png) | **슬랙에서** ⏸ 승인 요청 → `승인` 하면 마감 알림이 설정되고, 다른 공고는 `거부` 하면 실행되지 않음 | [`src/3c_slack_approval.json`](src/3c_slack_approval.json) |
 | (추가·5절) | [`2b_terminal_extra.png`](2b_terminal_extra.png) | 인사(검색 없음) → MCP 도구 → ⏸ 승인 요청 → 승인하면 실행 / 거부하면 실행 안 됨 → 알림 목록에 승인한 1건만 | [`src/2b_terminal_extra.txt`](src/2b_terminal_extra.txt) |
 
 슬랙 그림에서는 질문한 사용자의 이름·이메일을 공개 저장소에 올리지 않으려고 `사용자`로 바꿨고, 도구가 붙이는 "다음을 사용하여 보냄" 서명 줄은 뺐습니다. 슬랙 그림의 질문·답은 `#봇-테스트` 채널에 그대로 남아 있습니다(같은 스레드를 열어 캡처할 수 있음).
+
+## 직접 캡처하기
+
+저는(AI 도우미) 화면을 직접 캡처하는 도구가 없어서 위 그림은 출력을 그림으로 옮긴 것입니다. 직접 찍으실 때는 `Win+Shift+S`(캡처 도구)를 쓰거나, 아래 스크립트가 카운트다운 뒤 **맨 앞에 있는 창만** PNG로 저장해 줍니다(전체 화면을 찍지 않아 다른 창의 내용이 담기지 않습니다. `-FullScreen`을 주면 전체).
+
+```powershell
+# Windows PowerShell (또는 WSL에서 powershell.exe로). 8초 안에 캡처할 창을 클릭해 맨 앞으로 가져옵니다.
+powershell.exe -ExecutionPolicy Bypass -File scripts\capture_window.ps1 -Out captures\3_slack.png -Delay 8
+```
 
 ## 다시 캡처하는 법 (같은 장면)
 
@@ -29,6 +39,8 @@ python terminal.py --test
 질문> 안녕하세요 / 그 공고 마감 3일 전에 알려줘 / 승인 / 선봄 AI 박람회 마감 5일 전에 알려줘 / 거부
 
 # ③ 슬랙 — 봇 실행 후 #봇-테스트에서 각각 새 메시지로 물은 뒤, 마지막 스레드에서 이어 묻기
+#   (5절 승인 장면: 슬랙에서 `@봇 춘천MBC AI영상 공모전 마감 3일 전에 알려줘` → ⏸ 승인 요청이 오면 같은 스레드에 `@봇 승인`,
+#    다른 공고로 같은 질문 후 `@봇 거부`)
 python app.py --test
 @봇 이번 주에 마감되는 공모전 알려줘
 @봇 영상 공모전 중에 대학생도 되는 거 있어?
