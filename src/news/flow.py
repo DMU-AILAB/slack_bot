@@ -19,6 +19,10 @@ log = logging.getLogger(__name__)
 TOPIC_MAX_DISTANCE = 0.62
 
 
+def _clip(text: str, n: int) -> str:
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
 def _fmt_day(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime("%m/%d") if epoch else "?"
 
@@ -107,7 +111,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             items.append({**m, "excerpt": excerpt[:600]})
         title, summary = _summarize_cluster(items)
         srcs = ", ".join(sorted({it["source_name"] for it in items}))
-        links = " · ".join(f"<{it['url']}|{escape_slack(it['title'])[:40]}>" for it in items[:3])
+        links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
         prefix = f"{rank}. " if numbered else ""
         blocks.append(f"{prefix}*{escape_slack(title)}* — {summary}  (기사 {c.n_articles}건 · {srcs})\n   {links}")
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
@@ -156,7 +160,7 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
     lines, shown = [], []
     for d, _ in res:
         m = d.metadata
-        line = f"• <{m['url']}|{escape_slack(m['title'])[:70]}>  _({m['source_name']}, {m.get('date', '')[5:].replace('-', '/')})_"
+        line = f"• <{m['url']}|{_clip(escape_slack(m['title']), 70)}>  _({m['source_name']}, {m.get('date', '')[5:].replace('-', '/')})_"
         brief = _one_line(m.get("summary") or "")
         if brief and brief[:20] != m["title"][:20]:
             line += f"\n   {escape_slack(brief)}"
@@ -166,6 +170,21 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
     return txt, shown
 
 
+def _earliest_epoch(min_per_day: int = 5) -> int:
+    """수집이 본격적으로 시작된 날(하루 5건 이상 쌓인 첫날)의 0시. 처음에 섞여 든 오래된 기사 몇 건은 기준으로 삼지 않는다."""
+    metas = get_store("news").get(include=["metadatas"])["metadatas"] or []
+    per_day: dict[str, int] = {}
+    for m in metas:
+        if m.get("published_epoch"):
+            d = datetime.fromtimestamp(int(m["published_epoch"]), KST).strftime("%Y-%m-%d")
+            per_day[d] = per_day.get(d, 0) + 1
+    days = sorted(d for d, n in per_day.items() if n >= min_per_day)
+    return int(datetime.strptime(days[0], "%Y-%m-%d").replace(tzinfo=KST).timestamp()) if days else 0
+
+
 def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
     nq = analyze(question, today or kst_today())
+    first = _earliest_epoch()
+    if first and nq.until.timestamp() < first:            # 수집을 시작하기 전 기간이면 엉뚱한 기사를 대신 보여 주지 않는다
+        return (f"{nq.label} 기사는 자료에 없습니다. 수집된 기사는 {_fmt_day(first)}부터입니다.\n{_footer(nq)}"), []
     return answer_topic(nq) if nq.kind == "topic" else answer_issues(nq)

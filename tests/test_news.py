@@ -87,3 +87,21 @@ def test_topic_answer_is_assembled_by_code_without_the_model(monkeypatch):
     assert "관련 소식 1건" in text and "<https://x/1|로봇 수출 제한>" in text and "12/01" in text
     assert "중국이 군사 활용 가능한 로봇 수출을 제한했다." in text and "*로봇*" not in text      # 원문 첫 문장, 마크다운 기호 제거
     assert "만평" not in text and "먼 기사" not in text and [s["url"] for s in shown] == ["https://x/1"]
+
+
+def test_year_and_last_month_are_windows_not_topics():
+    today = date(2026, 12, 6)
+    q = analyze("작년 AI 소식 알려줘", today)
+    assert q.label == "작년" and q.kind == "issues" and q.since.date() == date(2025, 1, 1) and q.until.date() == date(2025, 12, 31)
+    q = analyze("지난달 소식 알려줘", today)
+    assert (q.since.date(), q.until.date(), q.kind) == (date(2026, 11, 1), date(2026, 11, 30), "issues")
+    q = analyze("올해 엔비디아 소식", today)
+    assert q.kind == "topic" and q.topic == "엔비디아" and q.since.date() == date(2026, 1, 1)
+
+
+def test_window_before_collection_gets_a_notice_instead_of_unrelated_articles(monkeypatch):
+    from src.news import flow
+    monkeypatch.setattr(flow, "_earliest_epoch", lambda *a: 1_774_000_000)       # 2026-03 무렵
+    monkeypatch.setattr(flow, "_footer", lambda nq: "_푸터_")
+    text, shown = flow.answer("작년 AI 소식 알려줘", date(2026, 12, 6))
+    assert "작년 기사는 자료에 없습니다" in text and "부터입니다" in text and shown == []

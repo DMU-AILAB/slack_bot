@@ -38,6 +38,13 @@ def parse_window(q: str, today: date) -> tuple[date, date, str]:
         if today.weekday() < 2:          # 월·화요일은 이번 주 분량이 하루~이틀뿐이라 최근 7일로 넓힌다
             return today - timedelta(days=6), today, "최근 7일(이번 주가 막 시작돼 넓힘)"
         return today - timedelta(days=today.weekday()), today, "이번 주"
+    if re.search(r"지난\s*달", q):
+        last = today.replace(day=1) - timedelta(days=1)
+        return last.replace(day=1), last, "지난달"
+    if "작년" in q:
+        return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31), "작년"
+    if "올해" in q:
+        return date(today.year, 1, 1), today, "올해"
     if "이번 달" in q or "이번달" in q:
         return today.replace(day=1), today, "이번 달"
     n = config.NEWS_DEFAULT_DAYS
@@ -55,7 +62,7 @@ def parse_count(q: str) -> int:
 
 
 _GENERIC = re.compile(
-    r"(최근|이번\s*주|지난\s*주|이번\s*달|어제|오늘|\d+\s*일|가장|중요한|중요|이슈|소식|뉴스|기사|동향|정리해?\s*줘|정리|요약해?\s*줘|요약|"
+    r"(최근|이번\s*주|지난\s*주|이번\s*달|지난\s*달|작년|올해|어제|오늘|\d+\s*일|가장|중요한|중요|이슈|소식|뉴스|기사|동향|정리해?\s*줘|정리|요약해?\s*줘|요약|"
     r"알려\s*줘|알려주세요|\d+\s*(가지|개)|(한|두|세|네|다섯)\s*(가지|개)|만|좀|관련|에\s*대한|인공지능|(?<![A-Za-z])AI(?![A-Za-z])|있어요?|있나요?|있는지|들)", re.I)
 
 
