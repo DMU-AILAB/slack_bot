@@ -94,13 +94,13 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt  # 시간이 걸립니다(LangChain, Chroma, scikit-learn 등)
 
 # Ollama (https://ollama.com 설치 후)
-ollama pull gemma3:1b      # 개발용. 최종은 gemma3:4b
+ollama pull gemma3:1b      # 생성 모델(최종). gemma3:4b는 상시 실행 대상인 NAS에서 돌지 않아 쓰지 않음
 ollama pull bge-m3         # 임베딩
 
 # 코드 실행 검증용 Docker 이미지 (Docker 데몬이 WSL에서 동작해야 함)
 docker pull python:3.12-slim
 ```
-- 개발 PC에 GPU가 없으면 `gemma3:1b`(CPU)로 파이프라인만 확인하고, `gemma3:4b` 실측은 GPU PC에서 합니다(7장).
+- 생성 모델은 `gemma3:1b`로 확정했습니다(NAS에서 `gemma3:4b`가 돌지 않음). 이 노트북(GPU 없음)에서 `ollama ps`로 잰 두 모델 합계는 약 2.0GB입니다(README 3장). 8GB GPU의 VRAM 값은 측정하지 못했습니다(7장).
 
 ### 3.2 슬랙 앱 설정 (관리자)
 1. 앱 만들기 → **Socket Mode 켜기**, 앱 수준 토큰 발급(스코프 `connections:write`) → `SLACK_APP_TOKEN`(`xapp-`).
@@ -287,7 +287,7 @@ python app.py --test                         # 테스트 설정으로 봇 실행
 ### 5.4 튜닝 지점 (`src/config.py`)
 | 상수 | 기본 | 의미 |
 |---|---|---|
-| `GEN_MODEL`(`.env`) | `gemma3:1b` | 생성 모델. 최종은 `gemma3:4b`. **모델 이름은 이 한 곳에서만 바꿉니다** |
+| `GEN_MODEL`(`.env`) | `gemma3:1b` | 생성 모델(확정). **모델 이름은 이 한 곳에서만 바꿉니다** |
 | `NUM_CTX`(`.env`로 변경 가능) | 4096 | 컨텍스트. 8192로 올리면 VRAM 여유가 줄어듭니다. 느린 CPU(파이)는 3072 |
 | `GEN_NUM_PREDICT`, `LLM_TIMEOUT_SEC`(`.env`) | 400, 120 | 답변 길이와 호출 제한 시간. 파이는 300초 권장 |
 | `REFRESH_INTERVAL_MIN`(`.env`) | 60 | 질문 시 갱신 기준(분) |
@@ -358,7 +358,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 | **라즈베리파이 실배포** | 파이 8GB를 아직 받지 못함. 배포 파일만 준비 | `docs/DEPLOY_PI.md` 순서, `deploy/check_pi.sh`, 파이에서 `evals` 지연 측정 |
 | **웹 검색(Naver/SearXNG) 실호출** | 키 없음, 가짜 결과로만 검증 | 키 발급 후 실제 공모전 5개로 수상 항목 추출률 확인 |
 | **LangSmith 추적 캡처** | 키는 설정됨, 캡처 미수행 | 채널별 추적 1건씩 캡처(공모전, 소식 이슈, 코딩 검증, 가능하면 재생성) |
-| **`gemma3:4b` 실행·VRAM·속도** | 개발 PC에 GPU 없음 | GPU PC(WSL2)에서 `ollama ps`로 8GB 이하 확인, 응답 시간 측정, README 3장 비교표 |
+| **8GB GPU에서의 VRAM** | 개발 PC에 GPU 없음 | `gemma3:1b`+`bge-m3`의 `ollama ps` 합계는 CPU 환경에서 약 2.0GB로 확인했고(README 3장), GPU PC에서 VRAM으로도 확인하면 완결됩니다 |
 | **뉴스 트리거(`setupNewsTriggers`) 실행 여부** | 사용자 계정에서만 가능 | `logTriggers()` |
 | 시트 CSV URL 로딩 | URL 없음(실제 행은 도구로 읽어 같은 파서에 넣어 검증) | `index.py` 실행 로그 |
 
@@ -379,7 +379,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 
 1. **파이 배포** — 파이 4 8GB로 교체 → `docs/DEPLOY_PI.md` 순서(코드 동기화, 설치, `.env` 복사, 노트북에서 만든 `data/` 복사) → 테스트 모드 검증 → 운영 전환. 운영 인덱스는 노트북에서 이미 만들어 두었습니다.
 2. **뉴스 트리거 확인** — `setupNewsTriggers()` 실행 여부, 평일 09·13·18시에 시트에 새 행이 쌓이는지.
-3. **GPU PC 실측(M6)** — `gemma3:4b` 전환, `ollama ps`, 응답 시간, 1b/4b 비교표, LangSmith 캡처.
+3. **GPU PC 실측(선택)** — `gemma3:1b`+`bge-m3`를 8GB GPU에 올려 `ollama ps`로 VRAM 확인, 응답 시간. (`gemma3:4b` 전환은 NAS에서 돌지 않아 하지 않기로 함)
 4. **SWEA 확인** — 여러 문제 파싱 안정성, 약관.
 5. **수상작 분석 키 설정과 품질 측정** — Naver 키(또는 SearXNG). 과제의 "상용 API 금지"가 LLM API만 뜻하는지 확인(포함이면 SearXNG 자체 호스팅을 기본으로 변경).
 6. **군집 임계값·점수 가중치 튜닝** — 기사가 충분히 쌓인 뒤 실데이터로.

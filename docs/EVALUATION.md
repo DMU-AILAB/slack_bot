@@ -8,7 +8,7 @@
 python evals/run_eval.py                          # 라우팅 + 검색 (모델 호출 없음, 1분 이내)
 python evals/run_eval.py --suite answers          # 실제 답변 (LLM 사용, 약 3분)
 python evals/run_eval.py --suite coding --coding-n 8
-python evals/run_eval.py --suite all --model gemma3:4b      # 모델 바꿔 전체 평가
+python evals/run_eval.py --suite all --model <모델 이름>   # 모델 바꿔 전체 평가
 python evals/run_eval.py --compare evals/results/a.json evals/results/b.json
 ```
 
