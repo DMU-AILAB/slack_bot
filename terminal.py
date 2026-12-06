@@ -34,6 +34,8 @@ def main() -> int:
                 q = input("질문> ").strip()
             except EOFError:
                 break
+            if not sys.stdin.isatty():              # 파이프·파일로 질문을 넣을 때는 입력이 화면에 안 보이므로 되비춰 준다(캡처·재현용)
+                print(q)
             if not q:
                 break
             snap = graph.get_state(cfg)

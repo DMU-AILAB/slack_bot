@@ -11,11 +11,10 @@
 param(
     [string]$Out = "capture.png",
     [int]$Delay = 8,
-    [switch]$FullScreen
+    [switch]$FullScreen,
+    [int]$TopTrim = 8          # 창 위쪽의 투명 테두리에 비치는 뒤쪽 창의 얇은 줄을 잘라 낸다(픽셀)
 )
 
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -24,10 +23,17 @@ public class WinCap {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    // 창 그림자·보이지 않는 테두리를 뺀 '보이는 경계'. GetWindowRect만 쓰면 뒤쪽 다른 창의 픽셀이 가장자리에 같이 찍힌다.
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out RECT rect, int size);
 }
 "@
 
-[WinCap]::SetProcessDPIAware() | Out-Null          # 화면 배율이 150% 등이어도 실제 픽셀 크기로 찍는다
+# 화면 배율이 150% 등이어도 실제 픽셀 좌표로 찍으려면 DPI 인식을 System.Drawing/Forms를 불러오기 전에 켜야 한다.
+# (늦으면 창보다 넓은 영역이 찍혀 작업 표시줄·뒤쪽 창이 같이 들어온다)
+if (-not [WinCap]::SetProcessDpiAwarenessContext([IntPtr]-4)) { [WinCap]::SetProcessDPIAware() | Out-Null }
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 for ($i = $Delay; $i -gt 0; $i--) {
     Write-Host "$i 초 뒤에 캡처합니다. 캡처할 창을 클릭해 맨 앞으로 가져오세요..."
     Start-Sleep -Seconds 1
@@ -38,8 +44,12 @@ if ($FullScreen) {
     $x = $b.X; $y = $b.Y; $w = $b.Width; $h = $b.Height
 } else {
     $r = New-Object WinCap+RECT
-    [WinCap]::GetWindowRect([WinCap]::GetForegroundWindow(), [ref]$r) | Out-Null
-    $x = $r.Left; $y = $r.Top; $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+    $hwnd = [WinCap]::GetForegroundWindow()
+    # DWMWA_EXTENDED_FRAME_BOUNDS = 9. 실패하면(구형 Windows 등) GetWindowRect로 대신한다.
+    if ([WinCap]::DwmGetWindowAttribute($hwnd, 9, [ref]$r, [System.Runtime.InteropServices.Marshal]::SizeOf($r)) -ne 0) {
+        [WinCap]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+    }
+    $x = $r.Left; $y = $r.Top + $TopTrim; $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top - $TopTrim
 }
 if ($w -le 0 -or $h -le 0) { Write-Error "창 크기를 읽지 못했습니다."; exit 1 }
 
