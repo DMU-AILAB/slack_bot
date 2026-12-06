@@ -257,3 +257,12 @@ def test_detail_answers_every_requested_aspect(seeded):
     text, last = flow.answer("상세 해커톤 시상 내역이랑 참가 자격 알려줘", TODAY)
     assert "*시상 내역*" in text and "총상금 500만 원" in text and "*참가 대상*" in text and "대학생" in text
     assert last[0]["id"] == "9"
+
+
+def test_returned_list_follows_the_order_shown_on_screen(seeded):
+    """'첫 번째 공모전'은 화면의 1번을 가리켜야 한다. 검색은 관련도 순으로 모으고 화면은 마감 임박순으로 보여 주므로 두 순서가 달라지기 쉽다."""
+    import re
+    for q in ("AI 공모전 알려줘", "이번 주에 새로 올라온 공모전은?", "공모전 뭐 있어?"):
+        text, last = flow.answer(q, TODAY)
+        shown_urls = re.findall(r"^\d+\. \*<([^|>]+)\|", text, re.M)
+        assert shown_urls == [i["url"] for i in last][: len(shown_urls)], q

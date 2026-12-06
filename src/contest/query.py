@@ -17,7 +17,8 @@ ASPECTS = {
 _STOP = re.compile(
     r"(알려\s*줘|알려주세요|알려\s*주세요|있어\??|있나요\??|뭐(?:야|가|라도)?\??|무슨|어떤|좀|지금|현재|모집\s*중(인|이야|인가)?|"
     r"나가고\s*싶은데|나가고\s*싶어|참가하고\s*싶은데|공모전|대회|이번\s*주(에)?|새로\s*올라온|마감(되는|임박)?|"
-    r"찾아\s*줘|추천해\s*줘|보여\s*줘|정리해\s*줘|분석해\s*줘|특징|수상작들?|우수작|\?)")
+    r"찾아\s*줘|추천해\s*줘|보여\s*줘|정리해\s*줘|분석해\s*줘|특징|수상작들?|우수작|"
+    r"(상금|시상금)?\s*\d[\d,.]*\s*(억|천만|백만|만)?\s*원?\s*(이상|넘는|넘게|초과|부터)|\?)")
 
 
 @dataclass
@@ -26,7 +27,7 @@ class ContestQuery:
     topic: str = ""                 # 임베딩 검색에 쓸 정리된 문장
     aspects: list[str] = field(default_factory=list)
     since: date | None = None       # deadline_soon의 첫 날(없으면 오늘)
-    facets: dict = field(default_factory=dict)   # 조건: audience(대학생 등), kinds(영상 등), team, prize_sort
+    facets: dict = field(default_factory=dict)   # 조건: audience(대학생 등), kinds(영상 등), team, prize_sort, prize_min(상금 하한, 원)
     include_closed: bool = False
     window_days: int = 7
     until: date | None = None       # deadline_soon의 마지막 날
@@ -95,6 +96,19 @@ KINDS = {"영상": r"영상|동영상|숏폼|비디오|영화|릴스",
           "경진대회": r"챌린지|challenge|경진|대회|competition"}
 
 
+_PRIZE_MIN = re.compile(r"(?:상금|시상금)?\s*(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만)?\s*원?\s*(?:이상|넘는|넘게|초과|부터)")
+
+
+def prize_floor(q: str) -> int:
+    """'상금 1000만원 이상'처럼 하한 금액(원)을 읽는다. 없으면 0. 단위가 없으면 만 원으로 본다('상금 500 이상')."""
+    m = _PRIZE_MIN.search(q) if re.search(r"상금|시상|금액", q) else None
+    if not m:
+        return 0
+    n = float(m[1].replace(",", ""))
+    unit = {"억": 10 ** 8, "천만": 10 ** 7, "백만": 10 ** 6, "만": 10 ** 4}.get(m[2] or "만", 10 ** 4)
+    return int(n * unit) if (m[2] or n < 100000) else int(n)
+
+
 def detect_facets(q: str) -> dict:
     """질문의 조건을 규칙으로 뽑는다. 비어 있으면 조건 없음."""
     f: dict = {}
@@ -107,6 +121,8 @@ def detect_facets(q: str) -> dict:
         f["kinds"] = kinds
     if re.search(r"팀(으로|원|\s*참가|\s*단위)|단체|같이\s*나가|여럿이", q):
         f["team"] = True
+    if floor := prize_floor(q):
+        f["prize_min"] = floor
     if re.search(r"상금.{0,4}(큰|높|많)|(큰|높|많은).{0,4}상금|시상금.{0,4}(큰|높|많)", q):
         f["prize_sort"] = True
     return f
@@ -194,7 +210,7 @@ def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> st
     """질문에 들어 있는 공모전 이름을 시트 제목과 비교해 activity_id를 돌려준다. 확실하지 않으면 None.
     allow_single: 상세 항목(시상·심사 등)을 물은 질문이면, 질문의 이름 낱말이 하나뿐이어도 제목 하나에만 있으면 그 공고로 본다."""
     qt, ql = _tokens(q), norm_text(q).lower()
-    best, best_score = None, 0.0
+    scored: list[tuple[int, str]] = []
     for aid, title in titles.items():
         tt = _tokens(title)
         if not tt or not qt:
@@ -203,8 +219,14 @@ def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> st
         score = len(shared)
         if norm_text(title).lower() in ql:
             score += 5
-        if score >= 2 and (score / max(len(qt), 1) >= 0.5 or _phrase_match(q, title)) and score > best_score:
-            best, best_score = aid, score
+        if score >= 2 and (score / max(len(qt), 1) >= 0.5 or _phrase_match(q, title)):
+            scored.append((score, aid))
+    best, best_score = None, 0
+    if scored:
+        best_score, best = max(scored, key=lambda x: x[0])
+        tied = {norm_text(titles[a]).lower() for sc, a in scored if sc == best_score}
+        if best_score < 5 and len(tied) > 1:          # 제목 전체가 질문에 없고 서로 다른 제목이 같은 점수면 이름이 아니라 주제어('AI 해커톤')다 → 목록 검색으로 넘긴다
+            best = None
     if best is None and allow_single and len(qt) == 1:
         (tok,) = qt
         if len(tok) >= 3 and tok not in _GENERIC:

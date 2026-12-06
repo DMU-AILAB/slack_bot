@@ -5,9 +5,9 @@ from datetime import date, timedelta
 
 from src import config
 from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
-from src.contest.detail import ASPECT_LABEL, drop_title_lead, section_text
+from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, section_text
 from src.contest.query import KINDS, ContestQuery, analyze, find_title
-from src.contest.render import dedupe_words, prize_amount, prize_text_ok, render_item
+from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item
 from src.rag import state
 from src.rag.store import get_store
 from src.sources import web
@@ -69,9 +69,16 @@ def apply_facets(items: list[dict], facets: dict) -> tuple[list[dict], str]:
     if facets.get("team"):
         out = [i for i in out if re.search(r"팀|단체|\d\s*인|인\s*이내|동아리", f"{i['title']} {i['eligibility']}")]
         tags.append("팀 참가")
+    if floor := facets.get("prize_min"):
+        out = [i for i in out if prize_amount(i["prize"]) >= floor]       # 금액을 확인할 수 없는 공고(상장·미정)는 '이상'을 증명할 수 없으므로 뺀다
+        tags.append(f"상금 {fmt_won(floor)} 이상")
     if not tags:
         return items, ""
     label = " · ".join(tags)
+    if not out and (floor := facets.get("prize_min")) and len(tags) == 1:       # 하한만 걸었고 해당 공고가 없으면, 금액이 확인되는 공고 중 큰 순서로 알려 준다
+        known = sorted((i for i in items if prize_amount(i["prize"])), key=lambda i: -prize_amount(i["prize"]))[:3]
+        if known:
+            return known, f"모집 중인 공고 중 상금 {fmt_won(floor)} 이상으로 확인되는 공고는 없습니다. 금액이 확인되는 공고 중 큰 순서로 보여 드립니다."
     if not out:
         return items, f"'{label}' 조건에 맞는 공고를 자료에서 찾지 못해, 조건 없이 보여 드립니다."
     note = f"조건: {label}"
@@ -100,11 +107,12 @@ def unique_by_activity(results: list[tuple], limit: int) -> list[tuple[dict, flo
 
 
 def _compose_list(items: list[dict], today: date, header: str, empty_msg: str, note: str = "",
-                  order: str = "deadline", more: int = 0) -> str:
+                  order: str = "deadline", more: int = 0) -> tuple[str, list[dict]]:
     """order: 'deadline' 마감 임박순 / 'past_first' 지난 공고(최근순) 뒤에 모집 중(임박순) / 'given' 받은 순서 그대로.
-    마감일 미상 공고는 따로 묶어 뒤에 둔다."""
+    마감일 미상 공고는 따로 묶어 뒤에 둔다.
+    (본문, 화면에 보인 순서의 공고 목록)을 돌려준다 — "첫 번째 공모전" 같은 이어 묻기가 화면의 번호와 같은 공고를 가리키도록."""
     if not items:
-        return f"{empty_msg}\n{_footer()}"
+        return f"{empty_msg}\n{_footer()}", []
     known = [i for i in items if i["deadline"]]
     if order == "past_first":
         past = sorted((i for i in known if i["deadline"] < today), key=lambda i: i["deadline"], reverse=True)
@@ -122,7 +130,7 @@ def _compose_list(items: list[dict], today: date, header: str, empty_msg: str, n
     if more > 0:
         parts.append(f"_외 {more}건이 더 있습니다. 조건을 좁히거나 '마감 임박한 공모전'처럼 물어보세요._")
     parts.append(_footer())
-    return "\n\n".join(parts)
+    return "\n\n".join(parts), known + unknown
 
 
 # ---------------------------------------------------------------- 질문 종류별 답변
@@ -148,9 +156,8 @@ def _answer_deadline(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
     past = cq.until < today
     total = len(items)
     items = sorted(items, key=lambda i: i["deadline"], reverse=past)[:LIST_MAX]      # 지난 기간은 최근 마감 순
-    txt = _compose_list(items, today, f"*{span} 마감 공모전 {total}건*", empty, fnote,
-                        order="past_first" if past else "deadline", more=total - len(items))
-    return txt, items
+    return _compose_list(items, today, f"*{span} 마감 공모전 {total}건*", empty, fnote,
+                         order="past_first" if past else "deadline", more=total - len(items))
 
 
 def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
@@ -159,8 +166,7 @@ def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
     if not cq.include_closed:
         metas = [m for m in metas if not m.get("has_deadline") or m["deadline_ts"] >= date_int(today)]
     items = sorted((_item(m, today) for m in metas), key=lambda i: -i["collected_ts"])[:LIST_MAX]
-    txt = _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.")
-    return txt, items
+    return _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.")
 
 
 def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, list[dict]]:
@@ -190,9 +196,8 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
 
     order_label = "상금 높은순" if by_prize else "지난 공고 먼저(최근순)" if cq.include_closed else "마감 임박순"
     order = "given" if by_prize else "past_first" if cq.include_closed else "deadline"
-    txt = _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items)}건*  · {order_label}",
-                        "조건에 맞는 모집 중 공모전을 자료에서 찾지 못했습니다.", note, order=order, more=more)
-    return txt, items
+    return _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items)}건*  · {order_label}",
+                         "조건에 맞는 모집 중 공모전을 자료에서 찾지 못했습니다.", note, order=order, more=more)
 
 
 def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
@@ -227,7 +232,8 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
     """질문에 든 항목(시상, 참가 자격 등)을 모두 보여 준다. 마감·접수 기간 질문은 맨 위 카드의 마감 표시가 답이다."""
     got = get_store("contest").get(where={"activity_id": aid}, include=["metadatas", "documents"])
     docs = _first_chunks(got)
-    full = (web.cache_get("contests", aid) or {}).get("sections") or {}        # 항목 원문 전체(청크 하나가 500자로 잘리기 전)
+    cached = web.cache_get("contests", aid) or {}
+    full = cached.get("sections") or {}        # 항목 원문 전체(청크 하나가 500자로 잘리기 전)
     it = _item(got["metadatas"][0], today)
     keys = [k for k in cq.aspects if k != "period"] or ([] if "period" in cq.aspects else ["overview"])
     blocks = []
@@ -235,6 +241,9 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
         body = f"{title}\n{ASPECT_LABEL.get(k, '')}: {full[k]}" if full.get(k) else docs.get(k) or ""
         if k == "host":
             text = escape_slack(it["host"])
+        elif k == "overview" and cached.get("overview"):         # 개요는 카드와 겹치는 머리말(주최·분야·접수 기간)을 빼고 완결된 문장까지만
+            text, cut = overview_text(cached["overview"], title)
+            text = escape_slack(text) + ("\n_(이어지는 내용은 위 제목의 상세 페이지에서 볼 수 있습니다)_" if cut else "")
         elif not body or (k == "overview" and len(body) < 20) or (k == "prize" and not prize_text_ok(body.split("\n", 1)[-1])):
             text = ""
         else:

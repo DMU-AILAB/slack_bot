@@ -29,6 +29,27 @@ def drop_title_lead(out: str, title: str) -> str:
     return out
 
 
+OVERVIEW_STORED_CHARS = 500          # 수집할 때 개요를 이 길이에서 잘라 저장한다(그 길이면 끝이 끊겨 있을 수 있음)
+
+
+def overview_text(raw: str, title: str) -> tuple[str, bool]:
+    """공고 개요를 보여 줄 글로 다듬는다: 첫 줄의 공고 이름을 빼고, 저장하며 잘린 끝조각은 마지막 완결된 문장·줄에서 자른다.
+    (본문, 잘렸는지). 개요가 저장 길이보다 짧으면 끝까지 온전한 글이므로 그대로 둔다."""
+    lines = [l.strip() for l in (raw or "").splitlines()]
+    if lines and norm_text(lines[0]) == norm_text(title):
+        lines = lines[1:]
+    text = "\n".join(l for l in lines if l).strip()
+    if len(raw or "") < OVERVIEW_STORED_CHARS:
+        return text, False
+    nl = text.rfind("\n")
+    end = max(text.rfind(".") + 1, text.rfind("!") + 1, text.rfind("?") + 1, nl)
+    text = text[:end].rstrip() if end > 40 else text
+    tail = text.rsplit("\n", 1)
+    if len(tail) == 2 and re.match(r"^[■▶●◆▣\[]", tail[1]) and len(tail[1]) < 25:        # 내용 없이 소제목만 남은 끝줄
+        text = tail[0].rstrip()
+    return text, True
+
+
 def focus(key: str, text: str) -> str:
     """항목과 상관없는 줄(외부 링크, 접수·규격 같은 다른 항목의 줄)을 뺀다. 다 빠지면 원문."""
     other = _OTHER_TOPIC.get(key)

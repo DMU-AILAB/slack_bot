@@ -128,3 +128,39 @@ def test_find_title_single_distinctive_word():
     assert cq.find_title("춘천MBC 공모전 심사 기준 알려줘", titles) is None
     assert cq.find_title("춘천MBC 공모전 심사 기준 알려줘", titles, allow_single=True) == "1"
     assert cq.find_title("해커톤 심사 기준", titles, allow_single=True) is None           # 흔한 말은 이름이 아니다
+
+
+def test_find_title_treats_shared_topic_words_as_a_search_not_a_title():
+    from src.contest.query import find_title
+    titles = {"1": "모바일 신분증을 활용한 2026 블록체인&AI 해커톤", "2": "AI 게임 해커톤 2026", "3": "제1회 선봄 AI 박람회"}
+    assert find_title("AI 해커톤 공모전 알려줘", titles) is None                      # 두 공고가 같은 낱말을 공유 → 이름이 아니라 주제어
+    assert find_title("AI 게임 해커톤 2026 시상 내역", titles) == "2"                  # 이름이 구체적이면 그 공고
+    assert find_title("선봄 AI 박람회 마감", titles) == "3"
+
+
+def test_overview_text_drops_title_line_and_cuts_dangling_tail():
+    from src.contest.detail import OVERVIEW_STORED_CHARS, overview_text
+    short = "공고 이름\n첫 줄입니다.\n둘째 줄입니다."
+    assert overview_text(short, "공고 이름") == ("첫 줄입니다.\n둘째 줄입니다.", False)         # 저장 길이보다 짧으면 온전한 글
+    long = "공고 이름\n" + "가나다라마바사. " * 60 + "\n■ 시상\n- 대상 1팀 1,000만원\n■ 특전\n끊긴 문장은 여기서 이어지지 않"
+    assert len(long) >= OVERVIEW_STORED_CHARS
+    text, cut = overview_text(long, "공고 이름")
+    assert cut and "공고 이름" not in text and not text.endswith(("이어지지 않", "■ 특전")) and "1,000만원" in text
+
+
+def test_prize_floor_is_read_as_a_facet_and_not_left_in_the_topic():
+    from src.contest.query import analyze, prize_floor
+    assert prize_floor("상금 1000만원 이상 공모전 있어?") == 10_000_000 and prize_floor("상금 1억 이상 대회") == 100_000_000
+    assert prize_floor("시상금 500만 원 넘는 공모전") == 5_000_000 and prize_floor("이번 주 마감되는 공모전") == 0
+    assert prize_floor("1000만원 이상 모집") == 0                                   # '상금' 말이 없으면 금액 하한으로 보지 않는다
+    q = analyze("상금 1000만원 이상 공모전 있어?", date(2026, 12, 6))
+    assert q.facets == {"prize_min": 10_000_000} and q.topic == ""
+
+
+def test_prize_floor_filters_and_explains_when_nothing_qualifies():
+    from src.contest.flow import apply_facets
+    items = [{"prize": "총상금 500만 원", "title": "가", "eligibility": ""}, {"prize": "상장 수여", "title": "나", "eligibility": ""}]
+    out, note = apply_facets(items, {"prize_min": 3_000_000})
+    assert [i["title"] for i in out] == ["가"] and "300만 원 이상" in note
+    out, note = apply_facets(items, {"prize_min": 10_000_000})                    # 해당 없음 → 금액이 확인되는 공고만, 이유를 밝힘
+    assert [i["title"] for i in out] == ["가"] and "확인되는 공고는 없습니다" in note
