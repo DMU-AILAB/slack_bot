@@ -184,3 +184,14 @@ def test_summary_not_backed_by_the_articles_is_replaced_with_the_articles_own_se
     assert grounded_summary(bad, items).startswith("엔비디아 CEO가 미국 상원 청문회에서")                   # 기사 설명의 첫 문장으로 대체
     no_excerpt = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리\"", "excerpt": ""}]
     assert grounded_summary(bad, no_excerpt) == "젠슨 황, 청문회서 여야 집중 추궁"                          # 설명도 없으면 기사 제목
+
+
+def test_summary_is_capped_to_two_sentences_and_about_180_chars():
+    from src.news.flow import cap_summary
+    three = "오픈AI가 미공개 모델로 난제를 반증했다고 주장했다. 네이처는 이를 손꼽히는 성과로 꼽았다. 증명이 확인되면 120년 만의 일이다."
+    assert cap_summary(three) == "오픈AI가 미공개 모델로 난제를 반증했다고 주장했다. 네이처는 이를 손꼽히는 성과로 꼽았다."
+    short = "한 문장입니다."
+    assert cap_summary(short) == short
+    long_one = "가나다 " * 80
+    out = cap_summary(long_one)
+    assert len(out) <= 181 and out.endswith("…")

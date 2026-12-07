@@ -125,10 +125,23 @@ def summary_support(summary: str, items: list[dict]) -> float:
 SUMMARY_MIN_SUPPORT = 0.7
 
 
+def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
+    """요약이 기사 설명을 통째로 베낀 긴 글이 되지 않도록 최대 2문장·약 180자로 자른다(문장 경계에서)."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    out = ""
+    for sent in re.split(r"(?<=[.!?다요])\s+", text)[:max_sentences]:
+        if out and len(out) + len(sent) + 1 > limit:
+            break
+        out = f"{out} {sent}".strip()
+    if len(out) > limit:                                   # 한 문장이 너무 길면 단어 경계에서 자른다
+        out = out[:limit].rsplit(" ", 1)[0].rstrip(" ,") + "…"
+    return out
+
+
 def grounded_summary(summary: str, items: list[dict]) -> str:
     """요약이 기사로 뒷받침되지 않으면(낱말의 30% 넘게 기사에 없음) 모델 문장을 버리고 대표 기사의 설명 첫 문장을 쓴다."""
     if summary_support(summary, items) >= SUMMARY_MIN_SUPPORT:
-        return summary
+        return cap_summary(summary)
     for it in items:
         if (it.get("excerpt") or "").strip():
             return _one_line(it["excerpt"], 120)
