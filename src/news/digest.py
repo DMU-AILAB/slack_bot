@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from src import config, llm, slack_io
-from src.common.text import escape_slack, kst_now
+from src.common.text import KST as day_tz, escape_slack, kst_now
 from src.news import cluster as cl
 from src.news import flow
 from src.rag import indexer
@@ -29,7 +29,6 @@ from src.rag.store import get_store
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-DIVIDER = "━━━━━━━━━━━━━━━━━━"
 MAX_LOOKBACK_H = 72          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 저녁 → 월요일 아침이 약 63시간)
 RETRY_SEC = 600
 
@@ -117,7 +116,7 @@ def _group(labels) -> list[list[int]]:
 
 
 def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str], now_epoch: float,
-                   label: str, day) -> tuple[str | None, str | None, list[str]]:
+                   label: str, day, since_epoch: float | None = None) -> tuple[str | None, str | None, list[str]]:
     """그 시간대의 새 기사를 정리한다. (본문, 스레드 답글 또는 None, 소화한 URL들).
 
     context: 오늘 기사 전체(새 기사 + 앞선 시간대 기사). 같은 사건이 시간대를 걸쳐도 한 이슈로 묶기 위해 함께 군집화한다.
@@ -154,13 +153,18 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
     n_new = len(new_urls)
     by_src = Counter(context[i].get("source_name", "") for c in clusters for i in c.members)
     src_text = " · ".join(f"{s} {n}" for s, n in by_src.most_common())
-    # 제목부: 날짜 머리글 → 집계 → 구분선 → 구역 제목. 슬랙 마크다운은 글자 크기를 못 바꾸므로 이모지·굵게·구분선으로 구분한다.
-    parts = [f"🗞️ *{day.month}월 {day.day}일 {WEEKDAY_KO[day.weekday()]}요일 · 뉴스 정리*\n"
-             f"_새 기사 {n_new}건 ({src_text})_\n{DIVIDER}"]
+    # 제목부: '🔥 12월 7일 월요일 · 뜨거운 감자' 한 줄 + 기준 시각·집계 한 줄. 월요일은 금요일 아침부터라 기사 날짜가 4~6일이어도 정상이다.
+    since_txt = ""
+    if since_epoch:
+        sd = datetime.fromtimestamp(since_epoch, day_tz)
+        since_txt = f"{sd.month}/{sd.day}({WEEKDAY_KO[sd.weekday()]}) {sd:%H:%M} 이후 "
+    hot = f" 중 같은 사건을 여러 기사가 다룬 이슈 {len(blocks)}건" if blocks else ""
+    parts = [f"🔥 *{day.month}월 {day.day}일 {WEEKDAY_KO[day.weekday()]}요일 · 뜨거운 감자*\n"
+             f"_{since_txt}새 기사 {n_new}건 ({src_text}){hot}_"]
     if blocks:
-        parts.append(f"🔥 *뜨거운 감자*  _같은 사건을 여러 기사가 다룬 이슈 {len(blocks)}건_\n\n" + "\n\n".join(blocks))
+        parts.append("\n\n".join(blocks))
     else:
-        parts.append("🔥 *뜨거운 감자*\n_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._")
+        parts.append("_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._")
 
     def art(i: int) -> str:
         m = context[i]
@@ -241,7 +245,7 @@ def build(job: str, now: datetime | None = None, state: dict | None = None) -> t
     if not context:
         return None, None, []
     new_urls = {m["url"] for m in context if int(m.get("published_epoch", 0)) > since and m["url"] not in posted}
-    return period_message(context, emb, new_urls, posted, now_epoch, label, now.date())
+    return period_message(context, emb, new_urls, posted, now_epoch, label, now.date(), since_epoch=since)
 
 
 def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True, now: datetime | None = None,
