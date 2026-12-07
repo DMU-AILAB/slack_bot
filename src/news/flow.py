@@ -78,9 +78,19 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[0-9A-Za-z가-힣]+", (text or "").lower()) if len(w) >= 2}
 
 
+def _balance_quotes(text: str) -> str:
+    """잘린 제목에 짝 없이 남은 여는 따옴표('“AI 기술 주권 확보와 …')를 지운다."""
+    for o, c in (("“", "”"), ("‘", "’"), ("「", "」")):
+        if text.count(o) > text.count(c):
+            text = text.replace(o, "", text.count(o) - text.count(c))
+    if text.count('"') % 2:
+        text = text.replace('"', "", 1)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 def short_headline(title: str, limit: int = 46) -> str:
     """기사 제목에서 앞부분 한 토막('...' 뒤 부연은 뺌). 길면 단어 경계에서 자른다."""
-    head = re.split(r"\.{2,}|…|\s\|\s|\s-\s", title or "")[0].strip(" \"'“”‘’")
+    head = _balance_quotes(re.split(r"\.{2,}|…|\s\|\s|\s-\s", title or "")[0].strip(" \"'“”‘’"))
     if len(head) <= limit:
         return head
     cut = head[:limit].rsplit(" ", 1)[0].rstrip(" ,\"'“”‘’")

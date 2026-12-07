@@ -216,3 +216,11 @@ def test_fallback_uses_a_complete_first_sentence_never_a_cut_with_ellipsis():
     items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리\"", "source_name": "GeekNews", "excerpt": "끝맺지 않은 설명 " * 30}]
     out = grounded_summary("전혀 관계없는 낱말들로 지어낸 문장입니다", items)
     assert out == "젠슨 황, 청문회서 여야 집중 추궁" and not out.endswith(("…", "..."))       # 문장이 없으면 기사 제목
+
+
+def test_cut_headline_has_no_dangling_open_quote():
+    from src.news.flow import short_headline
+    for t in ("유럽중앙은행 부이치치 부총재, “AI 기술 주권 확보와 신속한 도입 병행해야”...누가 통제하는가",
+              "부총재, “AI 기술 주권 확보와 신속한 도입 병행해야…누가"):
+        h = short_headline(t)
+        assert h.count("“") == h.count("”") and "AI 기술 주권 확보와 신속한 도입 병행해야" in h          # 열린 채 끝나는 따옴표가 없다
