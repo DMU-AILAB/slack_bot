@@ -195,3 +195,9 @@ def test_summary_is_capped_to_two_sentences_and_about_180_chars():
     long_one = "가나라 " * 80
     out = cap_summary(long_one)
     assert len(out) <= 181 and out.endswith("…")
+
+
+def test_link_labels_number_repeated_sources_and_inline_style_has_no_title_line():
+    from src.news import flow
+    items = [{"source_name": "AI TIMES"}, {"source_name": "GeekNews"}, {"source_name": "AI TIMES"}]
+    assert flow._link_labels(items) == ["AI TIMES 1", "GeekNews", "AI TIMES 2"]

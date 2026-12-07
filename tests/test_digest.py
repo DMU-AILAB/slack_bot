@@ -52,13 +52,15 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, thread, used = digest.period_message(metas, emb, new, {"https://x/0"}, 1500, "🌅 아침", DAY)
-    assert text.startswith("*12/01 · 뉴스 정리*") and "*뜨거운 감자*" in text
+    assert text.startswith("🗞️ *12월 1일 화요일 · 뉴스 정리*\n_새 기사 5건 (AI TIMES 2 · GeekNews 2 · 인공지능신문 1)_\n" + digest.DIVIDER)      # 날짜 머리글·집계·구분선
+    assert "🔥 *뜨거운 감자*  _같은 사건을 여러 기사가 다룬 이슈 1건_" in text
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
-    assert "1. *앤트로픽 미공개 클로드 연구* — 요약문\n   <https://x/3|" in text         # 번호, 굵은 제목, 요약 한 줄, 아래 줄에 기사 제목 링크(가장 최근 기사 제목을 모형이 씀)
+    # 요약 문장 자체가 대표 기사 링크이고, 뒤에 매체 이름 링크로 나머지 기사도 갈 수 있다. 기사 제목 줄은 없다
+    assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/3|요약문>  (<https://x/3|GeekNews> · <https://x/2|인공지능신문> · <https://x/1|AI TIMES>)" in text
     assert "앞선 정리에서 다룬 같은 사건 기사 1건 있음" in text
-    assert "(기사 3건" not in text and "🔀" not in text and "📰" not in text and "🛠" not in text          # 예시처럼 군더더기 없이
+    assert "앤트로픽 암호 연구 공개" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
-    assert "새 기사 5건 (AI TIMES 2건 · GeekNews 2건 · 인공지능신문 1건)" in text and "스레드" in text
+    assert "스레드" in text
     assert "*뜨거운 감자 기사 전체* (3건" in thread and "https://x/0|" not in thread                     # 앞선 기사는 제외
     assert "https://x/4|" in thread and "https://x/5|" in thread and set(used) == new                    # 1건짜리 기사의 링크는 스레드에
 
@@ -172,12 +174,28 @@ def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeyp
             metas.append({"title": f"t{k}-{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES", "published_epoch": 100 + k * 10 + j, "summary": ""})
     emb = np.array([[1.0 if c == k else 0.01 * j for c in range(5)] for k in range(5) for j in range(4)])
     digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    assert len(opened) == config.DIGEST_BODY_FETCH_MAX == 20                     # 정기 게시: 필요한 본문을 모두
+    assert len(opened) == 20 <= config.DIGEST_BODY_FETCH_MAX == config.DIGEST_MODEL_ISSUES * config.SUMMARY_ARTICLES_PER_CLUSTER     # 정기 게시: 필요한 본문을 모두
     opened.clear()
     from src.news import cluster as cl
     top = [cl.Cluster(members=list(range(k * 4, k * 4 + 4)), n_articles=4, n_sources=1, newest_epoch=0) for k in range(5)]
     flow.render_issues(top, metas)
     assert len(opened) == config.NEWS_BODY_FETCH_MAX == 12                       # 질문 답변: 기다리는 사람이 있어 12건
+
+
+def test_every_overlapping_issue_is_in_the_body_but_only_the_first_few_use_the_model(monkeypatch):
+    calls = []
+    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: calls.append(items[0]["url"]) or (items[0]["title"], "모델요약"))
+    monkeypatch.setattr(config, "DIGEST_MODEL_ISSUES", 3)
+    metas, rows = [], []
+    for k in range(6):                                                            # 겹친 이슈 6개(각 2건), 기사 수가 달라 순위가 정해짐
+        for j in range(2 + (1 if k < 2 else 0)):
+            metas.append({"title": f"이슈{k} 기사{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES" if j % 2 == 0 else "GeekNews",
+                          "published_epoch": 100 + k * 10 + j, "summary": f"이슈{k}의 설명 문장입니다. 두 번째 문장."})
+            rows.append([1.0 if c == k else 0.01 * j for c in range(6)])
+    text, _, _ = digest.period_message(metas, np.array(rows), {m["url"] for m in metas}, set(), 500, "x", DAY)
+    assert "이슈 6건" in text and all(f"{n}. *" in text for n in range(1, 7))        # 겹친 이슈는 전부 본문에
+    assert len(calls) == 3 and text.count("모델요약") == 3                           # 모델 요약은 앞쪽 3개만
+    assert text.count("의 설명 문장입니다.") == 3 and "두 번째 문장" not in text      # 나머지는 기사 설명의 첫 문장
 
 
 def _mix():
@@ -206,9 +224,11 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
     emb = np.array([[1, 0, 0, 0, 0, 0], [0.99, 0.05, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0],
                     [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)          # 1·2번만 같은 사건(언론+커뮤니티)
     text, thread, _ = digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    block = text.split("*뜨거운 감자*\n\n")[1].split("\n\n")[0]
-    assert block.startswith("1. *") and "* — 요약문\n   <https://x/" in block and "MCP 의무" in block        # 번호·제목·요약, 아래 줄에 기사 제목 링크
-    assert "(기사" not in block and "🔀" not in text and "[" not in block.split("\n")[0]
+    block = next(b for b in text.split("\n\n") if "1. *" in b)
+    first, second = block.split("\n")
+    assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
+    assert second.startswith("   <https://x/") and "|요약문>  (<https://x/" in second                      # 요약이 링크, 뒤에 매체 링크
+    assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
     assert "(기사 2건 · 매체 2곳)" in thread                                                              # 기사 수·매체 수는 스레드에
 
 

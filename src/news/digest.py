@@ -28,6 +28,8 @@ from src.rag.store import get_store
 
 log = logging.getLogger(__name__)
 
+WEEKDAY_KO = "월화수목금토일"
+DIVIDER = "━━━━━━━━━━━━━━━━━━"
 MAX_LOOKBACK_H = 72          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 저녁 → 월요일 아침이 약 63시간)
 RETRY_SEC = 600
 
@@ -139,22 +141,26 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
         return any(context[i].get("ai_related", True) for i in c.members)
 
     multi = [c for c in clusters if c.n_articles >= 2 and has_ai(c)]      # AI와 무관한 글끼리의 묶음은 모델로 요약하지 않는다
-    shown, rest_multi = multi[: config.DIGEST_MAX_ISSUES], multi[config.DIGEST_MAX_ISSUES:]
+    shown, rest_multi = multi, []                        # 겹친 이슈는 전부 본문에 싣는다(모델 요약은 앞쪽 DIGEST_MODEL_ISSUES개만)
     singles = [c for c in clusters if c.n_articles == 1 or not has_ai(c)]
 
     blocks, _ = flow.render_issues(shown, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
-                                   budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False)
+                                   budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",
+                                   max_model=config.DIGEST_MODEL_ISSUES)
     for k, c in enumerate(shown):
         if earlier_of[id(c)]:
             blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {earlier_of[id(c)]}건 있음_"
 
     n_new = len(new_urls)
     by_src = Counter(context[i].get("source_name", "") for c in clusters for i in c.members)
-    parts = [f"*{day:%m/%d} · 뉴스 정리*"]
+    src_text = " · ".join(f"{s} {n}" for s, n in by_src.most_common())
+    # 제목부: 날짜 머리글 → 집계 → 구분선 → 구역 제목. 슬랙 마크다운은 글자 크기를 못 바꾸므로 이모지·굵게·구분선으로 구분한다.
+    parts = [f"🗞️ *{day.month}월 {day.day}일 {WEEKDAY_KO[day.weekday()]}요일 · 뉴스 정리*\n"
+             f"_새 기사 {n_new}건 ({src_text})_\n{DIVIDER}"]
     if blocks:
-        parts.append("*뜨거운 감자*\n\n" + "\n\n".join(blocks))
+        parts.append(f"🔥 *뜨거운 감자*  _같은 사건을 여러 기사가 다룬 이슈 {len(blocks)}건_\n\n" + "\n\n".join(blocks))
     else:
-        parts.append("*뜨거운 감자*\n_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._")
+        parts.append("🔥 *뜨거운 감자*\n_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._")
 
     def art(i: int) -> str:
         m = context[i]
@@ -177,8 +183,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
     by_sec = {k: sorted([i for i in rest_all if section_of(i) == k], key=(lambda i: (not kw(i), pub(i))) if k == "news" else pub)
               for k, _t in SECTIONS}
     follow = {context[i]["url"] for c in rest_multi + singles if earlier_of.get(id(c)) for i in c.members}
-    src_text = " · ".join(f"{s} {n}건" for s, n in by_src.most_common())
-    parts.append(f"_새 기사 {n_new}건 ({src_text}) · 전체 기사 링크는 스레드에서 확인하세요._" if rest_all or blocks else "_새 기사가 없었습니다._")
+    parts.append("_나머지 기사와 이슈별 전체 기사는 스레드에서 확인하세요._" if rest_all or blocks else "_새 기사가 없었습니다._")
 
     # 스레드: ① 같은 사건 이슈에 쓴 기사(구성 기사 전부) ② 구역별 나머지 기사 전체(링크)
     thread_parts = []

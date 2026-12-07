@@ -295,7 +295,7 @@ python app.py --test                         # 테스트 설정으로 봇 실행
 | `MAX_REGEN` | 3 | 풀이 검증 실패 시 재생성 횟수 |
 | `RUN_TIMEOUT_SEC`, `RUN_MEM_LIMIT_MB` | 5, 256 | 풀이 실행 1회 제한 |
 | `FEED_*` | 켜짐, 60일 | 뉴스 RSS 직접 수집(5.5). 간격·건수는 `src/sources/feeds.py`의 `FEEDS` |
-| `DIGEST_*` | 꺼짐, 평일 09:20 한 번 | 정기 소식 게시(5.5). 본문 이슈 수 `DIGEST_MAX_ISSUES`=5 |
+| `DIGEST_*` | 꺼짐, 평일 09:20 한 번 | 정기 소식 게시(5.5). 겹친 이슈는 전부 본문에, 모델 요약은 앞쪽 `DIGEST_MODEL_ISSUES`=8개만 |
 | `ENRICH_*` | 45일, 30건 | 마감일이 빈 최근 공고의 상세 페이지를 읽는 범위 |
 | `WINNERS_*`, `SEARCH_*` | | 수상작 분석의 페이지·검색 상한과 최소 근거 수 |
 

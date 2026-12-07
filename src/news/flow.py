@@ -2,6 +2,7 @@
 import logging
 import re
 import time
+from collections import Counter
 from datetime import date, datetime
 
 from types import SimpleNamespace as NS
@@ -100,7 +101,6 @@ def grounded_title(model_title: str, items: list[dict]) -> str:
     if not items:
         return model_title
     sets = [{_stem(w) for w in _words(it["title"])} - _GENERIC_TITLE_WORDS for it in items]
-    from collections import Counter
     cnt = Counter(w for st in sets for w in st)
     shared = {w for w, c in cnt.items() if c >= (2 if len(items) >= 2 else 1)}
     mine = {_stem(w) for w in _words(model_title)} - _GENERIC_TITLE_WORDS
@@ -174,9 +174,26 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     return grounded_title(title, items), grounded_summary(summary, items)
 
 
+def _link_labels(items: list[dict]) -> list[str]:
+    """기사 링크에 붙일 이름: 매체 이름, 같은 매체가 여럿이면 번호를 붙인다('AI TIMES 1', 'AI TIMES 2')."""
+    total = Counter(it.get("source_name", "") for it in items)
+    seen: Counter = Counter()
+    out = []
+    for it in items:
+        name = it.get("source_name", "") or "기사"
+        seen[name] += 1
+        out.append(f"{name} {seen[name]}" if total[name] > 1 else name)
+    return out
+
+
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
-                  budget_sec: float | None = None, show_meta: bool = True) -> tuple[list[str], list[dict]]:
-    """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다."""
+                  budget_sec: float | None = None, show_meta: bool = True, link_style: str = "titles",
+                  max_model: int | None = None) -> tuple[list[str], list[dict]]:
+    """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다.
+
+    link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 대표 기사 링크이고
+    뒤에 (매체 이름 링크 · …)로 나머지 기사로도 갈 수 있다(정기 게시, 제목 줄 없음).
+    max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
     fetched, blocks, shown = 0, [], []
@@ -188,12 +205,23 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             if not excerpt and fetched < fetch_max and time.monotonic() < deadline:     # 사이트의 요청 간격 때문에 시간 예산도 둔다
                 excerpt, fetched = article_excerpt(m["url"]), fetched + 1
             items.append({**m, "excerpt": excerpt[:600]})
-        title, summary = _summarize_cluster(items)
+        if max_model is not None and rank > max_model:
+            title = short_headline(items[0]["title"])
+            body = next((it["excerpt"] for it in items if (it.get("excerpt") or "").strip()), "")
+            summary = _one_line(body, 120) if body else ""
+        else:
+            title, summary = _summarize_cluster(items)
         srcs = ", ".join(sorted({it["source_name"] for it in items}))
-        links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
         prefix = f"{rank}. " if numbered else ""
-        meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
-        blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
+        if link_style == "inline":
+            text = (escape_slack(summary) or escape_slack(items[0]["title"])).replace("|", "/")
+            labels = _link_labels(items)
+            links = " · ".join(f"<{it['url']}|{escape_slack(lb).replace('|', '/')}>" for it, lb in zip(items, labels))
+            blocks.append(f"{prefix}*{escape_slack(title)}*\n   <{items[0]['url']}|{text}>  ({links})")
+        else:
+            links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
+            meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
+            blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
     return blocks, shown
 
