@@ -165,6 +165,19 @@ def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
     return out
 
 
+_TYPO_HANGUL_LATIN = re.compile(r"[가-힣]+[a-z]{2,}[A-Za-z]*")          # '미스트ral'처럼 한글 바로 뒤에 영어 소문자가 붙은 낱말('OpenAI가'처럼 영어 뒤 조사는 정상)
+_TYPO_FOREIGN = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]+")          # 한자·일본어 문자
+
+
+def find_typos(text: str, items: list[dict]) -> list[str]:
+    """1B 모델이 자주 내는 오타를 찾는다. 기사(제목·설명)에 같은 표기가 있으면 오타로 보지 않는다."""
+    source = " ".join(f"{it.get('title', '')} {it.get('excerpt', '')}" for it in items)
+    found = [m for m in _TYPO_HANGUL_LATIN.findall(text or "") + _TYPO_FOREIGN.findall(text or "") if m not in source]
+    if "\ufffd" in (text or ""):
+        found.append("\ufffd")
+    return found
+
+
 def first_sentence(text: str, limit: int = 180) -> str:
     """완결된 첫 문장('…다.' 등)이 limit 이하이면 그 문장, 아니면 빈 문자열. 중간에서 잘라 말줄임을 붙이지 않는다."""
     text = re.sub(r"\s+", " ", re.sub(r"[*`_]+", "", text or "")).strip()
@@ -173,9 +186,14 @@ def first_sentence(text: str, limit: int = 180) -> str:
     return sent if 10 <= len(sent) <= limit and not sent.endswith(("...", "…")) else ""
 
 
+def summary_ok(summary: str, items: list[dict]) -> bool:
+    """요약을 그대로 써도 되는가: 기사로 뒷받침되고(낱말 70% 이상) 오타가 없어야 한다."""
+    return summary_support(summary, items) >= SUMMARY_MIN_SUPPORT and not find_typos(summary, items)
+
+
 def grounded_summary(summary: str, items: list[dict]) -> str:
-    """요약이 기사로 뒷받침되지 않으면(낱말의 30% 넘게 기사에 없음) 모델 문장을 버리고, 언론 기사 설명의 완결된 첫 문장 → 없으면 기사 제목을 쓴다."""
-    if summary_support(summary, items) >= SUMMARY_MIN_SUPPORT:
+    """요약이 기사로 뒷받침되지 않거나(낱말의 30% 넘게 기사에 없음) 오타가 있으면 모델 문장을 버리고, 언론 기사 설명의 완결된 첫 문장 → 없으면 기사 제목을 쓴다."""
+    if summary_ok(summary, items):
         return cap_summary(summary)
     ordered = sorted(items, key=lambda it: it.get("source_name") not in PRESS_SOURCES)        # 언론 기사 설명을 먼저
     for it in ordered:
@@ -208,11 +226,12 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
         log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
         return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
     title, summary = parse_cluster_output(out, items)
-    if summary_support(summary, items) < SUMMARY_MIN_SUPPORT:            # 근거가 약하면 한 번 더 요약시켜 본다(1B는 실행마다 출력이 달라 두 번째에 통과하는 일이 많다)
+    if not summary_ok(summary, items):                                  # 근거가 약하거나 오타가 있으면 한 번 더 요약시켜 본다(1B는 실행마다 출력이 달라 두 번째에 통과하는 일이 많다)
         try:
             out2 = llm.generate(cluster_prompt(items), run_name="news-cluster-summary-retry", num_predict=300, temperature=0.5)
             t2, s2 = parse_cluster_output(out2, items)
-            if summary_support(s2, items) > summary_support(summary, items):
+            score = lambda x: (not find_typos(x, items), summary_support(x, items))      # 오타 없는 쪽이 먼저, 그다음 근거 비율
+            if score(s2) > score(summary):
                 title, summary = t2, s2
         except llm.LLMUnavailable:
             raise

@@ -255,3 +255,35 @@ def test_cap_does_not_cut_inside_a_sentence_at_a_word_ending_in_da():
     assert cap_summary(t) == t                                                       # '모델보다'의 '다'는 문장 끝이 아니다
     long2 = "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 AI 모델을 공개했다. " + "기존 모델보다 " + "오류율이 크게 줄었고 " * 12 + "속도도 빨라졌다."
     assert cap_summary(long2) == "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 AI 모델을 공개했다."   # 길면 두 번째 문장을 통째로 뺀다
+
+
+def test_typo_detector_finds_model_typos_but_not_normal_mixed_writing():
+    from src.news.flow import find_typos
+    items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "excerpt": "Mistral AI가 Crashtral을 공개했다. OpenAI가 GPU를 샀다."}]
+    assert find_typos("미스트ral AI가 모델을 공개했다.", items) == ["미스트ral"]                          # 한글 뒤에 영어 소문자
+    assert find_typos("미스트랄이 新的 모델을 공개했다.", items) == ["新的"]                               # 기사에 없는 한자
+    assert find_typos("깨진 글자�가 있다.", items) == ["�"]
+    assert find_typos("OpenAI가 GPU를 샀고 Mistral AI가 Crashtral을 공개했다.", items) == []              # 영어 뒤 조사는 정상
+
+
+def test_summary_with_a_typo_is_retried_and_the_clean_one_is_used(monkeypatch):
+    from src import llm
+    from src.news import flow
+    items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "source_name": "AI TIMES", "published_epoch": 1,
+              "excerpt": "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다."}]
+    outs = iter(["제목: 미스트랄 크래스트랄 공개\n요약: 미스트ral AI가 차량 구조 변형을 예측하는 모델 크래스트랄을 공개했다.",
+                 "제목: 미스트랄 크래스트랄 공개\n요약: 미스트랄 AI가 차량 구조 변형을 예측하는 모델 크래스트랄을 공개했다."])
+    calls = []
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: calls.append(1) or next(outs))
+    _, summary = flow._summarize_cluster(items)
+    assert len(calls) == 2 and "미스트ral" not in summary and summary.startswith("미스트랄 AI가")         # 다시 요약한 깨끗한 문장
+
+
+def test_summary_still_typo_after_retry_falls_back_to_the_article_sentence(monkeypatch):
+    from src import llm
+    from src.news import flow
+    items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "source_name": "AI TIMES", "published_epoch": 1,
+              "excerpt": "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다. 다음 문장."}]
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: "제목: 크래스트랄 공개\n요약: 미스트ral AI가 크래스트랄을 공개했다.")
+    _, summary = flow._summarize_cluster(items)
+    assert summary == "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다."     # 기사의 완결된 첫 문장
