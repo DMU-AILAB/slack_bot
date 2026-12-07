@@ -287,3 +287,27 @@ def test_summary_still_typo_after_retry_falls_back_to_the_article_sentence(monke
     monkeypatch.setattr(llm, "generate", lambda *a, **k: "제목: 크래스트랄 공개\n요약: 미스트ral AI가 크래스트랄을 공개했다.")
     _, summary = flow._summarize_cluster(items)
     assert summary == "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다."     # 기사의 완결된 첫 문장
+
+
+def test_one_line_cuts_only_at_sentence_punctuation():
+    from src.news.flow import _one_line
+    assert _one_line("기존 모델보다 오류율이 줄었다. 다음 문장.") == "기존 모델보다 오류율이 줄었다."
+    assert _one_line("가" * 50 + " " + "나" * 80, 110) == "가" * 50 + "…"
+
+
+def test_model_title_with_a_typo_is_replaced_by_the_article_title():
+    from src.news.flow import grounded_title
+    items = [{"title": "미스트랄, 충돌 예측 모델 크래스트랄 공개", "excerpt": ""}, {"title": "미스트랄 크래스트랄 출시", "excerpt": ""}]
+    assert grounded_title("미스트ral 크래스트랄 공개", items) == "미스트랄, 충돌 예측 모델 크래스트랄 공개"
+    assert grounded_title("미스트랄 크래스트랄 공개", items) == "미스트랄 크래스트랄 공개"
+
+
+def test_model_failure_falls_back_to_a_clean_article_sentence(monkeypatch):
+    from src import llm
+    from src.news import flow
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(llm, "generate", boom)
+    items = [{"title": "MS, 음성 모델 공개...6초 만에 받아쓰기", "source_name": "AI TIMES", "published_epoch": 1,
+              "excerpt": "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했습니다. 기존 모델보다 정확하다."}]
+    assert flow._summarize_cluster(items) == ("MS, 음성 모델 공개", "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다.")

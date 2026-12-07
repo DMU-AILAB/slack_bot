@@ -11,7 +11,7 @@ import numpy as np
 from bs4 import BeautifulSoup
 
 from src import config, llm
-from src.common.text import KST, escape_slack, kst_now, kst_today
+from src.common.text import KST, escape_slack, kst_today
 from src.news import cluster as cl
 from src.news.window import NewsQuery, analyze
 from src.rag import indexer, state
@@ -60,6 +60,10 @@ def article_excerpt(url: str, limit: int = 600) -> str:
 
 
 # ---------------------------------------------------------------- 이슈 요약형
+SUMMARY_MIN_SUPPORT = 0.7      # 모델 요약의 낱말 중 이 비율 이상이 기사에 있어야 쓴다
+TITLE_MIN_SUPPORT = 0.85       # 제목은 짧아 낱말 하나만 지어내도 눈에 띄므로 더 엄격하게
+PRESS_SOURCES = ("AI TIMES", "인공지능신문")       # 언론 기사(대체 문장을 먼저 고르고, 정기 게시 링크도 이것만). GeekNews 글은 링크하지 않음
+
 _TITLE_RE = re.compile(r"제목\s*[:：]\s*(.+)")
 _SUM_RE = re.compile(r"요약\s*[:：]\s*(.+)", re.S)
 
@@ -115,8 +119,8 @@ def grounded_title(model_title: str, items: list[dict]) -> str:
     cnt = Counter(w for st in sets for w in st)
     shared = {w for w, c in cnt.items() if c >= (2 if len(items) >= 2 else 1)}
     mine = {_stem(w) for w in _words(model_title)} - _GENERIC_TITLE_WORDS
-    # 제목은 짧아 낱말 하나만 지어내도(예: '투자 심기찬감') 눈에 띈다. 공통 낱말이 있고, 제목 낱말의 85% 이상이 기사에 있어야 쓴다.
-    if mine & shared and summary_support(model_title, items) >= TITLE_MIN_SUPPORT:
+    # 제목은 짧아 낱말 하나만 지어내도(예: '투자 심기찬감') 눈에 띈다. 공통 낱말이 있고, 제목 낱말의 85% 이상이 기사에 있고, 오타가 없어야 쓴다.
+    if mine & shared and summary_support(model_title, items) >= TITLE_MIN_SUPPORT and not find_typos(model_title, items):
         return model_title
     return short_headline(items[0]["title"])
 
@@ -132,10 +136,6 @@ def summary_support(summary: str, items: list[dict]) -> float:
         key = w[: max(2, len(w) - 1)] if len(w) >= 3 else w
         return w in pool or any(p.startswith(key) or (len(p) >= 3 and w.startswith(p[: max(2, len(p) - 1)])) for p in pool if len(p) >= 2)
     return sum(seen(w) for w in mine) / len(mine)
-
-
-SUMMARY_MIN_SUPPORT = 0.7
-TITLE_MIN_SUPPORT = 0.85
 
 
 def plain_tone(text: str) -> str:
@@ -191,16 +191,21 @@ def summary_ok(summary: str, items: list[dict]) -> bool:
     return summary_support(summary, items) >= SUMMARY_MIN_SUPPORT and not find_typos(summary, items)
 
 
-def grounded_summary(summary: str, items: list[dict]) -> str:
-    """요약이 기사로 뒷받침되지 않거나(낱말의 30% 넘게 기사에 없음) 오타가 있으면 모델 문장을 버리고, 언론 기사 설명의 완결된 첫 문장 → 없으면 기사 제목을 쓴다."""
-    if summary_ok(summary, items):
-        return cap_summary(summary)
+def article_sentence(items: list[dict]) -> str:
+    """모델 없이 쓰는 요약: 언론 기사 설명의 완결된 첫 문장 → 없으면 GeekNews 설명 → 없으면 기사 제목. 중간에서 자르지 않는다."""
     ordered = sorted(items, key=lambda it: it.get("source_name") not in PRESS_SOURCES)        # 언론 기사 설명을 먼저
     for it in ordered:
         sent = first_sentence(it.get("excerpt") or "")
         if sent:
             return sent
-    return short_headline(ordered[0]["title"]) if items else summary
+    return short_headline(ordered[0]["title"]) if items else ""
+
+
+def grounded_summary(summary: str, items: list[dict]) -> str:
+    """요약이 기사로 뒷받침되지 않거나(낱말의 30% 넘게 기사에 없음) 오타가 있으면 모델 문장을 버리고 기사 문장(article_sentence)을 쓴다."""
+    if summary_ok(summary, items):
+        return cap_summary(summary)
+    return article_sentence(items) or summary
 
 
 def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
@@ -223,8 +228,8 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     except llm.LLMUnavailable:
         raise
     except Exception:
-        log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
-        return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
+        log.exception("군집 요약 실패, 기사 제목·문장으로 대체")
+        return short_headline(items[0]["title"]), plain_tone(article_sentence(items))
     title, summary = parse_cluster_output(out, items)
     if not summary_ok(summary, items):                                  # 근거가 약하거나 오타가 있으면 한 번 더 요약시켜 본다(1B는 실행마다 출력이 달라 두 번째에 통과하는 일이 많다)
         try:
@@ -240,9 +245,6 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     return grounded_title(title, items), plain_tone(grounded_summary(summary, items))
 
 
-PRESS_SOURCES = ("AI TIMES", "인공지능신문")       # 정기 게시 본문의 링크는 언론 기사만(GeekNews 글은 링크하지 않음)
-
-
 def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
     """이슈에 속한 기사 중 AI TIMES·인공지능신문의 가장 최신 기사. 없으면(GeekNews 글뿐) None."""
     press = [metas[i] for i in members if metas[i].get("source_name") in PRESS_SOURCES]
@@ -251,15 +253,16 @@ def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
                   budget_sec: float | None = None, show_meta: bool = True, link_style: str = "titles",
-                  max_model: int | None = None) -> tuple[list[str], list[dict]]:
+                  max_model: int | None = None) -> tuple[list[str], list[dict], list[str]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다.
 
     link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 그 이슈의 가장 최신 언론 기사(AI TIMES·인공지능신문) 링크
     (정기 게시, 기사 제목 줄 없음, GeekNews 글은 링크하지 않음. 이슈의 나머지 기사는 스레드에 있다).
-    max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델."""
+    max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델.
+    반환: (문단들, 보여 준 기사들, 이슈 제목들). 제목은 정기 게시 스레드가 본문과 같은 제목을 쓰도록 따로 돌려준다."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
-    fetched, blocks, shown = 0, [], []
+    fetched, blocks, shown, titles = 0, [], [], []
     for rank, c in enumerate(top, 1):
         items = []
         for i in cl.pick_representatives(c, metas):
@@ -269,9 +272,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
                 excerpt, fetched = article_excerpt(m["url"]), fetched + 1
             items.append({**m, "excerpt": excerpt[:600]})
         if max_model is not None and rank > max_model:
-            title = short_headline(items[0]["title"])
-            body = next((it["excerpt"] for it in items if (it.get("excerpt") or "").strip()), "")
-            summary = _one_line(body, 120) if body else ""
+            title, summary = short_headline(items[0]["title"]), plain_tone(article_sentence(items))
         else:
             title, summary = _summarize_cluster(items)
         srcs = ", ".join(sorted({it["source_name"] for it in items}))
@@ -284,8 +285,9 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
             meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
             blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
+        titles.append(title)
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
-    return blocks, shown
+    return blocks, shown, titles
 
 
 _ISSUE_CACHE: dict[tuple, tuple[float, str, list[dict]]] = {}
@@ -331,18 +333,17 @@ def _compute_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
     labels = cl.cluster_embeddings(emb)
     top = cl.rank_clusters(labels, metas, time.time(), nq.top_n)
 
-    blocks, shown = render_issues(top, metas)
+    blocks, shown, _ = render_issues(top, metas)
     head = f"*{nq.label} 중요한 이슈 {len(top)}가지*  (선정 기준: 기사 수 · 매체 수 · 최신성)"
     return "\n\n".join([head, *blocks, _footer(nq)]), shown
 
 
 # ---------------------------------------------------------------- 주제 검색형
 def _one_line(text: str, limit: int = 110) -> str:
-    """기사 설명의 첫 문장(없으면 앞부분)을 한 줄로. 모델 없이 원문 그대로 쓴다."""
+    """기사 설명의 첫 문장을 한 줄로(주제 검색 목록). 모델 없이 원문 그대로 쓰고, 첫 문장이 길 때만 단어 경계에서 잘라 …을 붙인다."""
     text = re.sub(r"\s+", " ", re.sub(r"[*`_]+", "", text or "")).strip()          # 원문의 마크다운 기호가 슬랙에서 서식으로 번지지 않게
-    first = re.split(r"(?<=[.!?다요])\s", text, maxsplit=1)[0] if text else ""
-    first = first if 0 < len(first) <= limit else text[:limit]
-    return first + ("…" if first and len(first) < len(text) and not first.endswith(("다.", ".")) else "")
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]                          # 문장 끝은 문장부호로만('모델보다 …'의 '다'에서 자르지 않게)
+    return first if len(first) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(" ,") + "…"
 
 
 def _topic_match(topic: str, meta: dict, dist: float) -> bool:

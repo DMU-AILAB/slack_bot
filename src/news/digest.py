@@ -13,7 +13,6 @@ import logging
 import re
 import threading
 import time
-from collections import Counter
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -128,8 +127,8 @@ def _group(labels) -> list[list[int]]:
     return list(groups.values())
 
 
-def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str], now_epoch: float,
-                   label: str, day, since_epoch: float | None = None) -> tuple[str | None, str | None, list[str]]:
+def period_message(context: list[dict], emb, new_urls: set[str], day,
+                   since_epoch: float | None = None) -> tuple[str | None, str | None, list[str]]:
     """그 시간대의 새 기사를 정리한다. (본문, 스레드 답글 또는 None, 소화한 URL들).
 
     context: 오늘 기사 전체(새 기사 + 앞선 시간대 기사). 같은 사건이 시간대를 걸쳐도 한 이슈로 묶기 위해 함께 군집화한다.
@@ -154,14 +153,14 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
 
     # 뜨거운 감자: 서로 다른 매체 2곳 이상이 함께 다룬 이슈만. 한 매체 안에서만 묶인 것은 대개 '같은 사건'이 아니라 '비슷한 주제'
     # (예: GeekNews의 Qwen4 공개 글과 Qwen4 한국어 실험 글, AI TIMES의 딥시크·오픈AI 각각의 안전성 기사)라서 스레드 목록으로 보낸다.
-    multi = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)]      # AI와 무관한 글끼리의 묶음은 모델로 요약하지 않는다
-    shown, rest_multi = multi, []                        # 겹친 이슈는 전부 본문에 싣는다(모델 요약은 앞쪽 DIGEST_MODEL_ISSUES개만)
-    singles = [c for c in clusters if c not in multi]
+    # 겹친 이슈는 전부 본문에 싣는다(모델 요약은 앞쪽 DIGEST_MODEL_ISSUES개만). AI와 무관한 글끼리의 묶음은 넣지 않는다.
+    hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)]
+    rest = [c for c in clusters if c not in hot]
 
-    blocks, _ = flow.render_issues(shown, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
+    blocks, _, titles = flow.render_issues(hot, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
                                    budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",
                                    max_model=config.DIGEST_MODEL_ISSUES)
-    for k, c in enumerate(shown):
+    for k, c in enumerate(hot):
         if earlier_of[id(c)]:
             blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {earlier_of[id(c)]}건 있음_"
 
@@ -176,7 +175,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
         m = context[i]
         return f"• <{m['url']}|{escape_slack(m['title'])[:55]}> ({m.get('source_name', '')})"
 
-    # 이슈로 묶이지 않은(또는 상한을 넘긴) 기사들은 스레드의 구역별 목록으로. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
+    # 뜨거운 감자가 아닌 기사들은 스레드의 구역별 목록으로. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
     def section_of(i: int) -> str:
         m = context[i]
         if m.get("source_name") == "GeekNews":
@@ -189,21 +188,20 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
     def pub(i: int) -> int:
         return -int(context[i].get("published_epoch", 0))
 
-    rest_all = [i for c in rest_multi + singles for i in c.members]
+    rest_all = [i for c in rest for i in c.members]
     by_sec = {k: sorted([i for i in rest_all if section_of(i) == k], key=(lambda i: (not kw(i), pub(i))) if k == "news" else pub)
               for k, _t in SECTIONS}
-    follow = {context[i]["url"] for c in rest_multi + singles if earlier_of.get(id(c)) for i in c.members}
+    follow = {context[i]["url"] for c in rest if earlier_of[id(c)] for i in c.members}
     parts.append("_나머지 기사와 이슈별 전체 기사는 스레드에서 확인하세요._" if rest_all or blocks else "_새 기사가 없었습니다._")
 
     # 스레드: ① 같은 사건 이슈에 쓴 기사(구성 기사 전부) ② 구역별 나머지 기사 전체(링크)
     thread_parts = []
-    if shown:
+    if hot:
         used_lines = []
-        for k, c in enumerate(shown):
-            m = re.search(r"\*(.+?)\* —", blocks[k])
-            used_lines.append(f"{k + 1}. *{m[1] if m else escape_slack(context[c.members[0]]['title'])}* (기사 {c.n_articles}건 · 매체 {c.n_sources}곳)")
+        for k, c in enumerate(hot):                      # 본문과 같은 번호·같은 제목
+            used_lines.append(f"{k + 1}. *{escape_slack(titles[k])}* (기사 {c.n_articles}건 · 매체 {c.n_sources}곳)")
             used_lines += ["   " + art(i) for i in sorted(c.members, key=pub)]
-        thread_parts.append(f"*뜨거운 감자 기사 전체* ({sum(c.n_articles for c in shown)}건, 기사 수와 매체 수는 센 값이며 중요도 순위가 아닙니다)\n" + "\n".join(used_lines))
+        thread_parts.append(f"*뜨거운 감자 기사 전체* ({sum(c.n_articles for c in hot)}건, 기사 수와 매체 수는 센 값이며 중요도 순위가 아닙니다)\n" + "\n".join(used_lines))
     budget = THREAD_LIST_MAX
     for key, title in SECTIONS:
         idx = by_sec[key]
@@ -281,7 +279,7 @@ def build(job: str, now: datetime | None = None, state: dict | None = None) -> t
     if not context:
         return None, None, []
     new_urls = {m["url"] for m in context if int(m.get("published_epoch", 0)) > since and m["url"] not in posted}
-    return period_message(context, emb, new_urls, posted, now_epoch, label, now.date(), since_epoch=since)
+    return period_message(context, emb, new_urls, now.date(), since_epoch=since)
 
 
 def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True, now: datetime | None = None,
