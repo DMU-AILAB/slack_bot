@@ -197,9 +197,22 @@ def test_summary_is_capped_to_two_sentences_and_about_180_chars():
     assert len(out) <= 181 and out.endswith("…")
 
 
-def test_issue_link_goes_to_the_article_that_matches_the_summary():
-    from src.news.flow import best_matching_item
-    items = [{"title": "Show GN: Idiolect – 맥 음성 입력기", "url": "https://x/idiolect", "excerpt": "오른쪽 Option 키를 누르고 말하면 입력"},
-             {"title": "MS, 1시간 음성을 6초 만에 텍스트로", "url": "https://x/ms", "excerpt": "마이크로소프트가 음성 변환 모델을 공개했다"}]
-    assert best_matching_item("마이크로소프트가 1시간 음성을 6초 만에 텍스트로 바꾸는 모델을 공개했습니다", items)["url"] == "https://x/ms"
-    assert best_matching_item("", items)["url"] == "https://x/idiolect"                         # 근거가 없으면 원래 순서
+
+def test_issue_link_is_the_newest_press_article_and_never_geeknews():
+    from src.news.flow import newest_press_article
+    metas = [{"source_name": "AI TIMES", "url": "https://x/a1", "published_epoch": 100},
+             {"source_name": "인공지능신문", "url": "https://x/k1", "published_epoch": 300},
+             {"source_name": "GeekNews", "url": "https://x/g1", "published_epoch": 900},
+             {"source_name": "AI TIMES", "url": "https://x/a2", "published_epoch": 200}]
+    assert newest_press_article([0, 1, 2, 3], metas)["url"] == "https://x/k1"        # 가장 최신 언론 기사(GeekNews가 더 최신이어도 제외)
+    assert newest_press_article([2], metas) is None                                    # GeekNews 글뿐이면 링크 없음
+
+
+def test_fallback_uses_a_complete_first_sentence_never_a_cut_with_ellipsis():
+    from src.news.flow import first_sentence, grounded_summary
+    assert first_sentence("오픈AI가 새 모델을 공개했다. 두 번째 문장.") == "오픈AI가 새 모델을 공개했다."
+    assert first_sentence("문장 끝이 없는 긱뉴스식 설명 " * 20) == ""                       # 완결된 문장이 없으면 쓰지 않는다
+    assert first_sentence("가" * 200 + ".") == ""                                          # 너무 길면 쓰지 않는다
+    items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리\"", "source_name": "GeekNews", "excerpt": "끝맺지 않은 설명 " * 30}]
+    out = grounded_summary("전혀 관계없는 낱말들로 지어낸 문장입니다", items)
+    assert out == "젠슨 황, 청문회서 여야 집중 추궁" and not out.endswith(("…", "..."))       # 문장이 없으면 기사 제목

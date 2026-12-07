@@ -138,14 +138,24 @@ def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
     return out
 
 
+def first_sentence(text: str, limit: int = 180) -> str:
+    """완결된 첫 문장('…다.' 등)이 limit 이하이면 그 문장, 아니면 빈 문자열. 중간에서 잘라 말줄임을 붙이지 않는다."""
+    text = re.sub(r"\s+", " ", re.sub(r"[*`_]+", "", text or "")).strip()
+    m = re.match(r"(.+?[.!?])(?:\s|$)", text)
+    sent = m[1].strip() if m else ""
+    return sent if 10 <= len(sent) <= limit and not sent.endswith(("...", "…")) else ""
+
+
 def grounded_summary(summary: str, items: list[dict]) -> str:
-    """요약이 기사로 뒷받침되지 않으면(낱말의 30% 넘게 기사에 없음) 모델 문장을 버리고 대표 기사의 설명 첫 문장을 쓴다."""
+    """요약이 기사로 뒷받침되지 않으면(낱말의 30% 넘게 기사에 없음) 모델 문장을 버리고, 언론 기사 설명의 완결된 첫 문장 → 없으면 기사 제목을 쓴다."""
     if summary_support(summary, items) >= SUMMARY_MIN_SUPPORT:
         return cap_summary(summary)
-    for it in items:
-        if (it.get("excerpt") or "").strip():
-            return _one_line(it["excerpt"], 120)
-    return short_headline(items[0]["title"]) if items else summary
+    ordered = sorted(items, key=lambda it: it.get("source_name") not in PRESS_SOURCES)        # 언론 기사 설명을 먼저
+    for it in ordered:
+        sent = first_sentence(it.get("excerpt") or "")
+        if sent:
+            return sent
+    return short_headline(ordered[0]["title"]) if items else summary
 
 
 def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
@@ -171,16 +181,26 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
         log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
         return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
     title, summary = parse_cluster_output(out, items)
+    if summary_support(summary, items) < SUMMARY_MIN_SUPPORT:            # 근거가 약하면 한 번 더 요약시켜 본다(1B는 실행마다 출력이 달라 두 번째에 통과하는 일이 많다)
+        try:
+            out2 = llm.generate(cluster_prompt(items), run_name="news-cluster-summary-retry", num_predict=300, temperature=0.5)
+            t2, s2 = parse_cluster_output(out2, items)
+            if summary_support(s2, items) > summary_support(summary, items):
+                title, summary = t2, s2
+        except llm.LLMUnavailable:
+            raise
+        except Exception:
+            log.exception("요약 재시도 실패")
     return grounded_title(title, items), grounded_summary(summary, items)
 
 
-def best_matching_item(text: str, items: list[dict]) -> dict:
-    """요약 문장과 낱말이 가장 많이 겹치는 기사. 의미가 비슷할 뿐 다른 글이 같은 묶음에 들어와도(예: MS 음성 모델과 맥 음성 입력기)
-    링크가 요약 내용의 기사로 가게 한다. 동점이면 원래 순서(최신·다른 매체 우선)를 따른다."""
-    mine = _words(text)
-    if not mine or not items:
-        return items[0]
-    return max(items, key=lambda it: len(mine & _words(f"{it['title']} {it.get('excerpt', '')}")))
+PRESS_SOURCES = ("AI TIMES", "인공지능신문")       # 정기 게시 본문의 링크는 언론 기사만(GeekNews 글은 링크하지 않음)
+
+
+def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
+    """이슈에 속한 기사 중 AI TIMES·인공지능신문의 가장 최신 기사. 없으면(GeekNews 글뿐) None."""
+    press = [metas[i] for i in members if metas[i].get("source_name") in PRESS_SOURCES]
+    return max(press, key=lambda m: int(m.get("published_epoch", 0))) if press else None
 
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
@@ -188,8 +208,8 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
                   max_model: int | None = None) -> tuple[list[str], list[dict]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다.
 
-    link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 대표 기사 링크(정기 게시, 기사 제목 줄 없음.
-    그 이슈의 나머지 기사는 스레드에 있다).
+    link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 그 이슈의 가장 최신 언론 기사(AI TIMES·인공지능신문) 링크
+    (정기 게시, 기사 제목 줄 없음, GeekNews 글은 링크하지 않음. 이슈의 나머지 기사는 스레드에 있다).
     max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
@@ -212,8 +232,8 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
         prefix = f"{rank}. " if numbered else ""
         if link_style == "inline":
             text = (escape_slack(summary) or escape_slack(items[0]["title"])).replace("|", "/")
-            target = best_matching_item(summary or title, items)       # 요약 내용과 가장 많이 겹치는 기사로 연결(묶음에 섞인 다른 글로 가지 않게)
-            blocks.append(f"{prefix}*{escape_slack(title)}*\n   <{target['url']}|{text}>")
+            target = newest_press_article(c.members, metas)            # 가장 최신 언론 기사로 연결. GeekNews 글뿐이면 링크 없이
+            blocks.append(f"{prefix}*{escape_slack(title)}*\n   " + (f"<{target['url']}|{text}>" if target else text))
         else:
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
             meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다

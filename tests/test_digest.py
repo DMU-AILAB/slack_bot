@@ -55,7 +55,7 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n_새 기사 5건 (AI TIMES 2 · GeekNews 2 · 인공지능신문 1) 중 같은 사건을 여러 기사가 다룬 이슈 1건_")     # 날짜·구역 제목 한 줄 + 집계 한 줄
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다(나머지 기사는 스레드)
-    assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/3|요약문>" in text and "<https://x/3|요약문>  (" not in text and "|GeekNews>" not in text
+    assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 링크는 가장 최신 언론 기사(x/2 인공지능신문), GeekNews(x/3)는 링크 안 함
     assert "앞선 정리에서 다룬 같은 사건 기사 1건 있음" in text
     assert "앤트로픽 암호 연구 공개" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
@@ -226,7 +226,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
     block = next(b for b in text.split("\n\n") if "1. *" in b)
     first, second = block.split("\n")
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
-    assert second.startswith("   <https://x/") and second.endswith("|요약문>")                              # 요약 문장이 링크, 그 뒤에 아무것도 없음
+    assert second == "   <https://x/1|요약문>"                                                                # 요약 문장이 언론 기사(AI TIMES) 링크, GeekNews 글(x/2)은 링크 안 함
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
     assert "(기사 2건 · 매체 2곳)" in thread                                                              # 기사 수·매체 수는 스레드에
 
@@ -277,4 +277,19 @@ def test_title_shows_the_window_start_so_monday_articles_from_friday_are_not_a_s
     since = at(27, 9, 20).timestamp() if False else datetime(2026, 11, 27, 9, 20, tzinfo=KST).timestamp()       # 금요일 아침
     mon = datetime(2026, 11, 30).date()
     text, _, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2"}, set(), 1500, "x", mon, since_epoch=since)
-    assert text.startswith("🔥 *11월 30일 월요일 · 뜨거운 감자*\n_11/27(금) 09:20 이후 새 기사 2건")
+    assert text.startswith("🔥 *11월 27일(금)~30일(월) · 뜨거운 감자*\n_11/27(금) 09:20 이후 새 기사 2건")     # 여러 날이면 제목에 기간, 아래 줄에 기준 시각
+
+
+
+def test_title_shows_a_date_range_when_the_window_spans_several_days():
+    fri = datetime(2026, 12, 4, 9, 20, tzinfo=KST).timestamp()
+    assert digest.title_date(datetime(2026, 12, 7).date(), fri) == "12월 4일(금)~7일(월)"                     # 월요일: 주말 포함
+    assert digest.title_date(datetime(2026, 12, 8).date(), datetime(2026, 12, 7, 9, 20, tzinfo=KST).timestamp()) == "12월 8일 화요일"
+    assert digest.title_date(datetime(2026, 12, 1).date(), datetime(2026, 11, 27, 9, 20, tzinfo=KST).timestamp()) == "11월 27일(금)~12월 1일(화)"   # 달이 바뀌면 달도
+
+
+def test_geeknews_only_issue_has_no_link(fake_llm):
+    m = lambda i: {"title": f"GeekNews AI 글 {i}", "url": f"https://x/g{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1), m(2)]
+    text, _, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, set(), 500, "x", DAY)
+    assert "1. *GeekNews AI 글 2*\n   요약문" in text and "<https://x/g" not in text

@@ -108,6 +108,18 @@ SECTIONS = [
 THREAD_LIST_MAX = 150         # 스레드 기사 목록의 안전 상한(월요일 아침 등). 넘치면 개수만 알린다
 
 
+def title_date(day, since_epoch: float | None) -> str:
+    """제목의 날짜. 창이 하루(약 24시간)면 '12월 8일 화요일', 여러 날(월요일·쉬고 난 뒤)이면 '12월 4일(금)~7일(월)'."""
+    one = f"{day.month}월 {day.day}일 {WEEKDAY_KO[day.weekday()]}요일"
+    if not since_epoch:
+        return one
+    sd = datetime.fromtimestamp(since_epoch, day_tz).date()
+    if (day - sd).days <= 1:
+        return one
+    end = f"{day.day}일({WEEKDAY_KO[day.weekday()]})" if sd.month == day.month else f"{day.month}월 {day.day}일({WEEKDAY_KO[day.weekday()]})"
+    return f"{sd.month}월 {sd.day}일({WEEKDAY_KO[sd.weekday()]})~{end}"
+
+
 def _group(labels) -> list[list[int]]:
     groups: dict[int, list[int]] = {}
     for i, lb in enumerate(labels):
@@ -159,7 +171,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
         sd = datetime.fromtimestamp(since_epoch, day_tz)
         since_txt = f"{sd.month}/{sd.day}({WEEKDAY_KO[sd.weekday()]}) {sd:%H:%M} 이후 "
     hot = f" 중 같은 사건을 여러 기사가 다룬 이슈 {len(blocks)}건" if blocks else ""
-    parts = [f"🔥 *{day.month}월 {day.day}일 {WEEKDAY_KO[day.weekday()]}요일 · 뜨거운 감자*\n"
+    parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*\n"
              f"_{since_txt}새 기사 {n_new}건 ({src_text}){hot}_"]
     if blocks:
         parts.append("\n\n".join(blocks))
