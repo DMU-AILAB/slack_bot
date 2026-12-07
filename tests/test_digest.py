@@ -175,7 +175,7 @@ def test_markdown_in_descriptions_is_stripped_in_body(fake_llm):
 
 def test_cluster_summary_drops_repeated_format_lines(monkeypatch):
     monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 안전 기준 논의\n요약: 제목: 안전 기준 논의\n오픈AI가 한계를 설정했다.")
-    items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": ""}]
+    items = [{"title": "오픈AI, 안전 기준 논의 시작", "source_name": "x", "published_epoch": 0, "excerpt": ""}]       # 모델 제목이 기사 제목의 낱말을 쓰면 그대로 쓴다
     title, summary = flow._summarize_cluster(items)
     assert title == "안전 기준 논의" and "제목:" not in summary and "오픈AI가 한계를 설정했다" in summary
 

@@ -36,7 +36,11 @@ def prompt_c(items):          # 제목에서 공통 사건만 한 문장
             "제목에 없는 내용은 쓰지 마라. 주제는 20자 안팎의 제목으로 써라.\n출력: 제목: ...\n요약: ...")
 
 
-VARIANTS = {"A_현재": prompt_a, "B_1~2문장+표현제한": prompt_b, "C_제목만": prompt_c}
+def prompt_d(items):          # B + 합니다체 통일
+    return prompt_b(items).replace("출력: 제목", "문장은 모두 '~했습니다', '~입니다'처럼 합니다체로 끝내라.\n출력: 제목")
+
+
+VARIANTS = {"A_현재": prompt_a, "B_1~2문장+표현제한": prompt_b, "C_제목만": prompt_c, "D_B+합니다체": prompt_d}
 
 
 def main():
@@ -51,8 +55,11 @@ def main():
     from src import llm
     from src.news import flow
     cases = news_cases(args.n)
+    only = [v for v in os.environ.get("ONLY_VARIANTS", "").split(",") if v]
     res = {}
     for name, fn in VARIANTS.items():
+        if only and not any(name.startswith(o) for o in only):
+            continue
         rows = []
         for c in cases:
             t0 = time.monotonic()
@@ -63,8 +70,9 @@ def main():
         res[name] = {"n": len(rows), "ungrounded_avg_pct": round(100 * statistics.mean(r["ungrounded"] for r in rows)),
                      "ungrounded_gt30_pct": M.pct(sum(r["ungrounded"] > 0.3 for r in rows), len(rows)),
                      "numbers_ok_pct": M.pct(sum(r["numbers_ok"] for r in rows), len(rows)), "avg_chars": round(statistics.mean(r["chars"] for r in rows)),
-                     "avg_sec": round(statistics.mean(r["sec"] for r in rows), 1), "samples": [r["summary"] for r in rows[:3]]}
-        print(f"{name}: 근거 밖 평균 {res[name]['ungrounded_avg_pct']}% · 30% 초과 {res[name]['ungrounded_gt30_pct']}% · 숫자 일치 {res[name]['numbers_ok_pct']}% · {res[name]['avg_chars']}자 · {res[name]['avg_sec']}s", flush=True)
+                     "avg_sec": round(statistics.mean(r["sec"] for r in rows), 1), "samples": [r["summary"] for r in rows[:3]],
+                     "polite_end_pct": M.pct(sum(bool(re.search(r"(습니다|입니다|했습니다|됩니다)[.\s]*$", r["summary"])) for r in rows), len(rows))}
+        print(f"{name}: 근거 밖 평균 {res[name]['ungrounded_avg_pct']}% · 30% 초과 {res[name]['ungrounded_gt30_pct']}% · 숫자 일치 {res[name]['numbers_ok_pct']}% · {res[name]['avg_chars']}자 · {res[name]['avg_sec']}s · 합니다체 종결 {res[name]['polite_end_pct']}%", flush=True)
     out = ROOT / "evals" / "results" / f"prompts-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")

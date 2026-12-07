@@ -162,3 +162,12 @@ def test_topic_match_needs_the_word_in_the_article_when_the_meaning_is_only_loos
     assert not flow._topic_match("비트코인", {"title": "다른 글", "summary": "무관"}, 0.54)    # 애매한 거리에 낱말도 없으면 탈락
     assert not flow._topic_match("규제", art, 0.70)                       # 아무리 낱말이 있어도 너무 멀면 탈락
     assert not flow._topic_match("규제", {"title": "[AI카툰] 규제 만평", "summary": ""}, 0.30)      # 고정 코너는 제외
+
+
+def test_cluster_title_falls_back_to_a_concrete_article_headline():
+    from src.news.flow import grounded_title, short_headline
+    items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리 문제\"", "excerpt": ""}, {"title": "트럼프, 초당적 추궁에도 젠슨 황 지지", "excerpt": ""}]
+    assert grounded_title("젠슨 황 추궁과 지지", items) == "젠슨 황 추궁과 지지"                    # 기사들이 함께 다루는 이름('젠슨 황')이 있으면 모델 제목을 쓴다
+    assert grounded_title("AI 기술 통제 및 중요성", items) == "젠슨 황, 청문회서 여야 집중 추궁"       # 뭉뚱그린 제목은 대표 기사 제목으로
+    assert short_headline("가" * 10 + " " + "나" * 60).endswith("…") and len(short_headline("가" * 10 + " " + "나" * 60)) <= 47
+    assert short_headline("짧은 제목...뒤의 부연") == "짧은 제목"

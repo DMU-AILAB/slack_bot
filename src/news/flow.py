@@ -72,6 +72,42 @@ def cluster_prompt(items: list[dict]) -> str:
             "출력: 제목: ...\n요약: ...")      # 1~2문장+표현 제한: 근거 밖 낱말 평균 24%→17%, 30% 초과 50%→17%(evals/compare_prompts.py)
 
 
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[0-9A-Za-z가-힣]+", (text or "").lower()) if len(w) >= 2}
+
+
+def short_headline(title: str, limit: int = 46) -> str:
+    """기사 제목에서 앞부분 한 토막('...' 뒤 부연은 뺌). 길면 단어 경계에서 자른다."""
+    head = re.split(r"\.{2,}|…|\s\|\s|\s-\s", title or "")[0].strip(" \"'“”‘’")
+    if len(head) <= limit:
+        return head
+    cut = head[:limit].rsplit(" ", 1)[0].rstrip(" ,\"'“”‘’")
+    return cut + "…"
+
+
+_GENERIC_TITLE_WORDS = {"ai", "인공지능", "모델", "기술", "성능", "향상", "공개", "확대", "강화", "출시", "발표", "개발", "공급", "통합", "중요성", "필요", "방안", "관련", "대한", "위한"}
+
+
+def _stem(w: str) -> str:
+    return re.sub(r"(에서|으로|에게|에는|와의|과의|[은는이가을를의에도와과로])$", "", w) if len(w) >= 3 else w
+
+
+def grounded_title(model_title: str, items: list[dict]) -> str:
+    """모델이 지은 제목(1B)은 '인공지능 모델 공급 중단 및 통합'처럼 뭉뚱그리거나 '청문회에 연설'처럼 틀리는 일이 있다.
+    기사들이 함께 다루는 구체적인 낱말(기사 둘 이상의 제목에 나오는 이름·개념)이 제목에 하나도 없으면 대표 기사의 제목으로 바꾼다.
+    기사가 하나뿐인 이슈는 그 기사 제목의 낱말이 들어 있으면 된다."""
+    if not items:
+        return model_title
+    sets = [{_stem(w) for w in _words(it["title"])} - _GENERIC_TITLE_WORDS for it in items]
+    from collections import Counter
+    cnt = Counter(w for st in sets for w in st)
+    shared = {w for w, c in cnt.items() if c >= (2 if len(items) >= 2 else 1)}
+    mine = {_stem(w) for w in _words(model_title)} - _GENERIC_TITLE_WORDS
+    if mine & shared:
+        return model_title
+    return short_headline(items[0]["title"])
+
+
 def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
     """모델 출력에서 (제목, 요약)을 뽑는다. 형식이 깨지면 대표 기사 제목·설명으로 대체한다."""
     fallback_title = items[0]["title"]
@@ -94,7 +130,8 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     except Exception:
         log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
         return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
-    return parse_cluster_output(out, items)
+    title, summary = parse_cluster_output(out, items)
+    return grounded_title(title, items), summary
 
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
