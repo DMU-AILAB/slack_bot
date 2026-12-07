@@ -41,9 +41,12 @@ def overview_text(raw: str, title: str) -> tuple[str, bool]:
     text = "\n".join(l for l in lines if l).strip()
     if len(raw or "") < OVERVIEW_STORED_CHARS:
         return text, False
-    nl = text.rfind("\n")
-    end = max(text.rfind(".") + 1, text.rfind("!") + 1, text.rfind("?") + 1, nl)
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", text)]              # 'seonbom.kr' 같은 URL 안의 점은 문장 끝이 아니다
+    end = max([text.rfind("\n"), *ends])
     text = text[:end].rstrip() if end > 40 else text
+    lines = text.split("\n")
+    if len(lines) > 1 and "http" in lines[-1]:                                  # 저장하며 잘린 끝줄의 URL은 깨져 있을 수 있어 줄째 뺀다
+        text = "\n".join(lines[:-1]).rstrip()
     tail = text.rsplit("\n", 1)
     if len(tail) == 2 and re.match(r"^[■▶●◆▣\[]", tail[1]) and len(tail[1]) < 25:        # 내용 없이 소제목만 남은 끝줄
         text = tail[0].rstrip()

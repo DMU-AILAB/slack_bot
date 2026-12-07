@@ -186,3 +186,12 @@ def test_unsupported_conditions_are_named_instead_of_silently_ignored():
     from src.contest.query import ignored_conditions
     assert ignored_conditions("외국인도 되는 공모전") == ["외국인"] and ignored_conditions("무료로 참가하는 온라인 공모전") == ["무료", "온라인/오프라인"]
     assert ignored_conditions("서울에서 열리는 대회") == ["지역"] and ignored_conditions("대학생 영상 공모전") == []
+
+
+def test_overview_cut_does_not_leave_a_broken_url():
+    from src.contest.detail import overview_text
+    filler = ("참가 방법을 안내합니다. " * 40)[:470]
+    raw = ("공고\n" + filler + "\n- 접수 링크 : https://seonbom.kr/event/12")[:500]            # 저장 길이(500자)에서 잘린 개요: 끝줄에 URL이 걸쳐 있다
+    assert len(raw) == 500 and "https://seonbom" in raw
+    text, cut = overview_text(raw, "공고")
+    assert cut and "seonbom" not in text and not text.rstrip().endswith("https://seonbom")
