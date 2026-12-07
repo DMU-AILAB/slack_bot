@@ -271,7 +271,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다.
 
     link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 그 이슈의 가장 최신 언론 기사(AI TIMES·인공지능신문) 링크
-    (정기 게시, 기사 제목 줄 없음, GeekNews 글은 링크하지 않음. 이슈의 나머지 기사는 스레드에 있다).
+    (정기 게시, 기사 제목 줄 없음, GeekNews 글은 링크하지 않음).
     max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
@@ -296,7 +296,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             blocks.append(f"{prefix}*{escape_slack(title)}*\n   " + (f"<{target['url']}|{text}>" if target else text))
         else:
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
-            meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
+            meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 기사 수를 표시하지 않는다
             blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
     return blocks, shown

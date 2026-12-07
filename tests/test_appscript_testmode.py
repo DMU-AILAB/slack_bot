@@ -75,21 +75,27 @@ def test_news_normal_vs_test(r):
 
 
 # ---------------------------------------------------------------- 코딩테스트
-def test_programmers_weekday_rules_and_done_marking(r):
-    assert r["prog_sat_normal"]["posts"] == []                                      # 토요일 정상 모드는 발송 안 함
-    t = r["prog_sat_test"]                                                          # 테스트 모드는 요일 무시, 완료 표시 없음
-    assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 1 and t["setValues"] == []
-    assert "[TEST]" in t["posts"][0]["text"] and "181937번" in t["posts"][0]["text"]
-    n = r["prog_tue_normal"]                                                        # 화요일 정상 모드
-    assert hooks(n) == {"https://hooks.test/PROD"} and n["setValues"] == [[3, 6, "완료"]]
+def test_coding_sends_one_platform_per_weekday_and_marks_done(r):
+    assert r["coding_sat_normal"]["posts"] == []                                    # 토요일 정상 모드는 발송 안 함
+    n = r["coding_tue_normal"]                                                      # 화요일은 프로그래머스만
+    assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 1 and n["setValues"] == [[3, 6, "완료"]]
+    assert "오늘의 프로그래머스 문제" in n["posts"][0]["text"] and "181937번" in n["posts"][0]["text"] and "레벨 1" in n["posts"][0]["text"]
+    for key in ("coding_mon_normal", "coding_old_trigger_name"):                    # 월요일은 SWEA만(예전 트리거 이름으로 불려도 같음)
+        m = r[key]
+        assert len(m["posts"]) == 1 and "contestProbId=AV5def" in m["posts"][0]["text"] and "레벨 2" in m["posts"][0]["text"], key
+        assert m["setValues"] == [[3, 6, "완료"]], key
 
 
-def test_swea_weekday_rules(r):
-    assert r["swea_tue_normal"]["posts"] == []                                      # SWEA는 월·목
-    m = r["swea_mon_normal"]
-    assert len(m["posts"]) == 1 and "contestProbId=AV5def" in m["posts"][0]["text"] and m["setValues"] == [[3, 6, "완료"]]
-    t = r["swea_sat_test"]
-    assert hooks(t) == {"https://hooks.test/TEST"} and t["setValues"] == []
+def test_coding_test_mode_sends_both_platforms_without_marking(r):
+    t = r["coding_test_mode"]
+    assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 2 and t["setValues"] == []
+    assert all("[TEST]" in p["text"] for p in t["posts"])
+
+
+def test_start_coding_notices_replaces_old_trigger(r):
+    x = r["coding_start"]
+    assert x["deleted"] == ["sendDailyProgrammers/CLOCK"]                           # 다른 함수의 트리거는 그대로
+    assert [(c["fn"], c["every"], c["hour"]) for c in x["created"]] == [("sendCodingProblem", 1, 9)]
 
 
 # ---------------------------------------------------------------- 편집기에서 고르는 test… 함수

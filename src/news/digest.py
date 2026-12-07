@@ -3,7 +3,8 @@
 - 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 2곳 이상이 함께 다룬 이슈만, 많이 겹친 순(기사 수 → 매체 수 → 최신)으로
   번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
   기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
-- 나머지 기사(1건짜리 이슈)는 본문에 두지 않고 스레드에 매체 구역별로 제목·링크만 나열한다.
+- 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
+  대신 봇에게 묻는 방법을 안내한다. 기사는 색인과 시트에 그대로 있다.
 - 수집 스크립트(Apps Script)는 시트에만 기록하고, 슬랙에 올리는 일은 이 모듈이 한다.
 - 이슈 요약은 질문에 답할 때와 같은 방식(src/news/flow.py)을 쓴다.
 - 여러 대에서 중복 게시하지 않도록 기본은 꺼져 있다(config.DIGEST_ENABLED).
@@ -17,8 +18,8 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from src import config, llm, slack_io
-from src.common.text import KST as day_tz, escape_slack, kst_now
+from src import config, llm
+from src.common.text import KST as day_tz, kst_now
 from src.news import cluster as cl
 from src.news import flow
 from src.rag import indexer
@@ -99,13 +100,7 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
 
 
 # ---------------------------------------------------------------- 메시지 만들기
-# 매체 성격에 따른 구역. 분류가 아니라 출처(매체)와 수집 때 정해 둔 AI 관련 여부(ai_related)만 쓴다.
-SECTIONS = [
-    ("news", "📰 *AI 뉴스*  (AI타임스·인공지능신문)"),
-    ("community", "🛠 *개발자 커뮤니티*  (GeekNews 중 AI 관련)"),
-    ("dev", "🧩 *개발 일반*  (GeekNews 중 AI와 무관한 글)"),
-]
-THREAD_LIST_MAX = 150         # 스레드 기사 목록의 안전 상한(월요일 아침 등). 넘치면 개수만 알린다
+FOOTER = "_다른 기사는 봇에게 `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`처럼 물어보세요(DM 또는 @멘션)._"
 
 
 def title_date(day, since_epoch: float | None) -> str:
@@ -128,14 +123,14 @@ def _group(labels) -> list[list[int]]:
 
 
 def period_message(context: list[dict], emb, new_urls: set[str], day,
-                   since_epoch: float | None = None) -> tuple[str | None, str | None, list[str]]:
-    """그 시간대의 새 기사를 정리한다. (본문, 스레드 답글 또는 None, 소화한 URL들).
+                   since_epoch: float | None = None) -> tuple[str | None, list[str]]:
+    """그 시간대의 새 기사를 정리한다. (본문, 소화한 URL들).
 
     context: 오늘 기사 전체(새 기사 + 앞선 시간대 기사). 같은 사건이 시간대를 걸쳐도 한 이슈로 묶기 위해 함께 군집화한다.
     정렬은 점수가 아니라 센 값(기사 수 → 매체 수 → 최신)만 쓴다.
     """
     if not new_urls:
-        return None, None, []
+        return None, []
     groups = _group(cl.cluster_embeddings(np.array(emb)))
     clusters, earlier_of = [], {}
     for members in groups:
@@ -152,10 +147,9 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         return any(context[i].get("ai_related", True) for i in c.members)
 
     # 뜨거운 감자: 서로 다른 매체 2곳 이상이 함께 다룬 이슈만. 한 매체 안에서만 묶인 것은 대개 '같은 사건'이 아니라 '비슷한 주제'
-    # (예: GeekNews의 Qwen4 공개 글과 Qwen4 한국어 실험 글, AI TIMES의 딥시크·오픈AI 각각의 안전성 기사)라서 스레드 목록으로 보낸다.
+    # (예: GeekNews의 Qwen4 공개 글과 Qwen4 한국어 실험 글, AI TIMES의 딥시크·오픈AI 각각의 안전성 기사)라서 올리지 않는다.
     # 겹친 이슈는 전부 본문에 싣는다(모델 요약은 앞쪽 DIGEST_MODEL_ISSUES개만). AI와 무관한 글끼리의 묶음은 넣지 않는다.
     hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)]
-    rest = [c for c in clusters if c not in hot]
 
     blocks, _ = flow.render_issues(hot, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
                                    budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",
@@ -171,48 +165,9 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     else:
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
 
-    def art(i: int) -> str:
-        m = context[i]
-        return f"• <{m['url']}|{escape_slack(m['title'])[:55]}>"                 # 매체는 구역 제목으로 알 수 있어 따로 붙이지 않는다
-
-    # 뜨거운 감자가 아닌 기사들은 스레드의 구역별 목록으로. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
-    def section_of(i: int) -> str:
-        m = context[i]
-        if m.get("source_name") == "GeekNews":
-            return "community" if m.get("ai_related", True) else "dev"
-        return "news"
-
-    def kw(i: int) -> bool:
-        return bool(indexer.AI_KEYWORDS.search(f"{context[i]['title']} {context[i].get('summary', '')}"))
-
-    def pub(i: int) -> int:
-        return -int(context[i].get("published_epoch", 0))
-
-    rest_all = [i for c in rest for i in c.members]
-    by_sec = {k: sorted([i for i in rest_all if section_of(i) == k], key=(lambda i: (not kw(i), pub(i))) if k == "news" else pub)
-              for k, _t in SECTIONS}
-    follow = {context[i]["url"] for c in rest if earlier_of[id(c)] for i in c.members}
-    if rest_all:
-        parts.append("_나머지 기사는 스레드에서 확인하세요._")
-    elif not blocks:
-        parts.append("_새 기사가 없었습니다._")
-
-    # 스레드: 뜨거운 감자가 아닌 기사 전체를 구역별로(링크)
-    thread_parts = []
-    budget = THREAD_LIST_MAX
-    for key, title in SECTIONS:
-        idx = by_sec[key]
-        if not idx:
-            continue
-        lines = [art(i) + (" · 앞선 정리와 이어지는 사건" if context[i]["url"] in follow else "") for i in idx[:max(budget, 0)]]
-        budget -= len(lines)
-        omitted = len(idx) - len(lines)
-        if omitted > 0:
-            lines.append(f"_외 {omitted}건은 생략(시트에서 확인)_")
-        thread_parts.append(f"{title.split('  (')[0]} 기사 목록 ({len(idx)}건)\n" + "\n".join(lines))
-    thread = "\n\n".join(thread_parts) or None
-    used = [context[i]["url"] for c in clusters for i in c.members]
-    return "\n\n".join(parts), thread, used
+    parts.append(FOOTER)
+    used = [context[i]["url"] for c in clusters for i in c.members]      # 올리지 않은 기사도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
+    return "\n\n".join(parts), used
 
 
 # ---------------------------------------------------------------- 실행
@@ -245,21 +200,17 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     return title, messages
 
 
-def post(client, text: str, thread_text: str | None = None) -> None:
+def post(client, text: str) -> None:
     cid = indexer.channel_id("news")
     if not cid:
         raise RuntimeError("소식 채널을 찾지 못했습니다(봇이 채널에 초대되어 있는지 확인)")
     fallback, messages = to_blocks(text)
-    first = None
     for blocks in messages:                          # text는 알림·검색에 쓰이는 대체 텍스트(블록을 못 보여 줄 때도 이것이 나온다)
-        r = client.chat_postMessage(channel=cid, text=fallback, blocks=blocks, unfurl_links=False, unfurl_media=False)
-        first = first or r["ts"]
-    for chunk in slack_io.split_message(thread_text or "") if thread_text else []:
-        client.chat_postMessage(channel=cid, thread_ts=first, text=chunk, unfurl_links=False, unfurl_media=False)
+        client.chat_postMessage(channel=cid, text=fallback, blocks=blocks, unfurl_links=False, unfurl_media=False)
 
 
-def build(job: str, now: datetime | None = None, state: dict | None = None) -> tuple[str | None, str | None, list[str]]:
-    """작업 이름 → (본문, 스레드 답글, 소화한 URL들). 읽기 전용(슬랙에 쓰지 않고 상태도 바꾸지 않음)."""
+def build(job: str, now: datetime | None = None, state: dict | None = None) -> tuple[str | None, list[str]]:
+    """작업 이름 → (본문, 소화한 URL들). 읽기 전용(슬랙에 쓰지 않고 상태도 바꾸지 않음)."""
     now = now or kst_now()
     st = state if state is not None else load_state()
     now_epoch = now.timestamp()
@@ -274,7 +225,7 @@ def build(job: str, now: datetime | None = None, state: dict | None = None) -> t
     posted = set(st.get("posted_urls", []))
     context, emb = collect(min(since, day_start), now_epoch)
     if not context:
-        return None, None, []
+        return None, []
     new_urls = {m["url"] for m in context if int(m.get("published_epoch", 0)) > since and m["url"] not in posted}
     return period_message(context, emb, new_urls, now.date(), since_epoch=since)
 
@@ -292,11 +243,11 @@ def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True
         if not ok:
             log.warning("정기 게시 전 소식 갱신 실패, 기존 인덱스로 진행: %s", msg)
     st = load_state()
-    text, thread, used = build(job, now, {} if schedule_only else st)       # 과거 시점 미리보기(--at)는 저장된 게시 기록을 무시
+    text, used = build(job, now, {} if schedule_only else st)       # 과거 시점 미리보기(--at)는 저장된 게시 기록을 무시
     if not do_post:
-        return (text + ("\n\n— 스레드 답글 —\n" + thread if thread else "")) if text else None
+        return text
     if text:
-        post(client, text, thread)
+        post(client, text)
         st["posted_urls"] = st.get("posted_urls", []) + used
         st["last_headline_epoch"] = int(now.timestamp())
         log.info("정기 게시 완료: %s (%d자)", job, len(text))
