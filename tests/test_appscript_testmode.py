@@ -112,15 +112,19 @@ def test_test_function_missing_test_webhook_sends_nothing(r):
 def test_setup_news_triggers_replaces_only_own_clock_triggers(r):
     x = r["news_setup_triggers"]
     assert sorted(x["deleted"]) == ["fetchAITimesAndSendToSlack/CLOCK", "sendAiTimesNews/CLOCK"]     # 다른 함수·다른 유형은 그대로
-    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"collectNews"}              # 새 트리거는 새 본체 이름으로
-    assert {c["hour"] for c in x["created"]} == {9, 13, 18}
-    assert {c["day"] for c in x["created"]} == {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}     # 매일: 전체 기사 피드는 1~3일치뿐이라 주말에 쉬면 그 기사를 놓친다
-    assert len({(c["day"], c["hour"]) for c in x["created"]}) == 21                                   # 중복 없음
-    assert any("21개 생성" in l for l in x["logs"])
+    assert len(x["created"]) == 3 and {c["fn"] for c in x["created"]} == {"collectNews"}              # 새 트리거는 새 본체 이름으로
+    assert {c["hour"] for c in x["created"]} == {9, 13, 18} and {c["every"] for c in x["created"]} == {1}   # 매일(주말 포함) 하루 3번: 요일별로 나누면 21개가 되어 한도(20개)를 넘는다
+    assert any("3개 생성" in l for l in x["logs"])
     assert {c["near"] for c in x["created"]} == {0}                                                   # 정시 ±15분(봇 게시 09:20·13:20·18:20보다 앞)
 
 
-# ---------------------------------------------------------------- 새 기사가 많을 때: 슬랙은 최신 10건, 나머지는 시트에만
+def test_trigger_count_never_exceeds_the_apps_script_limit(r):
+    """운영에서 7요일×3시각=21개를 만들다 '스크립트에 트리거가 너무 많습니다'로 실패했다. 어떤 시작 경로든 한도(20개) 안이어야 한다."""
+    for key in ("news_setup_triggers", "news_start", "news_auto_triggers_first"):
+        x = r[key]
+        assert len(x["created"]) <= 20 and not any("너무 많" in l for l in x["logs"]), key
+
+
 def test_news_overflow_posts_newest_ten_and_records_rest_in_sheet(r):
     x = r["news_overflow"]
     posted = [p["text"] for p in x["posts"]]
@@ -155,7 +159,7 @@ def test_news_default_records_sheet_only_and_does_not_post_to_slack(r):
 
 def test_news_run_auto_refreshes_triggers_once_after_new_code(r):
     first, again, test = r["news_auto_triggers_first"], r["news_auto_triggers_again"], r["news_auto_triggers_test_mode"]
-    assert len(first["created"]) == 21 and first["deleted"] == ["sendAiTimesNews/CLOCK"]      # 자기 트리거만 교체, 다른 함수는 그대로
+    assert len(first["created"]) == 3 and first["deleted"] == ["sendAiTimesNews/CLOCK"]      # 자기 트리거만 교체, 다른 함수는 그대로
     assert "TRIGGERS_VERSION" in first["propSets"] and any("자동 갱신" in l for l in first["logs"])
     assert again["created"] == [] and again["deleted"] == []                                    # 이미 최신이면 건드리지 않음
     assert test["created"] == [] and test["deleted"] == []                                      # 테스트 실행은 트리거를 바꾸지 않음
@@ -176,7 +180,7 @@ def test_paused_deploy_collects_and_posts_nothing_and_deletes_clock_triggers(r):
 
 def test_start_news_collection_installs_triggers_and_collects_once_unless_paused(r):
     x, p = r["news_start"], r["news_start_while_paused"]
-    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"collectNews"} and x["deleted"] == ["sendAiTimesNews/CLOCK"]   # 옛 이름 트리거는 새 이름으로 교체
+    assert len(x["created"]) == 3 and {c["fn"] for c in x["created"]} == {"collectNews"} and x["deleted"] == ["sendAiTimesNews/CLOCK"]   # 옛 이름 트리거는 새 이름으로 교체
     assert "TRIGGERS_VERSION" in x["propSets"] and len(x["appended"]) >= 2                                                                    # 첫 수집까지 바로 실행
     assert p["created"] == [] and p["deleted"] == [] and p["appended"] == [] and any("시작하지 않습니다" in l for l in p["logs"])
 

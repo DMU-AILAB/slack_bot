@@ -54,8 +54,11 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       getProjectTriggers: () => triggers.map(t => ({ getHandlerFunction: () => t.fn, getEventType: () => t.type, _t: t })),
       deleteTrigger: t => out.deleted.push(t._t.fn + "/" + t._t.type),
       newTrigger: fn => { const rec = { fn }; const b = {
-        timeBased: () => b, onWeekDay: d => { rec.day = d; return b; }, atHour: h => { rec.hour = h; return b; }, nearMinute: m => { rec.near = m; return b; },
-        create: () => { out.created.push(rec); return {}; } }; return b; } },
+        timeBased: () => b, everyDays: n => { rec.every = n; return b; }, onWeekDay: d => { rec.day = d; return b; }, atHour: h => { rec.hour = h; return b; }, nearMinute: m => { rec.near = m; return b; },
+        create: () => {
+          // 실제 Apps Script 한도: 사용자·스크립트당 트리거 20개. 넘으면 예외(운영에서 '스크립트에 트리거가 너무 많습니다'로 실패한 적 있음)
+          if (triggers.length - out.deleted.length + out.created.length >= 20) throw new Error("스크립트에 트리거가 너무 많습니다.");
+          out.created.push(rec); return {}; } }; return b; } },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = v; out.propSets.push(k); }, deleteProperty: k => { delete store[k]; out.propSets.push("-" + k); } }) },
     MailApp: { sendEmail: (to, subj, body) => out.mails.push(subj) }, Session: { getEffectiveUser: () => ({ getEmail: () => "owner@test" }) },
@@ -111,7 +114,7 @@ const res = {
   news_auto_triggers_first: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
   news_auto_triggers_again: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", sheetName: "전송기록", rssCount: 3,
-    props: { ...PROD, TRIGGERS_VERSION: "daily-nearMinute0-v3|collectNews|9,13,18|MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY,SUNDAY" },
+    props: { ...PROD, TRIGGERS_VERSION: "daily3-nearMinute0-v4|collectNews|9,13,18" },
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
   // 일시정지 배포: 수집·게시 없이 시간 트리거만 모두 지운다(다른 종류 트리거는 건드리지 않음)
   news_paused: run({ file: "news_aitimes_rss.gs", extra: "PAUSED_ = true;", fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 3,

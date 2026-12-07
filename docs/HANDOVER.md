@@ -186,7 +186,7 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 
 ### 4.4 트리거 — ⚠ 인수 시 반드시 확인
 - 트리거는 **편집기(왼쪽 시계 아이콘)에서만** 설정됩니다. `clasp`로 바꿀 수 없습니다.
-- 뉴스 프로젝트는 편집기에서 **`startNewsCollection()`을 한 번 실행**하면 매일(주말 포함) 09·13·18시 트리거 21개를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `showNewsTriggers()`로 현재 트리거 현황을 확인하세요.
+- 뉴스 프로젝트는 편집기에서 **`startNewsCollection()`을 한 번 실행**하면 매일(주말 포함) 09·13·18시 트리거 3개(매일 반복)를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `showNewsTriggers()`로 현재 트리거 현황을 확인하세요.
 - 구글은 지정 시각 전후 약 15분 안에 실행합니다(`nearMinute(0)`).
 - **코드를 새로 올리면 트리거는 자동으로 갱신됩니다.** 뉴스 스크립트가 실행될 때마다 `TRIGGERS_VERSION`(스크립트 속성)을 확인하고, 시각·요일·방식(`TRIGGER_STYLE`)이 바뀌었으면 스스로 `startNewsCollection()`를 실행합니다. 코드 올리기는 `app_script/deploy.sh news`(clasp)이고, 기존 트리거가 다음에 한 번 실행될 때 새 트리거로 교체됩니다. 로그에 `트리거를 최신 설정으로 자동 갱신했습니다`가 나옵니다. 실패하면 편집기에서 `startNewsCollection()`를 직접 실행하세요.
 

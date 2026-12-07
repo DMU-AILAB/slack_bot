@@ -335,8 +335,9 @@ function testNewsToSlackTestChannel() {
 // 다시 실행해도 중복되지 않는다. 처음 실행하면 "트리거 관리" 권한 승인을 한 번 묻는다.
 // 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, nearMinute(0)으로 정시 전후 약 15분 안에서 실행한다.
 // 봇이 이 시트를 읽어 평일 09:20·13:20·18:20에 정리해 올리므로 트리거는 그보다 앞서야 한다(수집은 주말에도 한다).
-var TRIGGER_HOURS = [9, 13, 18];            // 출근, 점심, 퇴근
-var TRIGGER_WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];   // 매일. 전체 기사 피드는 1~3일치만 담아서 주말에 수집하지 않으면 그 기간 기사를 영영 놓친다
+var TRIGGER_HOURS = [9, 13, 18];            // 출근, 점심, 퇴근. 매일(주말 포함): 전체 기사 피드는 1~3일치만 담아서 주말에 수집하지 않으면 그 기사를 놓친다
+// 주의: Apps Script는 스크립트당 트리거를 최대 20개까지만 허용한다. '요일 × 시각'으로 나누면(7×3=21개) 한도를 넘으므로 매일 반복 트리거 3개로 만든다.
+var TRIGGER_MAX = 20;
 var TRIGGER_HANDLER = "collectNews";
 var TRIGGER_OLD_HANDLERS = ["collectNews", "sendAiTimesNews", "fetchAITimesAndSendToSlack"];       // 이 이름을 부르는 시간 트리거는 새로 만들 때 모두 교체한다
 
@@ -348,20 +349,19 @@ function installNewsTriggers_() {
       removed++;
     }
   });
-  TRIGGER_WEEKDAYS.forEach(function (day) {
-    TRIGGER_HOURS.forEach(function (hour) {
-      ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().onWeekDay(ScriptApp.WeekDay[day]).atHour(hour).nearMinute(0).create();   // 정시 ±15분 이내 실행. 봇의 게시는 그 뒤(09:20·13:20·18:20)
-      created++;
-    });
+  TRIGGER_HOURS.forEach(function (hour) {
+    ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().everyDays(1).atHour(hour).nearMinute(0).create();   // 정시 ±15분 이내 실행. 봇의 게시는 그 뒤(09:20·13:20·18:20)
+    created++;
   });
-  Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (" + TRIGGER_WEEKDAYS.length + "일 × " + TRIGGER_HOURS.join("·") + "시)");
+  var total = ScriptApp.getProjectTriggers().length;
+  Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (매일 " + TRIGGER_HOURS.join("·") + "시). 이 프로젝트의 트리거는 모두 " + total + "개(최대 " + TRIGGER_MAX + "개)");
 }
 
-// 트리거 설정(시각·요일·방식)이 바뀌면 다음 실행 때 스스로 installNewsTriggers_()를 다시 실행한다.
+// 트리거 설정(시각·방식)이 바뀌면 다음 실행 때 스스로 installNewsTriggers_()를 다시 실행한다.
 // 그래서 코드를 올린 뒤에도(트리거가 남아 있다면) 편집기에서 따로 실행하지 않아도 된다.
 // 방식(예: nearMinute 추가)을 바꾸면 TRIGGER_STYLE 값을 바꿔 두면 된다. 실패해도 수집은 계속하고 다음 실행에서 다시 시도한다.
-var TRIGGER_STYLE = "daily-nearMinute0-v3";
-function triggersVersion_() { return TRIGGER_STYLE + "|" + TRIGGER_HANDLER + "|" + TRIGGER_HOURS.join(",") + "|" + TRIGGER_WEEKDAYS.join(","); }
+var TRIGGER_STYLE = "daily3-nearMinute0-v4";
+function triggersVersion_() { return TRIGGER_STYLE + "|" + TRIGGER_HANDLER + "|" + TRIGGER_HOURS.join(","); }
 function ensureTriggers_() {
   var want = triggersVersion_();
   var props = PropertiesService.getScriptProperties();
