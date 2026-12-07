@@ -131,17 +131,25 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     """
     if not new_urls:
         return None, []
-    groups = _group(cl.cluster_embeddings(np.array(emb)))
-    clusters, earlier_of = [], {}
+    emb = np.array(emb)
+    groups = _group(cl.cluster_embeddings(emb))
+    clusters, earlier_of, used = [], {}, []
+    src_n = lambda ms: len({context[i].get("source_name", "") for i in ms})
     for members in groups:
         new_members = [i for i in members if context[i]["url"] in new_urls]
         if not new_members:
             continue                                    # 새 기사가 없는 이슈는 이미 앞서 다룸
-        c = cl.Cluster(members=new_members, n_articles=len(new_members),
-                       n_sources=len({context[i].get("source_name", "") for i in new_members}),
-                       newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in new_members))
-        earlier_of[id(c)] = len(members) - len(new_members)     # 앞선 시간대의 같은 사건 기사 수(표시에만 사용, 요약·목록에는 쓰지 않음)
-        clusters.append(c)
+        used += [context[i]["url"] for i in new_members]
+        # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
+        # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 3곳 미만 묶음은 어차피 뜨거운 감자가 아니라 나누지 않는다
+        parts = cl.split_events(new_members, emb) if src_n(new_members) >= MIN_SOURCES else [new_members]
+        parts.sort(key=lambda g: (-src_n(g), -len(g)))
+        for k, part in enumerate(parts):
+            c = cl.Cluster(members=part, n_articles=len(part), n_sources=src_n(part),
+                           newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in part),
+                           central=cl.by_centrality(part, emb))
+            earlier_of[id(c)] = (len(members) - len(new_members)) if k == 0 else 0     # 앞선 시간대의 같은 이야기 기사 수(가장 큰 갈래에만 표시)
+            clusters.append(c)
     clusters.sort(key=lambda c: (-c.n_sources, -c.n_articles, -c.newest_epoch))      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
         return any(context[i].get("ai_related", True) for i in c.members)
@@ -166,7 +174,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
 
     parts.append(FOOTER)
-    used = [context[i]["url"] for c in clusters for i in c.members]      # 올리지 않은 기사도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
+    # used: 올리지 않은 기사(핵심 밖, 10위 밖, 1건짜리)도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
     return "\n\n".join(parts), used
 
 

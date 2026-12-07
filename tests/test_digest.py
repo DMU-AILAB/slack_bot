@@ -55,9 +55,9 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n1. *") and "새 기사" not in text      # 제목 한 줄, 집계 줄 없음     # 날짜·구역 제목 한 줄 + 집계 한 줄
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
-    assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 링크는 가장 최신 언론 기사(x/2 인공지능신문), GeekNews(x/3)는 링크 안 함
+    assert "1. *앤트로픽 암호 연구 공개*\n   <https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2), GeekNews(x/3)는 링크 안 함
     assert "앞선 정리에서 다룬 같은 사건 기사 1건 있음" in text
-    assert "앤트로픽 암호 연구 공개" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
+    assert "앤트로픽, 양자내성암호 취약점 발견" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
     assert "https://x/4" not in text and "https://x/5" not in text and set(used) == new                  # 나머지 기사는 올리지 않지만 다룬 것으로 기록
     assert text.endswith(digest.FOOTER) and "스레드" not in text                                         # 봇에게 묻는 방법 안내
@@ -273,6 +273,30 @@ def test_pairs_from_a_single_source_are_not_hot_issues(fake_llm):
     emb = np.array([[1.0, 0], [0.99, 0.05], [0, 1.0], [0.05, 0.99]])                     # GeekNews 둘, AI TIMES 둘이 각각 묶임
     text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
     assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
+
+
+def test_story_cluster_is_split_into_events_each_counted_separately(fake_llm):
+    """0.35 묶음에 주제만 같은 다른 사건이 붙어도, 0.25로 나눈 갈래마다 따로 세고 따로 올린다(매체 수가 합쳐져 부풀지 않게)."""
+    m = lambda i, src, t: {"title": t, "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1, "AI TIMES", "NSA 암호 연구 제한"), m(2, "AI포스트", "NSA 연구 멈춰라"), m(3, "GeekNews", "NSA AI 암호학 제한"),
+             m(4, "디지털투데이", "모델 보안 레벨3"), m(5, "AI매터스", "모델 보안 부족")]
+    a, b = np.array([1.0, 0, 0]), np.array([0.7, 0.714, 0])          # 두 사건: 서로 코사인 거리 약 0.3 → 0.35로는 한 묶음, 0.25로는 둘
+    emb = np.array([a, a + [0, 0.02, 0], a + [0, 0, 0.02], b, b + [0, 0, 0.02]])
+    from src.news import cluster as cl
+    assert len(set(cl.cluster_embeddings(emb))) == 1                    # 이야기 단위로는 하나(매체 5곳)
+    assert sorted(map(sorted, cl.split_events([0, 1, 2, 3, 4], emb))) == [[0, 1, 2], [3, 4]]
+    assert cl.by_centrality([0, 1, 2], emb)[0] == 0                    # 중심에 가장 가까운 기사가 먼저
+    text, used = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
+    assert "1. *NSA 암호 연구 제한*" in text and "2. *" not in text       # 매체 3곳인 NSA 갈래만 뜨거운 감자, 2곳짜리 '모델 보안'은 아님
+    assert set(used) == {x["url"] for x in metas}
+
+
+def test_core_split_keeps_all_articles_recorded_as_used(fake_llm, monkeypatch):
+    monkeypatch.setattr(digest.cl, "cluster_embeddings", lambda emb, threshold=None: [0] * len(emb) if threshold is None else list(range(len(emb))))
+    m = lambda i, src: {"title": f"AI {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1, "AI TIMES"), m(2, "데이터넷"), m(3, "IT조선")]
+    text, used = digest.period_message(metas, np.eye(3), {x["url"] for x in metas}, DAY)
+    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and set(used) == {x["url"] for x in metas}   # 핵심이 1건으로 쪼개지면 이슈 아님, 기사는 다룬 것으로 기록
 
 
 def test_issue_covered_by_only_two_outlets_is_not_hot(fake_llm):

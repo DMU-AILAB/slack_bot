@@ -291,6 +291,13 @@ def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
     return max(press, key=lambda m: int(m.get("published_epoch", 0))) if press else None
 
 
+def link_article(c, metas: list[dict]) -> dict | None:
+    """정기 게시 링크: 묶음 중심에 가장 가까운 언론 기사(제목·요약과 같은 사건을 가리키게). 중심 순서가 없으면 가장 최신 언론 기사."""
+    if c.central:
+        return next((metas[i] for i in c.central if is_press(metas[i])), None)
+    return newest_press_article(c.members, metas)
+
+
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
                   budget_sec: float | None = None, show_meta: bool = True, link_style: str = "titles",
                   max_model: int | None = None) -> tuple[list[str], list[dict]]:
@@ -318,7 +325,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
         prefix = f"{rank}. " if numbered else ""
         if link_style == "inline":
             text = (escape_slack(summary) or escape_slack(items[0]["title"])).replace("|", "/")
-            target = newest_press_article(c.members, metas)            # 가장 최신 언론 기사로 연결. GeekNews 글뿐이면 링크 없이
+            target = link_article(c, metas)                             # 중심에 가장 가까운(없으면 가장 최신) 언론 기사로 연결. GeekNews 글뿐이면 링크 없이
             blocks.append(f"{prefix}*{escape_slack(title)}*\n   " + (f"<{target['url']}|{text}>" if target else text))
         else:
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
