@@ -52,7 +52,7 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, thread, used = digest.period_message(metas, emb, new, {"https://x/0"}, 1500, "🌅 아침", DAY)
-    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n_새 기사 5건 (AI TIMES 2 · GeekNews 2 · 인공지능신문 1) 중 같은 사건을 여러 기사가 다룬 이슈 1건_")     # 날짜·구역 제목 한 줄 + 집계 한 줄
+    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n_새 기사 5건 (AI TIMES 2 · GeekNews 2 · 인공지능신문 1) 중 여러 매체가 함께 다룬 이슈 1건_")     # 날짜·구역 제목 한 줄 + 집계 한 줄
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다(나머지 기사는 스레드)
     assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 링크는 가장 최신 언론 기사(x/2 인공지능신문), GeekNews(x/3)는 링크 안 함
@@ -112,7 +112,7 @@ def test_period_skips_when_nothing_new_and_skips_clusters_without_new_articles(f
 def test_a_day_without_overlapping_issues_says_so_and_lists_everything_in_the_thread(fake_llm):
     metas = [{"title": f"단일 기사 {i}", "url": f"https://x/s{i}", "source_name": "AI TIMES", "published_epoch": 100 + i, "summary": f"설명 {i}"} for i in range(20)]
     text, thread, _ = digest.period_message(metas, np.eye(20) + 0.0, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    assert "_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._" in text and "이슈 0건" not in text          # 1건짜리로 채우지 않는다
+    assert "_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._" in text and "이슈 0건" not in text          # 1건짜리로 채우지 않는다
     assert "새 기사 20건" in text and "— 설명" not in text                                              # 본문에는 기사 한 줄 요약이 없다
     assert thread.count("• <https://x/") == 20 and "기사 목록 (20건)" in thread                        # 전부 스레드에
 
@@ -170,7 +170,7 @@ def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeyp
     metas, labels = [], []
     for k in range(5):
         for j in range(4):
-            metas.append({"title": f"t{k}-{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES", "published_epoch": 100 + k * 10 + j, "summary": ""})
+            metas.append({"title": f"t{k}-{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES" if j % 2 else "인공지능신문", "published_epoch": 100 + k * 10 + j, "summary": ""})
     emb = np.array([[1.0 if c == k else 0.01 * j for c in range(5)] for k in range(5) for j in range(4)])
     digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
     assert len(opened) == 20 <= config.DIGEST_BODY_FETCH_MAX == config.DIGEST_MODEL_ISSUES * config.SUMMARY_ARTICLES_PER_CLUSTER     # 정기 게시: 필요한 본문을 모두
@@ -237,7 +237,7 @@ def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
     m = lambda i: {"title": f"개발 글 {i}", "url": f"https://x/{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "설명", "ai_related": False}
     metas = [m(1), m(2)]
     text, thread, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, set(), 500, "x", DAY)
-    assert not called and "여러 기사가 같은 사건을 다룬 이슈가 없습니다" in text and "🧩 *개발 일반* 기사 목록 (2건)" in thread
+    assert not called and "여러 매체가 함께 다룬 이슈가 없습니다" in text and "🧩 *개발 일반* 기사 목록 (2건)" in thread
 
 
 def test_cluster_summary_drops_leading_label_prefix(monkeypatch):
@@ -288,8 +288,11 @@ def test_title_shows_a_date_range_when_the_window_spans_several_days():
     assert digest.title_date(datetime(2026, 12, 1).date(), datetime(2026, 11, 27, 9, 20, tzinfo=KST).timestamp()) == "11월 27일(금)~12월 1일(화)"   # 달이 바뀌면 달도
 
 
-def test_geeknews_only_issue_has_no_link(fake_llm):
-    m = lambda i: {"title": f"GeekNews AI 글 {i}", "url": f"https://x/g{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
-    metas = [m(1), m(2)]
-    text, _, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, set(), 500, "x", DAY)
-    assert "1. *GeekNews AI 글 2*\n   요약문" in text and "<https://x/g" not in text
+def test_pairs_from_a_single_source_are_not_hot_issues_but_stay_in_the_thread(fake_llm):
+    """한 매체 안에서만 묶인 것(GeekNews의 Qwen4 공개 글과 실험 글 등)은 대개 '같은 사건'이 아니라 '비슷한 주제'라 본문에 올리지 않는다."""
+    m = lambda i, src: {"title": f"{src} AI 글 {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1, "GeekNews"), m(2, "GeekNews"), m(3, "AI TIMES"), m(4, "AI TIMES")]
+    emb = np.array([[1.0, 0], [0.99, 0.05], [0, 1.0], [0.05, 0.99]])                     # GeekNews 둘, AI TIMES 둘이 각각 묶임
+    text, thread, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, set(), 500, "x", DAY)
+    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
+    assert all(f"https://x/{i}|" in thread for i in (1, 2, 3, 4))                         # 기사는 스레드 목록에 그대로
