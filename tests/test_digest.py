@@ -296,3 +296,30 @@ def test_pairs_from_a_single_source_are_not_hot_issues_but_stay_in_the_thread(fa
     text, thread, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, set(), 500, "x", DAY)
     assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
     assert all(f"https://x/{i}|" in thread for i in (1, 2, 3, 4))                         # 기사는 스레드 목록에 그대로
+
+
+def test_post_uses_a_large_header_block_divider_sections_and_a_small_footer():
+    text = "🔥 *12월 4일(금)~7일(월) · 뜨거운 감자*\n\n1. *제목1*\n   <https://x/1|요약1>\n\n2. *제목2*\n   요약2\n\n_나머지 기사는 스레드에서 확인하세요._"
+    fallback, messages = digest.to_blocks(text)
+    assert fallback == "🔥 12월 4일(금)~7일(월) · 뜨거운 감자" and len(messages) == 1
+    b = messages[0]
+    assert b[0] == {"type": "header", "text": {"type": "plain_text", "text": "🔥 12월 4일(금)~7일(월) · 뜨거운 감자", "emoji": True}}
+    assert b[1]["type"] == "divider" and b[2]["type"] == "section" and "1. *제목1*" in b[2]["text"]["text"] and "2. *제목2*" in b[2]["text"]["text"]
+    assert b[-1]["type"] == "context" and "스레드" in b[-1]["elements"][0]["text"]
+    long_text = "🔥 *제목*\n\n" + "\n\n".join(f"{i}. *이슈{i}*\n   " + "가" * 400 for i in range(1, 21)) + "\n\n_끝_"
+    _, msgs = digest.to_blocks(long_text)
+    secs = [blk for m in msgs for blk in m if blk["type"] == "section"]
+    assert all(len(s["text"]["text"]) <= digest.SECTION_MAX_CHARS for s in secs) and sum(s["text"]["text"].count("*이슈") for s in secs) == 20
+
+
+def test_post_sends_blocks_with_fallback_text_and_thread_reply(monkeypatch):
+    sent = []
+
+    class Client:
+        def chat_postMessage(self, **kw):
+            sent.append(kw)
+            return {"ts": "1.0"}
+    monkeypatch.setattr(digest.indexer, "channel_id", lambda name: "C1")
+    digest.post(Client(), "🔥 *제목*\n\n1. *이슈*\n   요약\n\n_끝_", "스레드 내용")
+    assert sent[0]["blocks"][0]["type"] == "header" and sent[0]["text"] == "🔥 제목"
+    assert sent[1]["thread_ts"] == "1.0" and sent[1]["text"] == "스레드 내용" and "blocks" not in sent[1]

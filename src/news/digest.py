@@ -221,13 +221,43 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
 
 
 # ---------------------------------------------------------------- 실행
+SECTION_MAX_CHARS = 2900      # 슬랙 section 블록 글자 한도(3000)보다 조금 작게
+MAX_BLOCKS = 48               # 메시지 하나의 블록 한도(50)보다 조금 작게
+
+
+def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
+    """본문 텍스트를 슬랙 블록으로 바꾼다. (알림용 대체 텍스트, 메시지별 블록 목록).
+    첫 줄 제목은 header 블록(크고 굵은 글씨) + 가로줄, 이슈들은 section 블록, 맨 끝 안내(_…_)는 context 블록(작은 회색 글씨).
+    일반 마크다운은 글자 크기를 바꿀 수 없어서 제목을 돋보이게 하려면 블록이 필요하다."""
+    paras = [p for p in text.split("\n\n") if p.strip()]
+    title = re.sub(r"\*", "", paras[0]).strip() if paras else ""
+    footer = paras[-1] if len(paras) > 1 and re.fullmatch(r"_[^\n]+_", paras[-1].strip()) else None
+    body = paras[1:-1] if footer else paras[1:]
+    sections, cur = [], ""
+    for p in body:                                   # 이슈 문단을 글자 한도 안에서 묶어 section 블록으로
+        if cur and len(cur) + 2 + len(p) > SECTION_MAX_CHARS:
+            sections.append(cur)
+            cur = p
+        else:
+            cur = f"{cur}\n\n{p}" if cur else p
+    if cur:
+        sections.append(cur)
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
+    blocks += [{"type": "section", "text": {"type": "mrkdwn", "text": sec}} for sec in sections]
+    if footer:
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": footer.strip()}]})
+    messages = [blocks[i:i + MAX_BLOCKS] for i in range(0, len(blocks), MAX_BLOCKS)]
+    return title, messages
+
+
 def post(client, text: str, thread_text: str | None = None) -> None:
     cid = indexer.channel_id("news")
     if not cid:
         raise RuntimeError("소식 채널을 찾지 못했습니다(봇이 채널에 초대되어 있는지 확인)")
+    fallback, messages = to_blocks(text)
     first = None
-    for chunk in slack_io.split_message(text):
-        r = client.chat_postMessage(channel=cid, text=chunk, unfurl_links=False, unfurl_media=False)
+    for blocks in messages:                          # text는 알림·검색에 쓰이는 대체 텍스트(블록을 못 보여 줄 때도 이것이 나온다)
+        r = client.chat_postMessage(channel=cid, text=fallback, blocks=blocks, unfurl_links=False, unfurl_media=False)
         first = first or r["ts"]
     for chunk in slack_io.split_message(thread_text or "") if thread_text else []:
         client.chat_postMessage(channel=cid, thread_ts=first, text=chunk, unfurl_links=False, unfurl_media=False)
