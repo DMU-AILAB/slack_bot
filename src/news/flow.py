@@ -267,16 +267,15 @@ def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
                   budget_sec: float | None = None, show_meta: bool = True, link_style: str = "titles",
-                  max_model: int | None = None) -> tuple[list[str], list[dict], list[str]]:
+                  max_model: int | None = None) -> tuple[list[str], list[dict]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다.
 
     link_style: 'titles' = 요약 아래 줄에 기사 제목 링크(질문 답변) / 'inline' = 요약 문장 자체가 그 이슈의 가장 최신 언론 기사(AI TIMES·인공지능신문) 링크
     (정기 게시, 기사 제목 줄 없음, GeekNews 글은 링크하지 않음. 이슈의 나머지 기사는 스레드에 있다).
-    max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델.
-    반환: (문단들, 보여 준 기사들, 이슈 제목들). 제목은 정기 게시 스레드가 본문과 같은 제목을 쓰도록 따로 돌려준다."""
+    max_model: 앞쪽 이 개수만 모델로 요약하고 나머지는 기사 자신의 설명 첫 문장을 쓴다(모델 시간 제한). None이면 전부 모델."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
-    fetched, blocks, shown, titles = 0, [], [], []
+    fetched, blocks, shown = 0, [], []
     for rank, c in enumerate(top, 1):
         items = []
         for i in cl.pick_representatives(c, metas):
@@ -299,9 +298,8 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
             meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
             blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
-        titles.append(title)
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
-    return blocks, shown, titles
+    return blocks, shown
 
 
 _ISSUE_CACHE: dict[tuple, tuple[float, str, list[dict]]] = {}
@@ -341,7 +339,7 @@ def _compute_issues(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dic
     labels = cl.cluster_embeddings(emb)
     top = cl.rank_clusters(labels, metas, time.time(), nq.top_n)
 
-    blocks, shown, _ = render_issues(top, metas)
+    blocks, shown = render_issues(top, metas)
     head = f"*{nq.label} 중요한 이슈 {len(top)}가지*  (선정 기준: 기사 수 · 매체 수 · 최신성)"
     return "\n\n".join([head, *blocks, _footer(nq, lib)]), shown
 

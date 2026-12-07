@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 import numpy as np
@@ -60,7 +61,7 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     assert "앤트로픽 암호 연구 공개" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
     assert "스레드" in text
-    assert "*뜨거운 감자 기사 전체* (3건" in thread and "https://x/0|" not in thread                     # 앞선 기사는 제외
+    assert "뜨거운 감자 기사 전체" not in thread and "https://x/0|" not in thread                         # 스레드에 뜨거운 감자 구성 기사 목록은 없다, 앞선 기사도 제외
     assert "https://x/4|" in thread and "https://x/5|" in thread and set(used) == new                    # 1건짜리 기사의 링크는 스레드에
 
 
@@ -228,7 +229,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
     assert second == "   <https://x/1|요약문>"                                                                # 요약 문장이 언론 기사(AI TIMES) 링크, GeekNews 글(x/2)은 링크 안 함
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
-    assert "(기사 2건 · 매체 2곳)" in thread                                                              # 기사 수·매체 수는 스레드에
+    assert "(기사 2건" not in (thread or "") and "https://x/1|" not in (thread or "")                    # 뜨거운 감자 기사는 스레드에 다시 나열하지 않는다
 
 
 def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
@@ -326,9 +327,8 @@ def test_post_sends_blocks_with_fallback_text_and_thread_reply(monkeypatch):
     assert sent[1]["thread_ts"] == "1.0" and sent[1]["text"] == "스레드 내용" and "blocks" not in sent[1]
 
 
-def test_thread_uses_the_same_issue_titles_as_the_body(monkeypatch):
-    metas = [{"url": f"https://x/{i}", "title": f"원문 제목 {i}", "source_name": s, "published_epoch": 1000 + i, "ai_related": True, "summary": ""}
-             for i, s in enumerate(["GeekNews", "AI TIMES"])]
-    monkeypatch.setattr(digest.flow, "_summarize_cluster", lambda items: ("모델이 정한 이슈 제목", "요약했다."))
-    text, thread, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {m["url"] for m in metas}, DAY)
-    assert "1. *모델이 정한 이슈 제목*" in text and "1. *모델이 정한 이슈 제목* (기사 2건 · 매체 2곳)" in thread
+def test_thread_lists_have_no_source_suffix_and_footer_matches_the_thread(fake_llm):
+    metas = _mix()
+    text, thread, _ = digest.period_message(metas, np.eye(len(metas)), {m["url"] for m in metas}, DAY)
+    assert thread and not re.search(r"> \((AI TIMES|GeekNews|인공지능신문)\)", thread)                  # 목록 뒤 '(매체)' 없음
+    assert text.endswith("_나머지 기사는 스레드에서 확인하세요._")
