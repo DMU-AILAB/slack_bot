@@ -13,15 +13,23 @@
 //   AITIMES_SITE      : (선택) "kr" 또는 "com"이면 그 사이트만 수집한다(문제 확인용). 없으면 모두 수집
 // ============================================================
 
-// 기존 트리거가 호출하던 함수 이름을 유지한다.
-function fetchAITimesAndSendToSlack() { sendAiTimesNews(); }
+// ===================== 편집기에서 실행하는 함수 =====================
+//   startNewsCollection        수집 시작: 트리거(매일 9·13·18시)를 만들고 첫 수집을 바로 한 번 실행 (처음 켤 때 한 번만)
+//   stopNewsCollection         수집 중단: 시간 트리거를 모두 지움
+//   collectNews                세 매체를 읽어 시트에 기록 (트리거가 부르는 본체, 수동 실행도 가능)
+//   showNewsTriggers           현재 트리거 현황을 로그로 확인
+//   testNewsToTestTabs         시트 시험: '테스트_' 탭에만 기록(운영 탭·슬랙·트리거는 그대로)
+//   testNewsToSlackTestChannel 슬랙 시험: 테스트 웹훅으로 최신 3건만 보냄(시트·트리거는 그대로)
+// 아래 두 이름은 예전 트리거가 부르던 이름이라 호환용으로만 남긴다(트리거가 새 이름으로 바뀌면 필요 없다).
+function sendAiTimesNews() { collectNews(); }
+function fetchAITimesAndSendToSlack() { collectNews(); }
 
 // 일시정지: deploy.sh 를 PAUSED=1 로 실행하면 이 값이 true 로 바뀐 사본이 올라간다. 정지 중에는 수집도 슬랙 게시도 하지 않고,
-// 다음 정기 실행 때 이 프로젝트의 시간 트리거를 모두 지운다(test… 시험 함수는 정지 중에도 동작한다)(편집기에서 pauseNews()를 직접 실행하면 바로 지운다). 다시 켜려면 PAUSED 없이 배포한다.
+// 다음 정기 실행 때 이 프로젝트의 시간 트리거를 모두 지운다(test… 시험 함수는 정지 중에도 동작한다)(편집기에서 stopNewsCollection()을 직접 실행하면 바로 지운다). 다시 켜려면 PAUSED 없이 배포한다.
 var PAUSED_ = false;
 
 var TABS = { "kr": "인공지능신문", "com": "AI TIMES", "gn": "GeekNews" };   // 매체별 탭 이름
-var TAB_PREFIX_ = "";              // 시험 함수 testCollectNewsToTestTabs()가 '테스트_'로 바꾼다(실행이 끝나면 사라짐). 운영 탭은 건드리지 않는다
+var TAB_PREFIX_ = "";              // 시험 함수 testNewsToTestTabs()가 '테스트_'로 바꾼다(실행이 끝나면 사라짐). 운영 탭은 건드리지 않는다
 var LEGACY_TAB_COM = "전송기록";   // 예전 AI TIMES 시트의 탭 이름: 'AI TIMES' 탭이 아직 없으면 이 탭을 쓴다
 var MAX_SLACK_POSTS = 0;    // 한 번에 슬랙에 올리는 사이트별 최대 기사 수. 0이면 시트에만 기록(봇이 정리해서 올림)
 var MAX_FEED_ITEMS = 100;   // RSS에서 읽는 최대 기사 수(전체 기사 피드는 보통 50건 = 1~3일치)
@@ -38,8 +46,8 @@ var SITES = {
 var SITE_ORDER = ["com", "kr"];
 
 // ===================== 메인 =====================
-function sendAiTimesNews() {
-  if (PAUSED_ && !FORCE_TEST_ && !TAB_PREFIX_) { pauseNews(); return; }      // 시험 함수(test…)는 정지 중에도 돌 수 있다: 운영 탭·트리거를 건드리지 않는다
+function collectNews() {
+  if (PAUSED_ && !FORCE_TEST_ && !TAB_PREFIX_) { stopNewsCollection(); return; }      // 시험 함수(test…)는 정지 중에도 돌 수 있다: 운영 탭·트리거를 건드리지 않는다
   var props = PropertiesService.getScriptProperties();
   var tabTest = !!TAB_PREFIX_;                      // 시트 시험: '테스트_' 탭에만 기록. 슬랙·트리거·중복 방지 기록은 건드리지 않는다
   var testMode = isTestMode_() && !tabTest;         // 슬랙 시험(테스트 웹훅으로만 전송, 시트 기록 없음)
@@ -290,7 +298,7 @@ function decode_(t) {
 
 
 // ===================== 테스트 모드 =====================
-// 편집기에서 testSendAiTimesNews() 를 실행하면 속성을 바꾸지 않고도 테스트 모드로 1회 실행된다.
+// 편집기에서 testNewsToSlackTestChannel() 를 실행하면 속성을 바꾸지 않고도 테스트 모드로 1회 실행된다.
 // (또는 스크립트 속성 TEST_MODE=true) SLACK_WEBHOOK_URL_TEST(테스트 채널 웹훅)로만 보내고,
 // 시트 기록, 중복 방지 기록, '완료' 표시를 하지 않는다. 운영 데이터가 바뀌지 않는다.
 var FORCE_TEST_ = false;   // test… 함수가 true로 켠다(실행이 끝나면 사라지므로 운영 실행에는 영향 없음)
@@ -309,30 +317,30 @@ function getWebhook_() {
 // 시트 시험 진입점: 같은 스프레드시트에 '테스트_인공지능신문'·'테스트_AI TIMES'·'테스트_GeekNews' 탭을 만들어 새 코드로 수집해 본다.
 // 운영 탭, 슬랙, 트리거, 중복 방지 기록은 건드리지 않는다(다시 실행하면 탭에 없는 새 기사만 더한다). 봇은 `python app.py --test`가
 // .env의 TEST_SHEET_CSV_NEWS_* (이 탭들의 CSV 주소)를 읽어 #봇-테스트에서 답한다. 다 끝나면 '테스트_' 탭을 지우면 된다.
-function testCollectNewsToTestTabs() {
+function testNewsToTestTabs() {
   TAB_PREFIX_ = "테스트_";
-  sendAiTimesNews();
+  collectNews();
 }
 
 // 편집기 함수 목록에서 골라 실행하는 테스트 진입점: 테스트 웹훅으로만 보내고 시트·기록·완료 표시를 바꾸지 않는다.
 // 사전 조건: 스크립트 속성 SLACK_WEBHOOK_URL_TEST
-function testSendAiTimesNews() {
+function testNewsToSlackTestChannel() {
   FORCE_TEST_ = true;
-  sendAiTimesNews();
+  collectNews();
 }
 
 // ===================== 트리거 설정 =====================
-// 편집기에서 setupNewsTriggers() 를 한 번 실행하면 아래 일정으로 시간 트리거를 만든다.
+// 편집기에서 startNewsCollection() 을 한 번 실행하면 아래 일정으로 시간 트리거를 만들고 첫 수집을 한다.
 // 기존에 이 스크립트를 실행하던 시간 트리거(sendAiTimesNews, fetchAITimesAndSendToSlack)는 먼저 지운다.
 // 다시 실행해도 중복되지 않는다. 처음 실행하면 "트리거 관리" 권한 승인을 한 번 묻는다.
 // 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, nearMinute(0)으로 정시 전후 약 15분 안에서 실행한다.
 // 봇이 이 시트를 읽어 평일 09:20·13:20·18:20에 정리해 올리므로 트리거는 그보다 앞서야 한다(수집은 주말에도 한다).
 var TRIGGER_HOURS = [9, 13, 18];            // 출근, 점심, 퇴근
 var TRIGGER_WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];   // 매일. 전체 기사 피드는 1~3일치만 담아서 주말에 수집하지 않으면 그 기간 기사를 영영 놓친다
-var TRIGGER_HANDLER = "sendAiTimesNews";
-var TRIGGER_OLD_HANDLERS = ["sendAiTimesNews", "fetchAITimesAndSendToSlack"];
+var TRIGGER_HANDLER = "collectNews";
+var TRIGGER_OLD_HANDLERS = ["collectNews", "sendAiTimesNews", "fetchAITimesAndSendToSlack"];       // 이 이름을 부르는 시간 트리거는 새로 만들 때 모두 교체한다
 
-function setupNewsTriggers() {
+function installNewsTriggers_() {
   var removed = 0, created = 0;
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getEventType() === ScriptApp.EventType.CLOCK && TRIGGER_OLD_HANDLERS.indexOf(t.getHandlerFunction()) !== -1) {
@@ -349,25 +357,34 @@ function setupNewsTriggers() {
   Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (" + TRIGGER_WEEKDAYS.length + "일 × " + TRIGGER_HOURS.join("·") + "시)");
 }
 
-// 트리거 설정(시각·요일·방식)이 바뀌면 다음 실행 때 스스로 setupNewsTriggers()를 다시 실행한다.
-// 그래서 코드를 올린 뒤 편집기에서 setupNewsTriggers()를 직접 실행하지 않아도 된다.
+// 트리거 설정(시각·요일·방식)이 바뀌면 다음 실행 때 스스로 installNewsTriggers_()를 다시 실행한다.
+// 그래서 코드를 올린 뒤에도(트리거가 남아 있다면) 편집기에서 따로 실행하지 않아도 된다.
 // 방식(예: nearMinute 추가)을 바꾸면 TRIGGER_STYLE 값을 바꿔 두면 된다. 실패해도 수집은 계속하고 다음 실행에서 다시 시도한다.
-var TRIGGER_STYLE = "daily-nearMinute0-v2";
+var TRIGGER_STYLE = "daily-nearMinute0-v3";
+function triggersVersion_() { return TRIGGER_STYLE + "|" + TRIGGER_HANDLER + "|" + TRIGGER_HOURS.join(",") + "|" + TRIGGER_WEEKDAYS.join(","); }
 function ensureTriggers_() {
-  var want = TRIGGER_STYLE + "|" + TRIGGER_HOURS.join(",") + "|" + TRIGGER_WEEKDAYS.join(",");
+  var want = triggersVersion_();
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty("TRIGGERS_VERSION") === want) return;
   try {
-    setupNewsTriggers();
+    installNewsTriggers_();
     props.setProperty("TRIGGERS_VERSION", want);
     Logger.log("🔁 트리거를 최신 설정으로 자동 갱신했습니다");
   } catch (e) {
-    Logger.log("⚠ 트리거 자동 갱신 실패(편집기에서 setupNewsTriggers()를 한 번 실행하세요): " + e.toString());
+    Logger.log("⚠ 트리거 자동 갱신 실패(편집기에서 startNewsCollection()을 한 번 실행하세요): " + e.toString());
   }
 }
 
+// 수집 시작: 트리거를 만들고 첫 수집을 바로 한 번 한다. 처음 켤 때 편집기에서 한 번만 실행하면 된다(이때 권한 승인 창이 뜰 수 있다).
+function startNewsCollection() {
+  if (PAUSED_) { Logger.log("⏸ 일시정지 상태로 배포되어 있어 시작하지 않습니다. PAUSED 없이 다시 배포하세요."); return; }
+  installNewsTriggers_();
+  PropertiesService.getScriptProperties().setProperty("TRIGGERS_VERSION", triggersVersion_());
+  collectNews();
+}
+
 // 시간 트리거를 모두 지운다(수집을 멈춤). 지운 개수를 로그에 남긴다.
-function pauseNews() {
+function stopNewsCollection() {
   var n = 0;
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getEventType() === ScriptApp.EventType.CLOCK) { ScriptApp.deleteTrigger(t); n++; }
@@ -377,7 +394,7 @@ function pauseNews() {
 }
 
 // 현재 트리거 목록을 로그로 확인한다(어떤 함수가 몇 개 걸려 있는지).
-function logTriggers() {
+function showNewsTriggers() {
   var by = {};
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var k = t.getHandlerFunction() + " [" + t.getEventType() + "]";

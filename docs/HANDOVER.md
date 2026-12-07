@@ -156,7 +156,7 @@ cp .env.example .env && chmod 600 .env
 | `contest` | `2-공모전` | `contest_linkareer.gs` | `fetchAndSendContestToSlack` | 트리거 기반(수집 기록상 매일 12:40경). **편집기에서 확인** |
 | `programmers` | `코딩-테스트 (Programmers)` | `coding_programmers.gs` | `sendDailyProgrammers` | **화·금**에만 발송(함수가 요일 검사) |
 | `swea` | `코딩-테스트 (SWEA)` | `coding_swea.gs` | `sendDailySWEA` | **월·목**에만 발송(함수가 요일 검사) |
-| `news` | 뉴스 스프레드시트 한 파일(탭: `인공지능신문`·`AI TIMES`·`GeekNews`) | `news_aitimes_rss.gs` | `sendAiTimesNews` | **매일 09·13·18시**(아래 4.4) |
+| `news` | 뉴스 스프레드시트 한 파일(탭: `인공지능신문`·`AI TIMES`·`GeekNews`) | `news_aitimes_rss.gs` | `collectNews` | **매일 09·13·18시**(아래 4.4) |
 
 - 뉴스는 **프로젝트 하나·스프레드시트 한 파일**이고, 매체마다 자기 **탭**에 기록합니다(`인공지능신문`·`AI TIMES`·`GeekNews`, 없으면 스크립트가 만듭니다). 예전에는 인공지능신문용·AI타임스용 파일과 프로젝트가 따로였습니다(`aitimes_kr`, `aitimes_com`). 봇은 `.env`에서 **탭마다의 CSV 주소**(`SHEET_CSV_NEWS_INAI`, `SHEET_CSV_NEWS_AITIMES`, 선택 `SHEET_CSV_NEWS_GEEKNEWS`, 탭마다 gid가 다릅니다)를 읽습니다. 'AI TIMES' 탭이 아직 없고 예전 탭 이름 `전송기록`이 있으면 그 탭을 AI TIMES 탭으로 씁니다.
 - 프로그래머스·SWEA는 시트의 `완료여부`가 `완료`가 아닌 **첫 행**이 다음 문제이고, **전송에 성공한 뒤에만 `완료`로 표시**합니다. 수동으로 운영 함수를 실행하면 문제가 소진되므로 **시험은 반드시 `test…` 함수로** 하세요.
@@ -186,15 +186,15 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 
 ### 4.4 트리거 — ⚠ 인수 시 반드시 확인
 - 트리거는 **편집기(왼쪽 시계 아이콘)에서만** 설정됩니다. `clasp`로 바꿀 수 없습니다.
-- 뉴스 프로젝트는 편집기에서 **`setupNewsTriggers()`를 한 번 실행**하면 매일(주말 포함) 09·13·18시 트리거 21개를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `logTriggers()`로 현재 트리거 현황을 확인하세요.
+- 뉴스 프로젝트는 편집기에서 **`startNewsCollection()`을 한 번 실행**하면 매일(주말 포함) 09·13·18시 트리거 21개를 만듭니다(기존 `sendAiTimesNews`, `fetchAITimesAndSendToSlack` 시간 트리거는 삭제, 재실행해도 중복 없음). 시각·요일은 스크립트 상단 `TRIGGER_HOURS`, `TRIGGER_WEEKDAYS`. **작성 시점(2026-11-23)에 이 함수가 실행되었는지는 확인하지 못했습니다.** `showNewsTriggers()`로 현재 트리거 현황을 확인하세요.
 - 구글은 지정 시각 전후 약 15분 안에 실행합니다(`nearMinute(0)`).
-- **코드를 새로 올리면 트리거는 자동으로 갱신됩니다.** 뉴스 스크립트가 실행될 때마다 `TRIGGERS_VERSION`(스크립트 속성)을 확인하고, 시각·요일·방식(`TRIGGER_STYLE`)이 바뀌었으면 스스로 `setupNewsTriggers()`를 실행합니다. 코드 올리기는 `app_script/deploy.sh news`(clasp)이고, 기존 트리거가 다음에 한 번 실행될 때 새 트리거로 교체됩니다. 로그에 `트리거를 최신 설정으로 자동 갱신했습니다`가 나옵니다. 실패하면 편집기에서 `setupNewsTriggers()`를 직접 실행하세요.
+- **코드를 새로 올리면 트리거는 자동으로 갱신됩니다.** 뉴스 스크립트가 실행될 때마다 `TRIGGERS_VERSION`(스크립트 속성)을 확인하고, 시각·요일·방식(`TRIGGER_STYLE`)이 바뀌었으면 스스로 `startNewsCollection()`를 실행합니다. 코드 올리기는 `app_script/deploy.sh news`(clasp)이고, 기존 트리거가 다음에 한 번 실행될 때 새 트리거로 교체됩니다. 로그에 `트리거를 최신 설정으로 자동 갱신했습니다`가 나옵니다. 실패하면 편집기에서 `startNewsCollection()`를 직접 실행하세요.
 
 ### 4.4-1 뉴스 시트 시험 절차 (운영을 건드리지 않고 `#봇-테스트`에서)
-1. 편집기에서 **`testCollectNewsToTestTabs()`** 를 실행합니다. 같은 스프레드시트에 `테스트_인공지능신문`·`테스트_AI TIMES`·`테스트_GeekNews` 탭이 만들어지고 새 코드로 수집한 기사가 쌓입니다(운영 탭·슬랙·트리거·중복 방지 기록은 그대로, 다시 실행하면 새 기사만 더함).
+1. 편집기에서 **`testNewsToTestTabs()`** 를 실행합니다. 같은 스프레드시트에 `테스트_인공지능신문`·`테스트_AI TIMES`·`테스트_GeekNews` 탭이 만들어지고 새 코드로 수집한 기사가 쌓입니다(운영 탭·슬랙·트리거·중복 방지 기록은 그대로, 다시 실행하면 새 기사만 더함).
 2. 각 `테스트_…` 탭의 CSV 게시 주소를 `.env`에 `TEST_SHEET_CSV_NEWS_INAI`, `TEST_SHEET_CSV_NEWS_AITIMES`, `TEST_SHEET_CSV_NEWS_GEEKNEWS`로 적습니다(`--test`에서만 운영 주소 대신 쓰임).
 3. `python index.py --test --channel news` 로 시험 인덱스(`data-test/`)를 만들고, `python app.py --test` 를 켠 뒤 `#봇-테스트`에서 뉴스 질문을 해 봅니다. 정기 게시 미리보기는 `python news_digest.py --job lunch --test`, 실제 게시는 `--post`를 더합니다(테스트 채널에만 올라갑니다).
-4. 확인이 끝나면 `테스트_` 탭을 지우고 `.env`의 `TEST_SHEET_CSV_*`를 지웁니다. 슬랙 쪽 시험은 `testSendAiTimesNews()`(테스트 웹훅으로만 전송)입니다.
+4. 확인이 끝나면 `테스트_` 탭을 지우고 `.env`의 `TEST_SHEET_CSV_*`를 지웁니다. 슬랙 쪽 시험은 `testNewsToSlackTestChannel()`(테스트 웹훅으로만 전송)입니다.
 
 ### 4.5 뉴스 수집 정책 (중요)
 - RSS의 새 기사를 **모두 시트에 기록**합니다. **슬랙에는 올리지 않습니다**(`MAX_SLACK_POSTS = 0`). 채널에는 **봇이 정기 게시**합니다(5.5). 예전처럼 기사를 바로 올리려면 `MAX_SLACK_POSTS`를 10 정도로 되돌리세요(이때는 정기 게시를 끄는 편이 낫습니다).
@@ -207,7 +207,7 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 
 ### 4.6 시험(`test…` 함수)
 편집기 함수 목록에서 고르면 운영 데이터를 건드리지 않고 1회 실행됩니다.
-`testFetchAndSendContestToSlack`, `testSendAiTimesNews`, `testSendDailyProgrammers`, `testSendDailySWEA`
+`testFetchAndSendContestToSlack`, `testNewsToSlackTestChannel`, `testSendDailyProgrammers`, `testSendDailySWEA`
 - 사전 조건: 스크립트 속성 `SLACK_WEBHOOK_URL_TEST`. 없으면 운영 채널로 새지 않고 로그만 남깁니다.
 - 동작: 테스트 웹훅으로만 보내고, 시트·중복 방지 기록·`완료` 표시를 바꾸지 않으며, 제목에 `🧪 [TEST]`가 붙습니다. 프로그래머스·SWEA는 요일과 무관하게 보냅니다.
 
@@ -359,7 +359,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 | **웹 검색(Naver/SearXNG) 실호출** | 키 없음, 가짜 결과로만 검증 | 키 발급 후 실제 공모전 5개로 수상 항목 추출률 확인 |
 | **LangSmith 추적 캡처** | 키는 설정됨, 캡처 미수행 | 채널별 추적 1건씩 캡처(공모전, 소식 이슈, 코딩 검증, 가능하면 재생성) |
 | **8GB GPU에서의 VRAM** | 개발 PC에 GPU 없음 | `gemma3:1b`+`bge-m3`의 `ollama ps` 합계는 CPU 환경에서 약 2.0GB로 확인했고(README 3장), GPU PC에서 VRAM으로도 확인하면 완결됩니다 |
-| **뉴스 트리거(`setupNewsTriggers`) 실행 여부** | 사용자 계정에서만 가능 | `logTriggers()` |
+| **뉴스 트리거(`startNewsCollection`) 실행 여부** | 사용자 계정에서만 가능 | `showNewsTriggers()` |
 | 시트 CSV URL 로딩 | URL 없음(실제 행은 도구로 읽어 같은 파서에 넣어 검증) | `index.py` 실행 로그 |
 
 ### 7.3 알려진 한계
@@ -378,7 +378,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 ## 8. 다음 할 일 (우선순위)
 
 1. **파이 배포** — 파이 4 8GB로 교체 → `docs/DEPLOY_PI.md` 순서(코드 동기화, 설치, `.env` 복사, 노트북에서 만든 `data/` 복사) → 테스트 모드 검증 → 운영 전환. 운영 인덱스는 노트북에서 이미 만들어 두었습니다.
-2. **뉴스 트리거 확인** — `setupNewsTriggers()` 실행 여부, 평일 09·13·18시에 시트에 새 행이 쌓이는지.
+2. **뉴스 트리거 확인** — `startNewsCollection()` 실행 여부, 평일 09·13·18시에 시트에 새 행이 쌓이는지.
 3. **GPU PC 실측(선택)** — `gemma3:1b`+`bge-m3`를 8GB GPU에 올려 `ollama ps`로 VRAM 확인, 응답 시간. (`gemma3:4b` 전환은 NAS에서 돌지 않아 하지 않기로 함)
 4. **SWEA 확인** — 여러 문제 파싱 안정성, 약관.
 5. **수상작 분석 키 설정과 품질 측정** — Naver 키(또는 SearXNG). 과제의 "상용 API 금지"가 LLM API만 뜻하는지 확인(포함이면 SearXNG 자체 호스팅을 기본으로 변경).

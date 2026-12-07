@@ -112,7 +112,7 @@ def test_test_function_missing_test_webhook_sends_nothing(r):
 def test_setup_news_triggers_replaces_only_own_clock_triggers(r):
     x = r["news_setup_triggers"]
     assert sorted(x["deleted"]) == ["fetchAITimesAndSendToSlack/CLOCK", "sendAiTimesNews/CLOCK"]     # 다른 함수·다른 유형은 그대로
-    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"sendAiTimesNews"}
+    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"collectNews"}              # 새 트리거는 새 본체 이름으로
     assert {c["hour"] for c in x["created"]} == {9, 13, 18}
     assert {c["day"] for c in x["created"]} == {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}     # 매일: 전체 기사 피드는 1~3일치뿐이라 주말에 쉬면 그 기사를 놓친다
     assert len({(c["day"], c["hour"]) for c in x["created"]}) == 21                                   # 중복 없음
@@ -172,6 +172,13 @@ def test_paused_deploy_collects_and_posts_nothing_and_deletes_clock_triggers(r):
     assert x["posts"] == [] and x["appended"] == [] and x["created"] == [] and "TRIGGERS_VERSION" not in x["propSets"]     # 수집·게시·트리거 재생성 모두 없음
     assert sorted(x["deleted"]) == ["fetchAITimesAndSendToSlack/CLOCK", "sendAiTimesNews/CLOCK"]                         # 시간 트리거만 지움
     assert any("일시정지" in l for l in x["logs"])
+
+
+def test_start_news_collection_installs_triggers_and_collects_once_unless_paused(r):
+    x, p = r["news_start"], r["news_start_while_paused"]
+    assert len(x["created"]) == 21 and {c["fn"] for c in x["created"]} == {"collectNews"} and x["deleted"] == ["sendAiTimesNews/CLOCK"]   # 옛 이름 트리거는 새 이름으로 교체
+    assert "TRIGGERS_VERSION" in x["propSets"] and len(x["appended"]) >= 2                                                                    # 첫 수집까지 바로 실행
+    assert p["created"] == [] and p["deleted"] == [] and p["appended"] == [] and any("시작하지 않습니다" in l for l in p["logs"])
 
 
 def test_test_functions_still_work_while_paused_and_leave_production_alone(r):
