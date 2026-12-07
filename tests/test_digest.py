@@ -348,3 +348,40 @@ def test_post_sends_one_block_message_and_no_thread_reply(monkeypatch):
     monkeypatch.setattr(digest.indexer, "channel_id", lambda name: "C1")
     digest.post(Client(), "🔥 *제목*\n\n1. *이슈*\n   요약\n\n_끝_")
     assert len(sent) == 1 and sent[0]["blocks"][0]["type"] == "header" and sent[0]["text"] == "🔥 제목" and "thread_ts" not in sent[0]
+
+
+def test_model_check_merges_split_parts_of_the_same_event(fake_llm, monkeypatch):
+    """거리로 갈라진 같은 사건(예: 뤼튼 IPO 기사 3건이 2곳+1곳으로)을 모델이 같다고 하면 다시 합쳐 매체 3곳 이슈가 된다."""
+    m = lambda i, src, t: {"title": t, "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1, "아이티데일리", "뤼튼 IPO 주관사 추가"), m(2, "IT조선", "뤼튼 주관사 확대"), m(3, "AI TIMES", "뤼튼 IPO, 범용 AI 존속 미정")]
+    a, b = np.array([1.0, 0, 0]), np.array([0.7, 0.714, 0])
+    emb = np.array([a, a + [0, 0, 0.02], b])
+    asked = []
+    monkeypatch.setattr(flow, "same_event", lambda x, y: asked.append((x["url"], y["url"])) or True)
+    monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", False)
+    assert "여러 매체가 함께 다룬 이슈가 없습니다" in digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)[0]
+    monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", True)
+    text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
+    assert "1. *" in text and len(asked) == 1                           # 합치면 3곳이 되는 쌍 하나만 물음
+
+
+def test_model_check_is_skipped_when_merge_cannot_reach_the_threshold_and_respects_budget():
+    from src.news import cluster as cl
+    metas = [{"source_name": s} for s in ["A", "A", "B", "C", "D"]]
+    emb = np.eye(5)
+    asked = []
+    judge = lambda x, y: asked.append(1) or False
+    parts, n = cl.merge_same_events([[0], [1], [2]], metas, emb, judge, 3, 10)
+    assert n == 0 and asked == []                                         # 어떻게 합쳐도 매체 2곳(A, B)뿐 → 묻지 않음
+    parts, n = cl.merge_same_events([[0, 2], [3], [4]], metas, emb, judge, 3, 1)
+    assert n == 1 and len(parts) == 3                                     # 한도 1회에서 멈춤, '다름'이면 그대로
+
+
+def test_same_event_answer_parsing(monkeypatch):
+    for out, want in [("같음", True), (" 같음\n", True), ("답: **같음**", True), ("답: 다름", False), ("다름", False), ("같지 않다, 다름", False), ("네", None), ("모르겠다", None)]:
+        monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: out)
+        assert flow.same_event({"title": "a"}, {"title": "b"}) is want
+    def down(*a, **k):
+        raise flow.llm.LLMUnavailable("ConnectError")
+    monkeypatch.setattr(flow.llm, "generate", down)
+    assert flow.same_event({"title": "a"}, {"title": "b"}) is None        # 모델이 꺼져도 게시는 계속

@@ -62,6 +62,41 @@ def split_events(members: list[int], emb: np.ndarray, threshold: float = config.
     return [[members[j] for j in g] for g in _groups(cluster_embeddings(np.asarray(emb)[members], threshold))]
 
 
+def merge_same_events(parts: list[list[int]], metas: list[dict], emb: np.ndarray, judge, min_sources: int,
+                      max_calls: int) -> tuple[list[list[int]], int]:
+    """갈라진 갈래 중 같은 사건인 것을 다시 합친다. (합친 갈래들, 모델에게 물은 횟수)
+
+    합쳤을 때 매체가 min_sources 이상이 되는 쌍만 묻는다(그렇지 않으면 합쳐도 게시 결과가 같다). 중심이 가까운 쌍부터 묻고
+    max_calls에서 멈춘다. judge(기사 a, 기사 b) → True(같은 사건)/False/None(모름). 각 갈래는 중심에 가장 가까운 기사로 대표한다."""
+    if len(parts) < 2 or max_calls <= 0:
+        return parts, 0
+    src = lambda ms: {metas[i].get("source_name", "") for i in ms}
+    v = np.asarray(emb, dtype=float)
+    cen = [v[p].mean(axis=0) / max(np.linalg.norm(v[p].mean(axis=0)), 1e-9) for p in parts]
+    rep = [by_centrality(p, emb)[0] for p in parts]
+    cand = sorted((1 - float(cen[a] @ cen[b]), a, b) for a in range(len(parts)) for b in range(a + 1, len(parts))
+                  if len(src(parts[a]) | src(parts[b])) >= min_sources)
+    root = list(range(len(parts)))
+    def find(x):
+        while root[x] != x:
+            root[x] = root[root[x]]
+            x = root[x]
+        return x
+    calls = 0
+    for _, a, b in cand:
+        if calls >= max_calls:
+            break
+        if find(a) == find(b):
+            continue
+        calls += 1
+        if judge(metas[rep[a]], metas[rep[b]]):
+            root[find(b)] = find(a)
+    merged: dict[int, list[int]] = {}
+    for k, p in enumerate(parts):
+        merged.setdefault(find(k), []).extend(p)
+    return list(merged.values()), calls
+
+
 def by_centrality(members: list[int], emb: np.ndarray) -> list[int]:
     """묶음 중심(평균 방향)에 가까운 순서. 가장자리에 붙은 기사가 요약·링크에 쓰이지 않게 한다."""
     v = np.asarray(emb, dtype=float)[members]

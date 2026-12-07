@@ -22,9 +22,9 @@ class LLMUnavailable(RuntimeError):
 
 
 @lru_cache(maxsize=8)
-def _chat(temperature: float, num_predict: int, json_mode: bool):
+def _chat(temperature: float, num_predict: int, json_mode: bool, model: str = ""):
     from langchain_ollama import ChatOllama
-    kw = dict(model=config.GEN_MODEL, base_url=config.OLLAMA_HOST, temperature=temperature,
+    kw = dict(model=model or config.GEN_MODEL, base_url=config.OLLAMA_HOST, temperature=temperature,
               num_ctx=config.NUM_CTX, num_predict=num_predict, client_kwargs={"timeout": config.LLM_TIMEOUT_SEC})
     if json_mode:
         kw["format"] = "json"
@@ -34,10 +34,11 @@ def _chat(temperature: float, num_predict: int, json_mode: bool):
 
 
 def generate(prompt: str, *, system: bool = True, temperature: float = config.GEN_TEMPERATURE,
-             num_predict: int = config.GEN_NUM_PREDICT, json_mode: bool = False, run_name: str = "llm") -> str:
+             num_predict: int = config.GEN_NUM_PREDICT, json_mode: bool = False, run_name: str = "llm", model: str = "") -> str:
+    """model: 비우면 config.GEN_MODEL. 특정 작업만 다른 모델로 돌릴 때(예: 같은 사건 확인) 넘긴다."""
     text = (SYSTEM_RULES + "\n" + prompt) if system else prompt
     try:
-        res = _chat(temperature, num_predict, json_mode).invoke(text, config={"run_name": run_name})
+        res = _chat(temperature, num_predict, json_mode, model).invoke(text, config={"run_name": run_name})
         return (res.content or "").strip()
     except Exception as e:
         name = type(e).__name__

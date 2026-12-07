@@ -285,6 +285,36 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     return grounded_title(title, items), plain_tone(grounded_summary(summary, items))
 
 
+_SAME_EVENT_FEW = (
+    "예시 1\n기사 A 제목: 카카오, 오디오 인코더 2종 오픈소스 공개\n기사 B 제목: 카카오, '카나나-2 오디오 인코더' 2종 공개\n답: 같음\n\n"
+    "예시 2\n기사 A 제목: 오픈AI, 매출 목표치 20% 미달\n기사 B 제목: 오픈AI, 외부 안전성 평가기관 접근 제한 논란\n답: 다름\n\n"
+    "예시 3\n기사 A 제목: 구글, 제미나이 4 라이브 공개\n기사 B 제목: 제미나이 4 네온 흥행에 구글 AI 사용량 최고\n답: 다름\n\n")
+
+
+def same_event_prompt(a: dict, b: dict) -> str:
+    """예시 3개를 붙인 판정 프롬프트(2026-12-08 측정: 예시 없이는 소형 모델이 '네'만 답하거나 형식을 따르지 않았다)."""
+    def art(m):
+        desc = strip_byline(m.get("summary", ""))
+        return f"제목: {m.get('title', '')}\n설명: {first_sentence(desc) or desc[:150]}"
+    return ("두 기사가 같은 사건(같은 발표·같은 사고·같은 보고서·같은 계약)을 다루면 '같음', "
+            "주제만 비슷하거나 같은 회사의 다른 소식이면 '다름'이라고 답한다.\n\n" + _SAME_EVENT_FEW +
+            f"문제\n기사 A {art(a)}\n기사 B {art(b)}\n답:")
+
+
+def same_event(a: dict, b: dict) -> bool | None:
+    """모델에게 두 기사가 같은 사건인지 묻는다. 모델을 쓸 수 없거나 답이 애매하면 None(합치지 않음)."""
+    try:
+        out = llm.generate(same_event_prompt(a, b), system=False, temperature=0.0, num_predict=8,
+                           run_name="news-same-event", model=config.EVENT_CHECK_MODEL)
+    except Exception as e:                                    # 모델이 꺼져 있어도 정기 게시는 거리 기준만으로 계속한다
+        log.warning("같은 사건 확인 실패: %s", type(e).__name__)
+        return None
+    out = re.sub(r"^\s*(?:답\s*[:：])?[\s*_`\"']*", "", out)          # 채팅 모델이 '답: **같음**'처럼 꾸며 답하는 경우
+    if out.startswith("다") or "다름" in out:
+        return False
+    return True if out.startswith("같") else None
+
+
 def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
     """이슈에 속한 기사 중 가장 최신 언론 기사. 없으면(GeekNews 글뿐) None."""
     press = [metas[i] for i in members if is_press(metas[i])]

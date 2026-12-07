@@ -134,6 +134,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     emb = np.array(emb)
     groups = _group(cl.cluster_embeddings(emb))
     clusters, earlier_of, used = [], {}, []
+    event_calls_left = [config.DIGEST_EVENT_CHECK_MAX_CALLS]
     src_n = lambda ms: len({context[i].get("source_name", "") for i in ms})
     for members in groups:
         new_members = [i for i in members if context[i]["url"] in new_urls]
@@ -143,6 +144,9 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
         # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 3곳 미만 묶음은 어차피 뜨거운 감자가 아니라 나누지 않는다
         parts = cl.split_events(new_members, emb) if src_n(new_members) >= MIN_SOURCES else [new_members]
+        if config.DIGEST_EVENT_CHECK and len(parts) > 1:      # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
+            parts, n = cl.merge_same_events(parts, context, emb, flow.same_event, MIN_SOURCES, event_calls_left[0])
+            event_calls_left[0] -= n
         parts.sort(key=lambda g: (-src_n(g), -len(g)))
         for k, part in enumerate(parts):
             c = cl.Cluster(members=part, n_articles=len(part), n_sources=src_n(part),

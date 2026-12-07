@@ -69,7 +69,11 @@ TOP_K_CONTEST, TOP_K_NEWS = 5, 6
 NEWS_DEFAULT_DAYS = 7
 NEWS_TOP_N, NEWS_MAX_N = 3, 5
 CLUSTER_DISTANCE_THRESHOLD = 0.35      # 이야기 단위로 묶는 기준(2026-12-08 라벨 314쌍으로 재서 유지: 0.38부터는 다른 사건이 덩어리로 뭉침)
-CLUSTER_CORE_THRESHOLD = 0.25          # 정기 게시: 묶음을 이 기준으로 한 번 더 나눠 매체가 가장 많은 갈래를 이슈의 핵심으로(같은 사건 단위)
+CLUSTER_CORE_THRESHOLD = 0.25          # 정기 게시: 0.35 묶음을 이 기준으로 다시 나눠 갈래(같은 사건 단위)마다 따로 이슈 후보로
+# 정기 게시: 사건 단위로 갈라진 갈래 중 합치면 뜨거운 감자 기준을 넘는 쌍만 모델에게 "같은 사건인가"를 물어 같으면 다시 합친다
+DIGEST_EVENT_CHECK = (env("DIGEST_EVENT_CHECK", "false") or "false").lower() == "true"
+EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or GEN_MODEL
+DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 한 번 게시할 때 모델 확인 최대 횟수(NAS 시간 상한)
 SUMMARY_ARTICLES_PER_CLUSTER = 4
 SLACK_BACKFILL_DAYS = 14
 NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
