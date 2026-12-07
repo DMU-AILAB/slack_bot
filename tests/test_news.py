@@ -171,3 +171,16 @@ def test_cluster_title_falls_back_to_a_concrete_article_headline():
     assert grounded_title("AI 기술 통제 및 중요성", items) == "젠슨 황, 청문회서 여야 집중 추궁"       # 뭉뚱그린 제목은 대표 기사 제목으로
     assert short_headline("가" * 10 + " " + "나" * 60).endswith("…") and len(short_headline("가" * 10 + " " + "나" * 60)) <= 47
     assert short_headline("짧은 제목...뒤의 부연") == "짧은 제목"
+
+
+def test_summary_not_backed_by_the_articles_is_replaced_with_the_articles_own_sentence():
+    from src.news.flow import grounded_summary, summary_support
+    items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁", "excerpt": "엔비디아 CEO가 미국 상원 청문회에서 수출 관리 문제로 추궁을 받았다. 이어서 다른 내용."},
+             {"title": "트럼프, 초당적 추궁에도 젠슨 황 지지", "excerpt": ""}]
+    good = "젠슨 황 엔비디아 CEO가 상원 청문회에서 수출 관리 문제로 추궁을 받았습니다."
+    bad = "젠슨 황 CEO가 중국 정보기관과의 연계 의혹으로 형사 처벌 가능성이 제기되었습니다."
+    assert summary_support(good, items) >= 0.7 and grounded_summary(good, items) == good
+    assert summary_support(bad, items) < 0.7
+    assert grounded_summary(bad, items).startswith("엔비디아 CEO가 미국 상원 청문회에서")                   # 기사 설명의 첫 문장으로 대체
+    no_excerpt = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리\"", "excerpt": ""}]
+    assert grounded_summary(bad, no_excerpt) == "젠슨 황, 청문회서 여야 집중 추궁"                          # 설명도 없으면 기사 제목

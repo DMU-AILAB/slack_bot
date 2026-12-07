@@ -109,6 +109,32 @@ def grounded_title(model_title: str, items: list[dict]) -> str:
     return short_headline(items[0]["title"])
 
 
+def summary_support(summary: str, items: list[dict]) -> float:
+    """요약의 낱말 중 기사들(제목+설명)에 실제로 나오는 비율. 1B 모델이 없는 내용을 지어낼수록 낮다.
+    조사·어미가 달라도('정체되어'↔'정체') 앞부분이 같으면 같은 낱말로 본다."""
+    pool = set().union(*(_words(f"{it['title']} {it.get('excerpt', '')}") for it in items)) if items else set()
+    mine = {w for w in _words(summary) if w not in _GENERIC_TITLE_WORDS}
+    if not mine:
+        return 1.0
+    def seen(w: str) -> bool:
+        key = w[: max(2, len(w) - 1)] if len(w) >= 3 else w
+        return w in pool or any(p.startswith(key) or (len(p) >= 3 and w.startswith(p[: max(2, len(p) - 1)])) for p in pool if len(p) >= 2)
+    return sum(seen(w) for w in mine) / len(mine)
+
+
+SUMMARY_MIN_SUPPORT = 0.7
+
+
+def grounded_summary(summary: str, items: list[dict]) -> str:
+    """요약이 기사로 뒷받침되지 않으면(낱말의 30% 넘게 기사에 없음) 모델 문장을 버리고 대표 기사의 설명 첫 문장을 쓴다."""
+    if summary_support(summary, items) >= SUMMARY_MIN_SUPPORT:
+        return summary
+    for it in items:
+        if (it.get("excerpt") or "").strip():
+            return _one_line(it["excerpt"], 120)
+    return short_headline(items[0]["title"]) if items else summary
+
+
 def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
     """모델 출력에서 (제목, 요약)을 뽑는다. 형식이 깨지면 대표 기사 제목·설명으로 대체한다."""
     fallback_title = items[0]["title"]
@@ -132,11 +158,11 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
         log.exception("군집 요약 실패, 대표 기사 제목으로 대체")
         return items[0]["title"], items[0]["excerpt"] or " / ".join(it["title"] for it in items[:2])
     title, summary = parse_cluster_output(out, items)
-    return grounded_title(title, items), summary
+    return grounded_title(title, items), grounded_summary(summary, items)
 
 
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
-                  budget_sec: float | None = None) -> tuple[list[str], list[dict]]:
+                  budget_sec: float | None = None, show_meta: bool = True) -> tuple[list[str], list[dict]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질의와 정기 게시(digest)가 함께 쓴다."""
     fetch_max = config.NEWS_BODY_FETCH_MAX if fetch_max is None else fetch_max
     deadline = time.monotonic() + (config.NEWS_FETCH_BUDGET_SEC if budget_sec is None else budget_sec)
@@ -153,7 +179,8 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
         srcs = ", ".join(sorted({it["source_name"] for it in items}))
         links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
         prefix = f"{rank}. " if numbered else ""
-        blocks.append(f"{prefix}*{escape_slack(title)}* — {summary}  (기사 {c.n_articles}건 · {srcs})\n   {links}")
+        meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
+        blocks.append(f"{prefix}*{escape_slack(title)}* — {escape_slack(summary)}{meta}\n   {links}")
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
     return blocks, shown
 

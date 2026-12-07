@@ -1,7 +1,9 @@
-"""정기 소식 게시: 평일 오전·점심·오후에 그 시간대에 새로 들어온 기사를 정리해 소식 채널에 올린다.
+"""정기 소식 게시: 평일 아침 한 번, 직전 게시 이후 새로 들어온 기사를 정리해 소식 채널에 올린다.
 
-- 순위를 매기지 않는다. 같은 사건을 다룬 기사가 2건 이상인 이슈만 모델로 요약하고, 나머지는 제목·링크만 나열한다.
-  (기사 수와 매체 수는 센 값 그대로 보여 주며 "중요하다"고 판단하지 않는다.)
+- 본문은 '뜨거운 감자' 하나: 같은 사건을 다룬 기사가 2건 이상 겹친 이슈만, 많이 겹친 순(기사 수 → 매체 수 → 최신)으로
+  번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
+  기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
+- 나머지 기사(1건짜리 이슈)는 본문에 두지 않고 스레드에 매체 구역별로 제목·링크만 나열한다.
 - 수집 스크립트(Apps Script)는 시트에만 기록하고, 슬랙에 올리는 일은 이 모듈이 한다.
 - 이슈 요약은 질문에 답할 때와 같은 방식(src/news/flow.py)을 쓴다.
 - 여러 대에서 중복 게시하지 않도록 기본은 꺼져 있다(config.DIGEST_ENABLED).
@@ -102,8 +104,6 @@ SECTIONS = [
     ("community", "🛠 *개발자 커뮤니티*  (GeekNews 중 AI 관련)"),
     ("dev", "🧩 *개발 일반*  (GeekNews 중 AI와 무관한 글)"),
 ]
-BODY_MAX = {"news": 3, "community": 3, "dev": 3}            # 구역별 본문 기사별 한 줄 요약 수(나머지는 스레드 목록에만). 한 구역이 다른 구역을 밀어내지 않게
-ONE_LINE_CHARS = {"news": 110, "community": 160, "dev": 160}   # GeekNews 설명은 핵심 목록이라 더 길게 싣는다
 THREAD_LIST_MAX = 150         # 스레드 기사 목록의 안전 상한(월요일 아침 등). 넘치면 개수만 알린다
 
 
@@ -143,32 +143,24 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
     singles = [c for c in clusters if c.n_articles == 1 or not has_ai(c)]
 
     blocks, _ = flow.render_issues(shown, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
-                                   budget_sec=config.DIGEST_FETCH_BUDGET_SEC)
+                                   budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False)
     for k, c in enumerate(shown):
-        kinds = {"community" if context[i].get("source_name") == "GeekNews" else "news" for i in c.members}
-        tag = "🔀 언론 + 개발자 커뮤니티가 함께 다룸" if kinds == {"news", "community"} else ("🛠 개발자 커뮤니티" if kinds == {"community"} else "")
-        if tag:
-            blocks[k] = re.sub(r"^(\d+\. )", r"\1[" + tag + "] ", blocks[k], count=1)
         if earlier_of[id(c)]:
             blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {earlier_of[id(c)]}건 있음_"
 
     n_new = len(new_urls)
-    srcs = " · ".join(f"{s} {n}건" for s, n in Counter(
-        context[i].get("source_name", "") for c in clusters for i in c.members).most_common())
-    head = f"{label} *뉴스 정리* · {day:%m/%d}  (새 기사 {n_new}건 → 이슈 {len(clusters)}개 · {srcs})"
-    parts = [head]
+    by_src = Counter(context[i].get("source_name", "") for c in clusters for i in c.members)
+    parts = [f"*{day:%m/%d} · 뉴스 정리*"]
     if blocks:
-        parts.append("*같은 사건을 여러 기사가 다룬 이슈*  (2건 이상 다룬 것만 모델이 요약)\n\n" + "\n\n".join(blocks))
+        parts.append("*뜨거운 감자*\n\n" + "\n\n".join(blocks))
+    else:
+        parts.append("*뜨거운 감자*\n_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._")
 
     def art(i: int) -> str:
         m = context[i]
         return f"• <{m['url']}|{escape_slack(m['title'])[:55]}> ({m.get('source_name', '')})"
 
-    def is_ai(c: cl.Cluster) -> bool:
-        return any(indexer.AI_KEYWORDS.search(f"{context[i]['title']} {context[i].get('summary', '')}") for i in c.members)
-
-    # 이슈로 묶이지 않은(또는 상한을 넘긴) 기사들: 구역별 기사별 한 줄 요약의 대상.
-    # 순위가 아니라 분류 — AI 뉴스 구역은 AI 키워드가 있는 기사를 앞에 두고(숨기지는 않음), 그 안에서는 최신순.
+    # 이슈로 묶이지 않은(또는 상한을 넘긴) 기사들은 스레드의 구역별 목록으로. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
     def section_of(i: int) -> str:
         m = context[i]
         if m.get("source_name") == "GeekNews":
@@ -185,24 +177,8 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
     by_sec = {k: sorted([i for i in rest_all if section_of(i) == k], key=(lambda i: (not kw(i), pub(i))) if k == "news" else pub)
               for k, _t in SECTIONS}
     follow = {context[i]["url"] for c in rest_multi + singles if earlier_of.get(id(c)) for i in c.members}
-
-    def one_line(i: int, sec: str) -> str:
-        m = context[i]
-        summ = re.sub(r"[*_`~]", "", (m.get("summary") or "")).strip()      # 설명 안의 마크다운이 슬랙에서 굵은 글씨 등으로 보이지 않게
-        summ = summ if summ and "요약 정보가 없습니다" not in summ else ""
-        lim = ONE_LINE_CHARS[sec]
-        summ = (summ[:lim].rstrip() + "…") if len(summ) > lim else summ
-        return f"• *{escape_slack(m['title'])[:60]}*" + (f" — {escape_slack(summ)}" if summ else "") + f" ({m.get('source_name', '')})"
-
-    for key, title in SECTIONS:
-        idx = by_sec[key]
-        if not idx:
-            continue
-        shown_idx, more = idx[:BODY_MAX[key]], idx[BODY_MAX[key]:]
-        parts.append(title + "\n" + "\n".join(one_line(i, key) for i in shown_idx)
-                     + (f"\n_외 {len(more)}건은 스레드에서 확인하세요_" if more else ""))
-    if not blocks and not rest_all:
-        parts.append("_이 시간대에 새 기사가 없었습니다._")
+    src_text = " · ".join(f"{s} {n}건" for s, n in by_src.most_common())
+    parts.append(f"_새 기사 {n_new}건 ({src_text}) · 전체 기사 링크는 스레드에서 확인하세요._" if rest_all or blocks else "_새 기사가 없었습니다._")
 
     # 스레드: ① 같은 사건 이슈에 쓴 기사(구성 기사 전부) ② 구역별 나머지 기사 전체(링크)
     thread_parts = []
@@ -210,9 +186,9 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
         used_lines = []
         for k, c in enumerate(shown):
             m = re.search(r"\*(.+?)\* —", blocks[k])
-            used_lines.append(f"{k + 1}. *{m[1] if m else escape_slack(context[c.members[0]]['title'])}* (기사 {c.n_articles}건)")
+            used_lines.append(f"{k + 1}. *{m[1] if m else escape_slack(context[c.members[0]]['title'])}* (기사 {c.n_articles}건 · 매체 {c.n_sources}곳)")
             used_lines += ["   " + art(i) for i in sorted(c.members, key=pub)]
-        thread_parts.append(f"*이슈 요약에 사용한 기사* ({sum(c.n_articles for c in shown)}건)\n" + "\n".join(used_lines))
+        thread_parts.append(f"*뜨거운 감자 기사 전체* ({sum(c.n_articles for c in shown)}건, 기사 수와 매체 수는 센 값이며 중요도 순위가 아닙니다)\n" + "\n".join(used_lines))
     budget = THREAD_LIST_MAX
     for key, title in SECTIONS:
         idx = by_sec[key]
@@ -225,8 +201,6 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
             lines.append(f"_외 {omitted}건은 생략(시트에서 확인)_")
         thread_parts.append(f"{title.split('  (')[0]} 기사 목록 ({len(idx)}건)\n" + "\n".join(lines))
     thread = "\n\n".join(thread_parts) or None
-    if thread:
-        parts.append("_기사 링크는 스레드에 있습니다. 기사 수·매체 수는 센 값이며 중요도 순위가 아닙니다._")
     used = [context[i]["url"] for c in clusters for i in c.members]
     return "\n\n".join(parts), thread, used
 

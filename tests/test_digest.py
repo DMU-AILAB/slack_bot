@@ -18,9 +18,9 @@ def test_due_jobs_follow_schedule_on_weekdays_only():
     assert digest.due_jobs(at(1, 9, 10), set()) == []                      # 예정 시각 전
     assert digest.due_jobs(at(1, 9, 20), set()) == ["morning"]
     assert digest.due_jobs(at(1, 9, 20), {"morning"}) == []                # 이미 함
-    assert digest.due_jobs(at(1, 13, 25), {"morning"}) == ["lunch"]
-    assert digest.due_jobs(at(1, 18, 35), {"morning", "lunch"}) == ["evening"]
+    assert digest.due_jobs(at(1, 13, 25), set()) == [] and digest.due_jobs(at(1, 18, 35), set()) == []     # 하루 한 번(아침)만
     assert digest.due_jobs(at(5, 9, 30), set()) == []                      # 토요일은 하지 않음
+    assert [k for k, *_ in config.DIGEST_SLOTS] == ["morning"]
 
 
 def test_due_jobs_catch_up_but_not_too_late():
@@ -48,21 +48,19 @@ def fake_llm(monkeypatch):
     monkeypatch.setattr(flow, "_summarize_cluster", lambda items: (items[0]["title"], "요약문"))
 
 
-def test_period_body_has_per_article_summaries_and_thread_has_article_links(fake_llm):
+def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake_llm):
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, thread, used = digest.period_message(metas, emb, new, {"https://x/0"}, 1500, "🌅 아침", DAY)
-    assert "새 기사 5건 → 이슈 3개" in text and "GeekNews 2건" in text
+    assert text.startswith("*12/01 · 뉴스 정리*") and "*뜨거운 감자*" in text
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
+    assert "1. *앤트로픽 미공개 클로드 연구* — 요약문\n   <https://x/3|" in text         # 번호, 굵은 제목, 요약 한 줄, 아래 줄에 기사 제목 링크(가장 최근 기사 제목을 모형이 씀)
     assert "앞선 정리에서 다룬 같은 사건 기사 1건 있음" in text
-    # 본문: 이슈로 묶이지 않은 기사는 RSS 설명 그대로 한 줄 요약(모델 없이), 링크는 스레드로
-    assert "📰 *AI 뉴스*" in text and "🛠 *개발자 커뮤니티*" in text
-    assert "• *구글 제미나이 업데이트* — 요약" in text and "• *엔비디아 실적 발표* — 요약" in text
-    assert "• <https://x/" not in text and "스레드" in text
-    used_part, list_part = thread.split("기사 목록")[0], thread
-    assert "*이슈 요약에 사용한 기사* (3건)" in used_part and "https://x/0|" not in thread       # 앞선 시간대 기사는 제외
-    assert "https://x/4|" in list_part and "https://x/5|" in list_part                          # 기사별 요약 대상의 링크
-    assert "중요도 순위가 아닙니다" in text and set(used) == new
+    assert "(기사 3건" not in text and "🔀" not in text and "📰" not in text and "🛠" not in text          # 예시처럼 군더더기 없이
+    assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
+    assert "새 기사 5건 (AI TIMES 2건 · GeekNews 2건 · 인공지능신문 1건)" in text and "스레드" in text
+    assert "*뜨거운 감자 기사 전체* (3건" in thread and "https://x/0|" not in thread                     # 앞선 기사는 제외
+    assert "https://x/4|" in thread and "https://x/5|" in thread and set(used) == new                    # 1건짜리 기사의 링크는 스레드에
 
 
 def test_summary_uses_only_articles_of_this_period(fake_llm, monkeypatch):
@@ -79,54 +77,43 @@ def test_follow_up_single_is_marked_but_not_summarized(fake_llm):
     assert "요약문" not in text and "앞선 정리와 이어지는 사건" in thread     # 이 시간대 기사가 1건이면 요약하지 않고 이어짐만 표시
 
 
-def test_window_is_previous_scheduled_slot_not_24_hours():
-    assert digest.previous_slot_time("evening", at(1, 18, 20)) == at(1, 13, 20)     # 오후 정리는 점심 정리 이후 기사만
-    assert digest.previous_slot_time("lunch", at(1, 13, 20)) == at(1, 9, 20)
-    assert digest.previous_slot_time("morning", at(2, 9, 20)) == at(1, 18, 20)      # 수요일 아침 → 화요일 오후
+def test_window_is_the_previous_weekday_morning():
+    assert digest.previous_slot_time("morning", at(2, 9, 20)) == at(1, 9, 20)                             # 수요일 아침 → 화요일 아침
     mon = datetime(2026, 11, 30, 9, 20, tzinfo=KST)
-    assert digest.previous_slot_time("morning", mon) == datetime(2026, 11, 27, 18, 20, tzinfo=KST)   # 월요일 아침 → 금요일 오후
+    assert digest.previous_slot_time("morning", mon) == datetime(2026, 11, 27, 9, 20, tzinfo=KST)         # 월요일 아침 → 금요일 아침(주말 포함)
 
 
-def test_build_counts_only_articles_after_previous_slot_as_new(fake_llm, monkeypatch):
-    """18:20 정리: 점심 정리(13:20) 이전 기사는 게시 기록이 없어도 새 기사가 아니다(어제 미리보기가 24시간치를 읽은 문제)."""
-    mk = lambda i, h, m: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": "AI TIMES",
-                          "published_epoch": int(at(1, h, m).timestamp()), "summary": ""}
-    metas = [mk(0, 8, 0), mk(1, 12, 0), mk(2, 14, 0), mk(3, 17, 30)]
-    monkeypatch.setattr(digest, "collect", lambda s, u: ([m for m in metas if s <= m["published_epoch"] <= u], np.eye(4)))
-    text, thread, used = digest.build("evening", at(1, 18, 20), {})
-    assert "새 기사 2건" in text and set(used) == {"https://x/2", "https://x/3"}
-    assert "https://x/0|" not in (thread or "") and "https://x/1|" not in (thread or "")
-    # 점심 정리가 실제로 13:22에 게시됐다면 그 이후 기사만, 건너뛰었다면(마지막 게시가 오전) 오전 정리 이후부터 따라잡는다
-    text2, _, used2 = digest.build("evening", at(1, 18, 20), {"last_headline_epoch": int(at(1, 9, 22).timestamp()), "posted_urls": []})
-    assert set(used2) == {"https://x/1", "https://x/2", "https://x/3"}
-
+def test_build_counts_only_articles_after_the_previous_post_as_new(fake_llm, monkeypatch):
+    """화요일 아침 정리: 월요일 아침 정리(09:20) 이전 기사는 게시 기록이 없어도 새 기사가 아니다."""
+    mk = lambda i, d, h, m: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": "AI TIMES",
+                             "published_epoch": int(at(d, h, m).timestamp()), "summary": ""}
+    metas = [{**mk(0, 1, 8, 0), "published_epoch": int(datetime(2026, 11, 30, 8, 0, tzinfo=KST).timestamp())},   # 11/30 08:00: 전날 아침 정리 이전
+             mk(1, 2, 7, 0), mk(2, 1, 18, 0)]                                                                   # 12/02 07:00, 12/01 18:00
+    def fake_collect(s, u):
+        sel = [m for m in metas if s <= m["published_epoch"] <= u]
+        return sel, np.eye(len(sel))
+    monkeypatch.setattr(digest, "collect", fake_collect)
+    text, thread, used = digest.build("morning", at(2, 9, 20), {})
+    assert set(used) == {"https://x/1", "https://x/2"} and "새 기사 2건" in text                         # 전날 아침(12/01 09:20) 이전 기사(x/0)는 제외
+    # 어제 정리가 실제로 게시됐다면(마지막 게시 12/01 09:22) 그 이후만, 건너뛰었다면(마지막 게시가 더 오래전) 그때부터 따라잡는다
+    _, _, used2 = digest.build("morning", at(2, 9, 20), {"last_headline_epoch": int(datetime(2026, 11, 30, 7, 0, tzinfo=KST).timestamp()), "posted_urls": []})
+    assert set(used2) == {"https://x/0", "https://x/1", "https://x/2"}
 
 
 def test_period_skips_when_nothing_new_and_skips_clusters_without_new_articles(fake_llm):
     metas, emb = _ctx()
     assert digest.period_message(metas, emb, set(), set(), 1500, "x", DAY) == (None, None, [])
-    text, _, used = digest.period_message(metas, emb, {"https://x/4"}, {m["url"] for m in metas} - {"https://x/4"}, 1500, "x", DAY)
-    assert "앤트로픽" not in text and used == ["https://x/4"]                # 새 기사가 없는 이슈는 다시 다루지 않음
-    assert "엔비디아 실적" in text and "구글 제미나이" not in text           # 새 기사(x/4)만 다룸
+    text, thread, used = digest.period_message(metas, emb, {"https://x/4"}, {m["url"] for m in metas} - {"https://x/4"}, 1500, "x", DAY)
+    assert "앤트로픽" not in text and "앤트로픽" not in (thread or "") and used == ["https://x/4"]            # 새 기사가 없는 이슈는 다시 다루지 않음
+    assert "엔비디아 실적" in thread and "구글 제미나이" not in thread                                        # 새 기사(x/4)만 스레드에
 
 
-def test_period_with_only_singles_summarizes_up_to_cap_and_lists_all_in_thread(fake_llm):
+def test_a_day_without_overlapping_issues_says_so_and_lists_everything_in_the_thread(fake_llm):
     metas = [{"title": f"단일 기사 {i}", "url": f"https://x/s{i}", "source_name": "AI TIMES", "published_epoch": 100 + i, "summary": f"설명 {i}"} for i in range(20)]
     text, thread, _ = digest.period_message(metas, np.eye(20) + 0.0, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    assert "같은 사건을 여러 기사가" not in text                              # 이슈가 없어도 요약 섹션이 비지 않는다(기사별 한 줄 요약이 본문)
-    cap = digest.BODY_MAX["news"]
-    assert text.count("— 설명") == cap and f"외 {20 - cap}건은 스레드" in text
-    assert thread.count("• <https://x/") == 20 and "기사 목록 (20건)" in thread  # 본문에 못 실은 기사도 스레드에는 전부
-
-
-def test_one_line_summary_truncates_and_ignores_placeholder(fake_llm):
-    m = lambda i, summ: {"title": f"기사 {i}", "url": f"https://x/{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": summ}
-    metas = [m(0, "가" * 300), m(1, "요약 정보가 없습니다."), m(2, "")]
-    text, _, _ = digest.period_message(metas, np.eye(3) + 0.0, {x["url"] for x in metas}, set(), 500, "x", DAY)
-    lim = digest.ONE_LINE_CHARS["community"]                                  # GeekNews는 뉴스보다 길게(핵심 목록이라)
-    assert lim > digest.ONE_LINE_CHARS["news"]
-    assert "가" * lim + "…" in text and "가" * (lim + 1) not in text
-    assert "요약 정보가 없습니다" not in text and "• *기사 1* (GeekNews)" in text and "• *기사 2* (GeekNews)" in text
+    assert "*뜨거운 감자*\n_이번에는 여러 기사가 같은 사건을 다룬 이슈가 없습니다._" in text            # 1건짜리로 채우지 않는다
+    assert "새 기사 20건" in text and "— 설명" not in text                                              # 본문에는 기사 한 줄 요약이 없다
+    assert thread.count("• <https://x/") == 20 and "기사 목록 (20건)" in thread                        # 전부 스레드에
 
 
 def test_message_does_not_look_like_an_article_message(fake_llm):
@@ -140,7 +127,7 @@ def test_message_does_not_look_like_an_article_message(fake_llm):
 def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fake_llm, monkeypatch):
     metas, emb = _ctx()
     now = at(1, 9, 20)
-    for i, m in enumerate(metas):                                            # 모두 아침 시간대(07:00~)에 수집된 기사로
+    for i, m in enumerate(metas):                                            # 모두 직전 정리(전날 아침) 이후 기사로
         m["published_epoch"] = int(now.timestamp()) - 7200 + i * 60
     posted = []
     monkeypatch.setattr(digest, "collect", lambda s, u: (metas, emb))
@@ -152,10 +139,10 @@ def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fak
     assert {"https://x/1", "https://x/4"} <= set(st["posted_urls"])
     assert digest.due_jobs(now, {"morning"}) == []
     before = digest.load_state()
-    digest.run_job("lunch", None, do_post=False, now=at(1, 13, 20))        # 미리보기는 게시도 상태 변경도 하지 않음
+    digest.run_job("morning", None, do_post=False, now=at(1, 9, 30))        # 미리보기는 게시도 상태 변경도 하지 않음
     assert len(posted) == 1 and digest.load_state() == before
-    # 같은 기사를 다음 시간대에 다시 올리지 않는다
-    assert digest.run_job("lunch", object(), now=at(1, 13, 20)) is None and len(posted) == 1
+    # 같은 기사를 다시 올리지 않는다
+    assert digest.run_job("morning", object(), now=at(1, 9, 40)) is None and len(posted) == 1
 
 
 def test_ai_keyword_articles_come_first_and_thread_list_is_capped(fake_llm, monkeypatch):
@@ -167,15 +154,9 @@ def test_ai_keyword_articles_come_first_and_thread_list_is_capped(fake_llm, monk
     assert "태양광" not in text                                                # AI 키워드 없는 뉴스는 본문 상한 밖으로 밀림(숨김이 아니라 스레드에서 확인)
 
 
-def test_markdown_in_descriptions_is_stripped_in_body(fake_llm):
-    m = {"title": "긱뉴스 글", "url": "https://x/1", "source_name": "GeekNews", "published_epoch": 100, "summary": "*굵게* 와 `코드` 와 _기울임_"}
-    text, _, _ = digest.period_message([m], np.eye(1), {"https://x/1"}, set(), 500, "x", DAY)
-    assert "굵게 와 코드 와 기울임" in text and "*굵게*" not in text
-
-
 def test_cluster_summary_drops_repeated_format_lines(monkeypatch):
     monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 안전 기준 논의\n요약: 제목: 안전 기준 논의\n오픈AI가 한계를 설정했다.")
-    items = [{"title": "오픈AI, 안전 기준 논의 시작", "source_name": "x", "published_epoch": 0, "excerpt": ""}]       # 모델 제목이 기사 제목의 낱말을 쓰면 그대로 쓴다
+    items = [{"title": "오픈AI, 안전 기준 논의 시작", "source_name": "x", "published_epoch": 0, "excerpt": "오픈AI가 한계를 설정했다"}]       # 모델 제목이 기사 제목의 낱말을 쓰면 그대로 쓴다
     title, summary = flow._summarize_cluster(items)
     assert title == "안전 기준 논의" and "제목:" not in summary and "오픈AI가 한계를 설정했다" in summary
 
@@ -208,23 +189,27 @@ def _mix():
     ]
 
 
-def test_sections_split_by_source_character_and_non_ai_geeknews_gets_its_own(fake_llm):
+def test_thread_lists_split_by_source_character_and_non_ai_geeknews_gets_its_own(fake_llm):
     metas = _mix()
     emb = np.array([[1, 0, 0, 0, 0, 0], [0.99, 0.05, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)
     text, thread, _ = digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    news, comm, dev = (text.split(h)[1].split("🛠")[0].split("🧩")[0] if h != "🧩" else text.split("🧩")[1] for h in ("📰", "🛠", "🧩"))
+    assert "엔비디아 실적" not in text and "Rust로 만든" not in text                                        # 본문(뜨거운 감자)에는 겹친 이슈만
+    news, comm, dev = (thread.split(h)[1].split("🛠")[0].split("🧩")[0] if h != "🧩" else thread.split("🧩")[1] for h in ("📰", "🛠", "🧩"))
     assert "엔비디아 실적" in news and "인공지능신문 단독" in news and "LLM 서빙" not in news
     assert "LLM 서빙" in comm and "Rust로 만든" not in comm
-    assert "Rust로 만든" in dev and "노트 필기법" in dev                         # AI와 무관한 GeekNews 글은 개발 일반 구역
+    assert "Rust로 만든" in dev and "노트 필기법" in dev                         # AI와 무관한 GeekNews 글은 개발 일반 목록
     assert "🧩 *개발 일반* 기사 목록 (2건)" in thread and "📰 *AI 뉴스* 기사 목록" in thread
 
 
-def test_issue_covered_by_both_press_and_community_is_tagged(fake_llm):
+def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
     metas = _mix()
     emb = np.array([[1, 0, 0, 0, 0, 0], [0.99, 0.05, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0],
-                    [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)          # 1·2번만 같은 사건
-    text, _, _ = digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
-    assert "[🔀 언론 + 개발자 커뮤니티가 함께 다룸]" in text
+                    [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)          # 1·2번만 같은 사건(언론+커뮤니티)
+    text, thread, _ = digest.period_message(metas, emb, {m["url"] for m in metas}, set(), 500, "x", DAY)
+    block = text.split("*뜨거운 감자*\n\n")[1].split("\n\n")[0]
+    assert block.startswith("1. *") and "* — 요약문\n   <https://x/" in block and "MCP 의무" in block        # 번호·제목·요약, 아래 줄에 기사 제목 링크
+    assert "(기사" not in block and "🔀" not in text and "[" not in block.split("\n")[0]
+    assert "(기사 2건 · 매체 2곳)" in thread                                                              # 기사 수·매체 수는 스레드에
 
 
 def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
@@ -232,17 +217,13 @@ def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
     monkeypatch.setattr(flow, "_summarize_cluster", lambda items: called.append(1) or ("제목", "요약"))
     m = lambda i: {"title": f"개발 글 {i}", "url": f"https://x/{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "설명", "ai_related": False}
     metas = [m(1), m(2)]
-    text, _, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, set(), 500, "x", DAY)
-    assert not called and "🧩 *개발 일반*" in text and "같은 사건을 여러 기사가" not in text
-
-
-def test_sections_do_not_crowd_each_other_out():
-    assert digest.BODY_MAX["community"] > 0 and digest.BODY_MAX["dev"] > 0 and digest.BODY_MAX["news"] > 0
+    text, thread, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, set(), 500, "x", DAY)
+    assert not called and "여러 기사가 같은 사건을 다룬 이슈가 없습니다" in text and "🧩 *개발 일반* 기사 목록 (2건)" in thread
 
 
 def test_cluster_summary_drops_leading_label_prefix(monkeypatch):
     monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 챗GPT 업데이트\\n요약: 주제: 오픈AI가 새 모델을 탑재했다.")
-    items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": ""}]
+    items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": "오픈AI가 새 모델을 탑재했다"}]
     _, summary = flow._summarize_cluster(items)
     assert summary == "오픈AI가 새 모델을 탑재했다."
 

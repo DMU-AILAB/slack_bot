@@ -79,10 +79,10 @@ NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 �
 FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "true") or "true").lower() == "true"
 FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 
-# --- 정기 소식 게시 (평일 오전·점심·오후 정리) ---
+# --- 정기 소식 게시 (평일 아침 한 번 정리) ---
 # 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
-DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20), ("lunch", "🍱 점심", 13, 20), ("evening", "🌆 저녁", 18, 20)]  # (키, 라벨, 시, 분). 수집 스크립트 트리거(정시±15분)보다 늦어야 함
+DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20)]  # (키, 라벨, 시, 분). 하루 한 번: 수집(시트 기록)은 아침·점심·저녁에 돌지만 채널 게시는 평일 아침에 한 번. 수집 스크립트 트리거(정시±15분)보다 늦어야 함
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
 DIGEST_MAX_ISSUES = 5             # 한 번에 모델로 요약하는 이슈(2건 이상 다룬 것) 수. 넘치면 제목만
 # 정기 게시는 기다리는 사람이 없으므로 요약할 이슈의 대표 기사 본문을 모두 연다(이슈 수 × 이슈당 대표 기사 수). 요청 간 1초 지연과 robots.txt는 그대로 지킨다
