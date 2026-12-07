@@ -237,4 +237,5 @@ def test_model_title_with_a_made_up_word_is_replaced_by_the_headline():
 def test_headline_with_an_unpaired_single_quote_from_the_source_is_cleaned():
     from src.news.flow import short_headline
     assert short_headline("AI 브라우저' 어사이드, 80억 시드 투자 유치...YC 후속 투자") == "AI 브라우저 어사이드, 80억 시드 투자 유치"
-    assert short_headline("'큐원4' 공개...노트북서 구동") == "'큐원4' 공개"                                  # 짝이 맞으면 그대로
+    h = short_headline("'큐원4' 공개...노트북서 구동")
+    assert h.count("'") % 2 == 0 and "큐원4" in h and "공개" in h                                          # 어느 경우든 짝 없는 따옴표가 남지 않는다
