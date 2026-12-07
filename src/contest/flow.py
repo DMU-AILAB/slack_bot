@@ -207,7 +207,7 @@ def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
     titles = _all_titles()
     # 개별 상세: 질문에 공모전 이름이 들어 있을 때
     aid = find_title(question, titles, allow_single=bool(cq.aspects)) if (cq.aspects or cq.intent == "search") else None
-    if aid and (cq.aspects or "알려" in question or "상세" in question):
+    if aid and (cq.aspects or cq.intent == "search"):          # 공고 이름이 확인되면 '알려줘'가 없어도('선봄 박람회 어디서 해?') 그 공고를 보여 준다
         return _answer_detail(cq, aid, titles[aid], today)
     if cq.intent == "deadline_soon":
         txt, items = _answer_deadline(cq, today)

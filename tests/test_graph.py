@@ -57,3 +57,20 @@ def test_greetings_and_help_answer_without_asking_or_searching(graph, q):
 def test_chat_words_do_not_hijack_real_questions(q):
     from src import router
     assert router.parse(q).chat is False
+
+
+def test_greeting_in_jamo_and_whoami_are_chat_not_a_channel_menu():
+    from src.router import parse
+    for q in ("ㅎㅇ", "ㅎㅇㅎㅇ", "너 누구야", "하이", "뭐 할 수 있어?"):
+        assert parse(q).chat, q
+    assert not parse("점심 뭐 먹지").chat and parse("점심 뭐 먹지").channel is None             # 상관없는 말은 인사가 아니다
+
+
+def test_a_new_question_during_the_channel_menu_is_re_parsed_not_taken_as_a_choice(monkeypatch):
+    """채널 되묻기 중에 '이번 주 마감 공모전 알려줘'를 보내면 '공모전' 선택으로 보고 원래 질문에 답해 버리면 안 된다."""
+    from src import graph as G, router
+    assert router.choice_from_reply("공모전", []) == "contest" and router.choice_from_reply("2", []) == "news"
+    assert router.choice_from_reply("이번 주 마감 공모전 알려줘", []) is None
+    monkeypatch.setattr(G, "interrupt", lambda payload: "이번 주 마감 공모전 알려줘")
+    out = G.ask({"candidates": [], "question": "점심 뭐 먹지"})
+    assert out == {"question": "이번 주 마감 공모전 알려줘", "restart": True} and G.after_ask({**out, "channel": None}) == "parse"

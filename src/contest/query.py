@@ -158,7 +158,7 @@ def analyze(q: str, today: date) -> ContestQuery:
         cq.window_days = (cq.until - today).days
         cq.topic = clean_topic(q)
         return cq
-    if re.search(r"새로\s*올라온|신규|새\s*공고|새로운\s*공모전|이번\s*주.{0,6}올라", q):
+    if re.search(r"새로\s*올라온|최근\s*올라온|방금\s*올라온|올라온\s*지\s*얼마|신규|새\s*공고|새로운\s*공모전|이번\s*주.{0,6}올라", q):
         cq.intent = "new"
         cq.window_days = 7
         cq.topic = clean_topic(q)
@@ -170,8 +170,18 @@ def analyze(q: str, today: date) -> ContestQuery:
 
 _TITLE_STOP = {"공모전", "대회", "알려줘", "알려", "시상", "내역", "참가", "자격", "대상", "있어", "뭐야", "주제", "심사",
                "기준", "접수", "기간", "일정", "상금", "혜택", "대한", "관련", "모집", "현재", "지금", "마감", "마감일", "언제", "언제야", "언제까지",
-               "며칠", "몇일", "알려주세요", "궁금", "얼마", "공모", "주최", "주관", "어디", "어디야", "어디서", "누구"}
+               "며칠", "몇일", "알려주세요", "심사기준", "시상내역", "참가자격", "참가대상", "접수기간", "시상금", "상금액", "궁금", "얼마", "공모", "주최", "주관", "어디", "어디야", "어디서", "누구"}
 _PARTICLE = re.compile(r"(에서는|에서|에게|으로|이랑|하고|이나|까지|부터|에는|은|는|이|가|을|를|의|에|도|로|와|과|랑)$")
+
+
+_ALIAS = {"케이워터": "K-water", "케이-워터": "K-water", "케이 워터": "K-water"}
+
+
+def _squash(s: str) -> str:
+    """자주 쓰는 음역('케이워터')을 영문 표기로 바꾼다."""
+    for k, v in _ALIAS.items():
+        s = s.replace(k, v)
+    return s
 
 
 def _strip(t: str) -> str:
@@ -181,14 +191,14 @@ def _strip(t: str) -> str:
 
 
 def _tokens(s: str) -> set[str]:
-    return {_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", norm_text(s).lower()) if len(t) >= 2 and t not in _TITLE_STOP} - _TITLE_STOP
+    return {_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", _squash(norm_text(s)).lower()) if len(t) >= 2 and t not in _TITLE_STOP} - _TITLE_STOP
 
 
 _GENERIC = {"인공지능", "해커톤", "데이터", "경진대회", "아이디어", "ai", "대학생", "영상", "챌린지", "서비스", "기획", "개발", "해결", "활용"}
 
 
 def _ordered(s: str) -> list[str]:
-    return [_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", norm_text(s).lower()) if len(t) >= 2 and t not in _TITLE_STOP and _strip(t) not in _TITLE_STOP]
+    return [_strip(t) for t in re.findall(r"[0-9A-Za-z가-힣]+", _squash(norm_text(s)).lower()) if len(t) >= 2 and t not in _TITLE_STOP and _strip(t) not in _TITLE_STOP]
 
 
 def _phrase_match(q: str, title: str) -> bool:
@@ -209,15 +219,17 @@ def _phrase_match(q: str, title: str) -> bool:
 def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> str | None:
     """질문에 들어 있는 공모전 이름을 시트 제목과 비교해 activity_id를 돌려준다. 확실하지 않으면 None.
     allow_single: 상세 항목(시상·심사 등)을 물은 질문이면, 질문의 이름 낱말이 하나뿐이어도 제목 하나에만 있으면 그 공고로 본다."""
-    qt, ql = _tokens(q), norm_text(q).lower()
+    qt, ql = _tokens(q), _squash(norm_text(q)).lower()
     scored: list[tuple[int, str]] = []
     for aid, title in titles.items():
         tt = _tokens(title)
         if not tt or not qt:
             continue
-        shared = qt & tt
-        score = len(shared)
-        if norm_text(title).lower() in ql:
+        qo, to = _ordered(q), _ordered(title)
+        qj, tj = {a + b for a, b in zip(qo, qo[1:])}, {a + b for a, b in zip(to, to[1:])}
+        # 인접한 두 낱말을 붙인 것이 상대의 한 낱말과 같으면('춘천 MBC' = '춘천MBC') 두 낱말이 맞은 것으로 센다
+        score = len(qt & tt) + 2 * len(qj & tt) + 2 * len(tj & qt)
+        if _squash(norm_text(title)).lower() in ql:
             score += 5
         if score >= 2 and (score / max(len(qt), 1) >= 0.5 or _phrase_match(q, title)):
             scored.append((score, aid))

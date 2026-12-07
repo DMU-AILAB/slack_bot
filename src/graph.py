@@ -16,10 +16,11 @@ from langgraph.types import interrupt
 
 from src import router
 from src.coding import flow as coding
-from src.common.text import kst_today
+from src.common.text import kst_today, norm_text
 from src.contest import flow as contest_flow
 from src.contest import winners
 from src.contest.query import analyze as contest_analyze
+from src.contest.query import find_title
 from src.followup import resolve as resolve_followup
 from src.news import flow as news_flow
 from src.rag import indexer, state as rstate
@@ -40,6 +41,7 @@ class BotState(TypedDict, total=False):
     unsupported: str | None
     answer: str | None
     stale: bool
+    restart: bool          # 되묻기 중 사용자가 새 질문을 보내 처음부터 다시 해석할 때
     last_channel: str | None
     last_results: list[dict]
     # 코딩
@@ -79,7 +81,7 @@ VOLATILE = {
     "hint_only": False, "target": None, "problem": {}, "attempt": 0, "approach": "", "code": "", "results": [],
     "verified": None, "last_failure": None, "hint_text": "", "message": None, "topic": "", "queries": [],
     "search_round": 0, "unavailable": False, "to_read": [], "pages": [], "entries": [], "extracted_urls": [], "features": [],
-    "tool": None, "pending": None, "confirm_text": "", "tool_calls": [],
+    "tool": None, "pending": None, "confirm_text": "", "tool_calls": [], "restart": False,
 }
 
 
@@ -88,6 +90,14 @@ def _today(s: BotState) -> date:
 
 
 # ---------------------------------------------------------------- 노드
+def _names_a_contest(question: str) -> bool:
+    try:
+        return find_title(question, contest_flow._all_titles()) is not None
+    except Exception:                                          # 인덱스를 못 읽어도 되묻기로 넘어가면 된다
+        log.exception("공고 이름 확인 실패")
+        return False
+
+
 def parse(s: BotState) -> dict:
     out: dict[str, Any] = dict(VOLATILE)
     out["today"] = s.get("today") or kst_today().isoformat()
@@ -101,6 +111,8 @@ def parse(s: BotState) -> dict:
         return out
     p = router.parse(s["question"])
     out.update(channel=p.channel, q=p.question, candidates=p.candidates, unsupported=p.unsupported)
+    if not p.channel and not p.chat and not p.unsupported and _names_a_contest(s["question"]):
+        out.update(channel="contest", candidates=[])           # '선봄 박람회 어디서 해?'처럼 '공모전'이라는 말 없이 공고 이름만 말해도 공모전으로 본다
     if p.unsupported:
         out["answer"] = router.unsupported_text(p.unsupported)
     elif p.chat:                                   # 인사·도움말: 자료를 검색하지 않고 바로 답한다
@@ -116,6 +128,8 @@ def ask(s: BotState) -> dict:
         ch = router.choice_from_reply(str(reply), s.get("candidates", []))
         if ch:
             return {"channel": ch}
+        if len(norm_text(str(reply))) > router.CHOICE_MAX_CHARS:     # 번호·채널 이름이 아니라 새 질문이면 처음부터 다시 해석한다
+            return {"question": str(reply), "restart": True}
         text = "번호(1~3)나 채널 이름으로 답해 주세요.\n" + router.ask_text(s.get("candidates", []))
     return {"answer": "채널을 정하지 못해 질문을 취소했습니다. 질문을 다시 보내 주세요."}
 
@@ -224,6 +238,8 @@ def after_tool_run(s: BotState) -> str:
 
 
 def after_ask(s: BotState) -> str:
+    if s.get("restart"):
+        return "parse"
     return "format" if s.get("answer") else s["channel"]
 
 
@@ -272,7 +288,7 @@ def build_graph(checkpointer=None):
     g.add_conditional_edges("tool_run", after_tool_run, {"tool_confirm": "tool_confirm", "format": "format"})
     g.add_edge("tool_confirm", "format")
     g.add_conditional_edges("ask", after_ask, {"format": "format", "contest": "contest_prepare",
-                                                "news": "news_answer", "coding": "c_resolve"})
+                                                "news": "news_answer", "coding": "c_resolve", "parse": "parse"})
     g.add_conditional_edges("contest_prepare", after_contest_prepare, {"w_queries": "w_queries", "contest_answer": "contest_answer"})
     g.add_edge("contest_answer", "format")
     g.add_edge("news_answer", "format")

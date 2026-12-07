@@ -164,3 +164,19 @@ def test_prize_floor_filters_and_explains_when_nothing_qualifies():
     assert [i["title"] for i in out] == ["가"] and "300만 원 이상" in note
     out, note = apply_facets(items, {"prize_min": 10_000_000})                    # 해당 없음 → 금액이 확인되는 공고만, 이유를 밝힘
     assert [i["title"] for i in out] == ["가"] and "확인되는 공고는 없습니다" in note
+
+
+def test_find_title_tolerates_spacing_and_transliteration():
+    from src.contest.query import find_title
+    titles = {"1": "춘천MBC AI영상 공모전", "2": "2026 제5회 대국민 K-water AI 경진대회", "3": "제1회 선봄 AI 박람회", "4": "AI 게임 해커톤 2026",
+              "5": "모바일 신분증을 활용한 2026 블록체인&AI 해커톤"}
+    assert find_title("춘천 MBC 공모전 심사기준", titles, allow_single=True) == "1"        # 띄어쓰기가 제목과 달라도
+    assert find_title("케이워터 공모전 상금", titles, allow_single=True) == "2"             # 한글 음역
+    assert find_title("선봄 박람회 어디서 해?", titles) == "3"                              # '공모전'이라는 말 없이 이름만
+    assert find_title("AI 해커톤 공모전 알려줘", titles) is None                            # 두 공고가 공유하는 주제어는 이름이 아니다
+
+
+def test_recent_uploads_are_the_new_intent():
+    from src.contest.query import analyze
+    for q in ("최근 올라온 공모전 보여줘", "방금 올라온 공모전", "새로 올라온 공모전"):
+        assert analyze(q, date(2026, 12, 7)).intent == "new", q

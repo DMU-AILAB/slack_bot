@@ -32,7 +32,7 @@ _wait_lock = threading.Lock()
 _seen: "OrderedDict[str, float]" = OrderedDict()   # 슬랙 재전송 이벤트 중복 방지
 
 
-_MENTION = re.compile(r"<@[UW][A-Z0-9]+(?:\|[^>]*)?>")
+_MENTION = re.compile(r"<@[UW][A-Z0-9]+(?:\|[^>]*)?>|<!(?:channel|here|everyone|subteam\^[A-Z0-9]+)(?:\|[^>]*)?>|<![^>]{0,30}>")
 _SENT_USING = re.compile(r"\*?\s*(?:다음을 사용하여 보냄|Sent using)\s*\*?", re.I)      # 다른 앱이 사용자 대신 보낸 메시지에 슬랙이 붙이는 문구(질문이 아니다)
 
 

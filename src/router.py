@@ -1,5 +1,6 @@
 """채널 파싱·추정 (상세구현명세서 7.2). 규칙만 쓰므로 LLM 호출이 없다."""
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from src.common.text import norm_text
@@ -22,8 +23,11 @@ KEYWORDS = {
 WEAK_KEYWORDS = {"contest": ["참가"], "news": ["발표", "출시"]}
 _NUM_PROBLEM = re.compile(r"\d{2,}\s*번")
 # 인사·고마움·도움말은 자료를 검색하지 않고 바로 답한다(채널 키워드가 하나도 없고 짧을 때만)
-_CHAT = re.compile(r"^(안녕|하이|헬로|hello|hi\b|반가|고마워|감사|수고|ㅎㅇ)|뭘?\s*할\s*수|뭐\s*해\??$|도와\s*줘|도움말|사용법|\bhelp\b", re.I)
+# (한글 자모 'ㅎㅇ'는 norm_text(NFKC)를 거치면 모양이 바뀌므로 패턴도 같은 방식으로 맞춘다)
+_CHAT = re.compile(unicodedata.normalize("NFKC", r"^(안녕|하이|헬로|hello|hi\b|반가|고마워|감사|수고|ㅎㅇ|ㅎㅇㅎㅇ|ㅂㅇ|ㅅㄱ|ㄱㅅ)|뭘?\s*할\s*수|뭐\s*해\??$|도와\s*줘|도움말|사용법|\bhelp\b|"
+                                                  r"^(너|넌|당신|이\s*봇)\s*(누구|뭐|무엇)|누구\s*(야|세요|십니까|냐|니)\??$|정체|자기\s*소개|무슨\s*봇|뭐\s*하는\s*(봇|애|거)"), re.I)
 _CHAT_MAX_CHARS = 30
+CHOICE_MAX_CHARS = 14
 
 
 @dataclass
@@ -82,7 +86,10 @@ def choice_from_reply(text: str, candidates: list[str]) -> str | None:
     order = list(CHANNEL_LABEL)  # 1.공모전 2.인공지능-소식 3.코딩테스트
     if m and 1 <= int(m[1]) <= 3:
         return order[int(m[1]) - 1]
-    return _alias_channel(t.lstrip("#"))
+    name = t.lstrip("#")
+    if len(name) > CHOICE_MAX_CHARS:                 # 긴 문장은 채널 선택이 아니라 새 질문이다('이번 주 마감 공모전 알려줘'에 '공모전'이 들었다고 선택으로 보지 않는다)
+        return None
+    return _alias_channel(name)
 
 
 def ask_text(candidates: list[str]) -> str:
