@@ -165,17 +165,8 @@ def period_message(context: list[dict], emb, new_urls: set[str], posted: set[str
         if earlier_of[id(c)]:
             blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {earlier_of[id(c)]}건 있음_"
 
-    n_new = len(new_urls)
-    by_src = Counter(context[i].get("source_name", "") for c in clusters for i in c.members)
-    src_text = " · ".join(f"{s} {n}" for s, n in by_src.most_common())
-    # 제목부: '🔥 12월 7일 월요일 · 뜨거운 감자' 한 줄 + 기준 시각·집계 한 줄. 월요일은 금요일 아침부터라 기사 날짜가 4~6일이어도 정상이다.
-    since_txt = ""
-    if since_epoch:
-        sd = datetime.fromtimestamp(since_epoch, day_tz)
-        since_txt = f"{sd.month}/{sd.day}({WEEKDAY_KO[sd.weekday()]}) {sd:%H:%M} 이후 "
-    hot = f" 중 여러 매체가 함께 다룬 이슈 {len(blocks)}건" if blocks else ""
-    parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*\n"
-             f"_{since_txt}새 기사 {n_new}건 ({src_text}){hot}_"]
+    # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
+    parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
     if blocks:
         parts.append("\n\n".join(blocks))
     else:

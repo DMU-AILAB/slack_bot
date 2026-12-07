@@ -52,7 +52,7 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, thread, used = digest.period_message(metas, emb, new, {"https://x/0"}, 1500, "🌅 아침", DAY)
-    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n_새 기사 5건 (AI TIMES 2 · GeekNews 2 · 인공지능신문 1) 중 여러 매체가 함께 다룬 이슈 1건_")     # 날짜·구역 제목 한 줄 + 집계 한 줄
+    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n1. *") and "새 기사" not in text      # 제목 한 줄, 집계 줄 없음     # 날짜·구역 제목 한 줄 + 집계 한 줄
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다(나머지 기사는 스레드)
     assert "1. *앤트로픽 미공개 클로드 연구*\n   <https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 링크는 가장 최신 언론 기사(x/2 인공지능신문), GeekNews(x/3)는 링크 안 함
@@ -95,7 +95,7 @@ def test_build_counts_only_articles_after_the_previous_post_as_new(fake_llm, mon
         return sel, np.eye(len(sel))
     monkeypatch.setattr(digest, "collect", fake_collect)
     text, thread, used = digest.build("morning", at(2, 9, 20), {})
-    assert set(used) == {"https://x/1", "https://x/2"} and "새 기사 2건" in text                         # 전날 아침(12/01 09:20) 이전 기사(x/0)는 제외
+    assert set(used) == {"https://x/1", "https://x/2"}                         # 전날 아침(12/01 09:20) 이전 기사(x/0)는 제외
     # 어제 정리가 실제로 게시됐다면(마지막 게시 12/01 09:22) 그 이후만, 건너뛰었다면(마지막 게시가 더 오래전) 그때부터 따라잡는다
     _, _, used2 = digest.build("morning", at(2, 9, 20), {"last_headline_epoch": int(datetime(2026, 11, 30, 7, 0, tzinfo=KST).timestamp()), "posted_urls": []})
     assert set(used2) == {"https://x/0", "https://x/1", "https://x/2"}
@@ -113,7 +113,7 @@ def test_a_day_without_overlapping_issues_says_so_and_lists_everything_in_the_th
     metas = [{"title": f"단일 기사 {i}", "url": f"https://x/s{i}", "source_name": "AI TIMES", "published_epoch": 100 + i, "summary": f"설명 {i}"} for i in range(20)]
     text, thread, _ = digest.period_message(metas, np.eye(20) + 0.0, {m["url"] for m in metas}, set(), 500, "x", DAY)
     assert "_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._" in text and "이슈 0건" not in text          # 1건짜리로 채우지 않는다
-    assert "새 기사 20건" in text and "— 설명" not in text                                              # 본문에는 기사 한 줄 요약이 없다
+    assert "— 설명" not in text                                              # 본문에는 기사 한 줄 요약이 없다
     assert thread.count("• <https://x/") == 20 and "기사 목록 (20건)" in thread                        # 전부 스레드에
 
 
@@ -192,7 +192,7 @@ def test_every_overlapping_issue_is_in_the_body_but_only_the_first_few_use_the_m
                           "published_epoch": 100 + k * 10 + j, "summary": f"이슈{k}의 설명 문장입니다. 두 번째 문장."})
             rows.append([1.0 if c == k else 0.01 * j for c in range(6)])
     text, _, _ = digest.period_message(metas, np.array(rows), {m["url"] for m in metas}, set(), 500, "x", DAY)
-    assert "이슈 6건" in text and all(f"{n}. *" in text for n in range(1, 7))        # 겹친 이슈는 전부 본문에
+    assert all(f"{n}. *" in text for n in range(1, 7)) and "7. *" not in text        # 겹친 이슈는 전부(6개) 본문에
     assert len(calls) == 3 and text.count("모델요약") == 3                           # 모델 요약은 앞쪽 3개만
     assert text.count("의 설명 문장입니다.") == 3 and "두 번째 문장" not in text      # 나머지는 기사 설명의 첫 문장
 
@@ -277,7 +277,7 @@ def test_title_shows_the_window_start_so_monday_articles_from_friday_are_not_a_s
     since = at(27, 9, 20).timestamp() if False else datetime(2026, 11, 27, 9, 20, tzinfo=KST).timestamp()       # 금요일 아침
     mon = datetime(2026, 11, 30).date()
     text, _, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2"}, set(), 1500, "x", mon, since_epoch=since)
-    assert text.startswith("🔥 *11월 27일(금)~30일(월) · 뜨거운 감자*\n_11/27(금) 09:20 이후 새 기사 2건")     # 여러 날이면 제목에 기간, 아래 줄에 기준 시각
+    assert text.startswith("🔥 *11월 27일(금)~30일(월) · 뜨거운 감자*\n\n") and "이후 새 기사" not in text     # 여러 날이면 제목에 기간, 기준 시각 줄은 없음
 
 
 

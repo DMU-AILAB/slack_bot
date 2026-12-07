@@ -239,3 +239,11 @@ def test_headline_with_an_unpaired_single_quote_from_the_source_is_cleaned():
     assert short_headline("AI 브라우저' 어사이드, 80억 시드 투자 유치...YC 후속 투자") == "AI 브라우저 어사이드, 80억 시드 투자 유치"
     h = short_headline("'큐원4' 공개...노트북서 구동")
     assert h.count("'") % 2 == 0 and "큐원4" in h and "공개" in h                                          # 어느 경우든 짝 없는 따옴표가 남지 않는다
+
+
+def test_summary_endings_are_turned_into_plain_news_style():
+    from src.news.flow import plain_tone
+    assert plain_tone("MS가 모델을 출시했습니다.") == "MS가 모델을 출시했다."
+    assert plain_tone("목표를 낮춥니다. 지원하고 있습니다.") == "목표를 낮춘다. 지원하고 있다."
+    assert plain_tone("집중한다는 내용입니다.") == "집중한다는 내용이다." and plain_tone("변화가 예상됩니다") == "변화가 예상된다"
+    assert plain_tone("이미 공개했다. 아니다.") == "이미 공개했다. 아니다."                                   # 한다체는 그대로

@@ -70,8 +70,8 @@ def cluster_prompt(items: list[dict]) -> str:
              for i, it in enumerate(items, 1)]
     return ("<자료>\n" + "\n".join(lines) + "\n</자료>\n위 기사들은 같은 사건을 다룬다. 무슨 일이 있었는지 1~2문장으로 요약하고, 주제를 20자 안팎의 제목으로 써라.\n"
             "규칙: 기사에 적힌 사실과 표현만 써라. 기사에 없는 원인·결과·이유·전망·평가는 절대 덧붙이지 마라. 숫자와 이름은 기사에 나온 그대로 써라.\n"
-            "문장은 모두 '~했습니다', '~입니다'처럼 합니다체로 끝내라.\n"
-            "출력: 제목: ...\n요약: ...")      # 1~2문장+표현 제한: 근거 밖 낱말 24%→17%, 30% 초과 50%→17%. 합니다체 지정: 합니다체 종결 67%→92%(evals/compare_prompts.py)
+            "문장은 모두 '~했다', '~한다', '~됐다'처럼 한다체(신문 기사 말투)로 끝내라. '~습니다', '~입니다'는 쓰지 마라.\n"
+            "출력: 제목: ...\n요약: ...")      # 1~2문장+표현 제한: 근거 밖 낱말 24%→17%, 30% 초과 50%→17%. 말투 지정: 한다체(신문 기사 말투)로 끝내게 함(evals/compare_prompts.py)
 
 
 def _words(text: str) -> set[str]:
@@ -136,6 +136,20 @@ def summary_support(summary: str, items: list[dict]) -> float:
 
 SUMMARY_MIN_SUPPORT = 0.7
 TITLE_MIN_SUPPORT = 0.85
+
+
+def plain_tone(text: str) -> str:
+    """문장 끝의 합니다체를 한다체(신문 기사 말투)로 바꾼다: 했습니다→했다, 합니다→한다, 됩니다→된다, 입니다→이다.
+    1B 모델은 '한다체로 써라'는 지시를 절반쯤만 지켜서, 문장 끝만 코드로 맞춘다(내용은 바꾸지 않음)."""
+    def conv(m: re.Match) -> str:
+        ch = m[1]
+        if ch == "습":                                   # 했습니다·있습니다·됐습니다 → 했다·있다·됐다
+            return "다"
+        code = ord(ch) - 0xAC00
+        if 0 <= code < 11172 and code % 28 == 17:        # 받침 ㅂ: 합니다·됩니다·갑니다 → 한다·된다·간다, 입니다 → 이다
+            return "이다" if ch == "입" else chr(0xAC00 + code - 17 + 4) + "다"
+        return m[0]
+    return re.sub(r"([가-힣])니다(?=[.!?,]|\s|$)", conv, text or "")
 
 
 def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
@@ -204,7 +218,7 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
             raise
         except Exception:
             log.exception("요약 재시도 실패")
-    return grounded_title(title, items), grounded_summary(summary, items)
+    return grounded_title(title, items), plain_tone(grounded_summary(summary, items))
 
 
 PRESS_SOURCES = ("AI TIMES", "인공지능신문")       # 정기 게시 본문의 링크는 언론 기사만(GeekNews 글은 링크하지 않음)
