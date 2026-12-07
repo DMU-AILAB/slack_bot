@@ -176,7 +176,7 @@ def plain_tone(text: str) -> str:
 
 def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
     """요약이 기사 설명을 통째로 베낀 긴 글이 되지 않도록 최대 2문장·약 180자로 자른다(문장 경계에서)."""
-    text = re.sub(r"\s+", " ", text or "").strip()
+    text = re.sub(r"\s+", " ", space_sentences(text)).strip()
     out = ""
     for sent in re.split(r"(?<=[.!?])\s+", text)[:max_sentences]:          # 문장 끝은 마침표·물음표·느낌표로만 본다('모델보다 단어…'의 '다'에서 자르지 않게)
         if out and len(out) + len(sent) + 1 > limit:
@@ -205,8 +205,17 @@ _BYLINE = re.compile(r"^\s*(?:[\[(【<][^\]\)】>]{1,40}?(?:기자|특파원|에
 
 
 def strip_byline(text: str) -> str:
-    """기사 설명 맨 앞의 기자 표기('[디지털투데이 홍길동 기자]', '(서울=연합뉴스) 홍길동 기자 =')를 뗀다. 요약 문장에 섞이지 않게."""
-    return _BYLINE.sub("", text or "", count=1)
+    """기사 설명 맨 앞의 기자 표기('[디지털투데이 홍길동 기자]', '(서울=연합뉴스) 홍길동 기자 =')를 떼고 문장 사이 띄어쓰기를 맞춘다."""
+    return space_sentences(_BYLINE.sub("", text or "", count=1))
+
+
+_GLUED_SENTENCE = re.compile(r"(?<=[가-힣][.!?])(?=[가-힣A-Za-z\"'“‘(\[])")
+
+
+def space_sentences(text: str) -> str:
+    """'밝혔다.양사는'처럼 마침표 뒤에 띄어쓰기가 없는 설명(일부 매체 피드)을 '밝혔다. 양사는'으로. 문장 경계를 찾을 수 있게 한다.
+    한글 뒤의 마침표만 본다(3.5, U.S. 같은 숫자·영문 약어는 그대로)."""
+    return _GLUED_SENTENCE.sub(" ", text or "")
 
 
 def first_sentence(text: str, limit: int = 180) -> str:

@@ -352,3 +352,12 @@ def test_byline_is_removed_from_article_description_but_tags_stay():
     assert strip_byline("[디지털투데이 홍진주 기자] 미국 상원이 추궁한다.") == "미국 상원이 추궁한다."
     assert strip_byline("(서울=연합뉴스) 홍길동 기자 = 오픈AI가 발표했다.") == "오픈AI가 발표했다."
     assert strip_byline("[단독] 오픈AI 새 모델") == "[단독] 오픈AI 새 모델"                  # 기사 성격 표기는 남김
+
+
+def test_glued_sentences_from_feed_descriptions_are_split():
+    """일부 매체 설명은 '밝혔다.양사는'처럼 마침표 뒤에 띄어쓰기가 없어 요약이 세 문장 넘게 이어 붙은 채 '…'로 잘렸다."""
+    from src.news.flow import cap_summary, first_sentence, space_sentences
+    t = "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다.양사 협력은 AX 컨설팅을 아우른다.양사는 이번 협력을 바탕으로"
+    assert cap_summary(t) == "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다. 양사 협력은 AX 컨설팅을 아우른다."
+    assert first_sentence(space_sentences(t)) == "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다."
+    assert space_sentences("버전 3.5와 U.S. 시장") == "버전 3.5와 U.S. 시장"           # 숫자·영문 약어는 그대로
