@@ -161,6 +161,32 @@ def test_news_run_auto_refreshes_triggers_once_after_new_code(r):
     assert test["created"] == [] and test["deleted"] == []                                      # 테스트 실행은 트리거를 바꾸지 않음
 
 
+def test_paused_deploy_collects_and_posts_nothing_and_deletes_clock_triggers(r):
+    x = r["news_paused"]
+    assert x["posts"] == [] and x["appended"] == [] and x["created"] == [] and "TRIGGERS_VERSION" not in x["propSets"]     # 수집·게시·트리거 재생성 모두 없음
+    assert sorted(x["deleted"]) == ["fetchAITimesAndSendToSlack/CLOCK", "sendAiTimesNews/CLOCK"]                         # 시간 트리거만 지움
+    assert any("일시정지" in l for l in x["logs"])
+
+
+def test_deploy_script_can_ship_the_news_script_paused_without_touching_the_source():
+    import subprocess, tempfile, shutil
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "app_script"
+    src = (root / "news_aitimes_rss.gs").read_text(encoding="utf-8")
+    assert "var PAUSED_ = false;" in src                                                       # 저장소 원본은 항상 정상 동작 상태
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        shutil.copytree(root, tmp / "app_script", ignore=shutil.ignore_patterns("node_modules"))
+        d = tmp / "app_script"
+        (d / "projects" / "news").mkdir(parents=True, exist_ok=True)
+        (d / "projects" / "news" / ".clasp.json").write_text("{}", encoding="utf-8")
+        subprocess.run(["bash", "deploy.sh", "news"], cwd=d, env={"PATH": "/usr/bin:/bin", "DRY": "1", "PAUSED": "1"}, check=True, capture_output=True)
+        assert "var PAUSED_ = true;" in (d / "projects" / "news" / "news_aitimes_rss.gs").read_text(encoding="utf-8")
+        assert "var PAUSED_ = false;" in (d / "news_aitimes_rss.gs").read_text(encoding="utf-8")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- 한 스프레드시트의 매체별 탭
 def test_each_source_goes_to_its_own_tab_with_header_and_five_columns(r):
     x = r["news_both_sites"]

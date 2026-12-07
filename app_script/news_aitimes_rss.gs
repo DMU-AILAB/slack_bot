@@ -16,6 +16,10 @@
 // 기존 트리거가 호출하던 함수 이름을 유지한다.
 function fetchAITimesAndSendToSlack() { sendAiTimesNews(); }
 
+// 일시정지: deploy.sh 를 PAUSED=1 로 실행하면 이 값이 true 로 바뀐 사본이 올라간다. 정지 중에는 수집도 슬랙 게시도 하지 않고,
+// 다음 정기 실행 때 이 프로젝트의 시간 트리거를 모두 지운다(편집기에서 pauseNews()를 직접 실행하면 바로 지운다). 다시 켜려면 PAUSED 없이 배포한다.
+var PAUSED_ = false;
+
 var TABS = { "kr": "인공지능신문", "com": "AI TIMES", "gn": "GeekNews" };   // 매체별 탭 이름
 var TAB_PREFIX_ = "";              // 시험 함수 testCollectNewsToTestTabs()가 '테스트_'로 바꾼다(실행이 끝나면 사라짐). 운영 탭은 건드리지 않는다
 var LEGACY_TAB_COM = "전송기록";   // 예전 AI TIMES 시트의 탭 이름: 'AI TIMES' 탭이 아직 없으면 이 탭을 쓴다
@@ -35,6 +39,7 @@ var SITE_ORDER = ["com", "kr"];
 
 // ===================== 메인 =====================
 function sendAiTimesNews() {
+  if (PAUSED_) { pauseNews(); return; }
   var props = PropertiesService.getScriptProperties();
   var tabTest = !!TAB_PREFIX_;                      // 시트 시험: '테스트_' 탭에만 기록. 슬랙·트리거·중복 방지 기록은 건드리지 않는다
   var testMode = isTestMode_() && !tabTest;         // 슬랙 시험(테스트 웹훅으로만 전송, 시트 기록 없음)
@@ -354,6 +359,16 @@ function ensureTriggers_() {
   } catch (e) {
     Logger.log("⚠ 트리거 자동 갱신 실패(편집기에서 setupNewsTriggers()를 한 번 실행하세요): " + e.toString());
   }
+}
+
+// 시간 트리거를 모두 지운다(수집을 멈춤). 지운 개수를 로그에 남긴다.
+function pauseNews() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getEventType() === ScriptApp.EventType.CLOCK) { ScriptApp.deleteTrigger(t); n++; }
+  });
+  Logger.log("⏸ 일시정지: 수집·게시를 하지 않고 시간 트리거 " + n + "개를 지웠습니다. 다시 켜려면 PAUSED 없이 배포하세요.");
+  return n;
 }
 
 // 현재 트리거 목록을 로그로 확인한다(어떤 함수가 몇 개 걸려 있는지).

@@ -113,6 +113,9 @@ const res = {
   news_auto_triggers_again: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "sendAiTimesNews", sheetName: "전송기록", rssCount: 3,
     props: { ...PROD, TRIGGERS_VERSION: "daily-nearMinute0-v2|9,13,18|MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY,SUNDAY" },
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
+  // 일시정지 배포: 수집·게시 없이 시간 트리거만 모두 지운다(다른 종류 트리거는 건드리지 않음)
+  news_paused: run({ file: "news_aitimes_rss.gs", extra: "PAUSED_ = true;", fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 3,
+    triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "fetchAITimesAndSendToSlack", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "ON_OPEN" }] }),
   news_auto_triggers_test_mode: run({ file: "news_aitimes_rss.gs", fn: "testSendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", comCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
   // GeekNews는 같은 시트에 기록한다: 처음 실행 / 이미 있는 글은 건너뜀 / 한 사이트만 지정하면 건너뜀 / 테스트 모드는 쓰지 않음 / RSS 실패해도 AI타임스 수집은 계속
