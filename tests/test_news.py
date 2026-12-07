@@ -224,3 +224,11 @@ def test_cut_headline_has_no_dangling_open_quote():
               "부총재, “AI 기술 주권 확보와 신속한 도입 병행해야…누가"):
         h = short_headline(t)
         assert h.count("“") == h.count("”") and "AI 기술 주권 확보와 신속한 도입 병행해야" in h          # 열린 채 끝나는 따옴표가 없다
+
+
+def test_model_title_with_a_made_up_word_is_replaced_by_the_headline():
+    from src.news.flow import grounded_title
+    items = [{"title": "오픈AI, 연환산 매출 500억달러서 두달째 정체...전망치 하회", "excerpt": "오픈AI의 매출이 정체됐다. 투자 유치 목표를 낮췄다."},
+             {"title": "오픈AI 매출 부진에 글로벌 AI주 급락", "excerpt": "투자 심리가 위축됐다."}]
+    assert grounded_title("오픈AI 매출 정체, 투자 심기찬감", items) == "오픈AI, 연환산 매출 500억달러서 두달째 정체"      # 기사에 없는 낱말 → 기사 제목
+    assert grounded_title("오픈AI 매출 정체", items) == "오픈AI 매출 정체"                                         # 모두 기사에 있는 낱말이면 그대로

@@ -114,7 +114,8 @@ def grounded_title(model_title: str, items: list[dict]) -> str:
     cnt = Counter(w for st in sets for w in st)
     shared = {w for w, c in cnt.items() if c >= (2 if len(items) >= 2 else 1)}
     mine = {_stem(w) for w in _words(model_title)} - _GENERIC_TITLE_WORDS
-    if mine & shared:
+    # 제목은 짧아 낱말 하나만 지어내도(예: '투자 심기찬감') 눈에 띈다. 공통 낱말이 있고, 제목 낱말의 85% 이상이 기사에 있어야 쓴다.
+    if mine & shared and summary_support(model_title, items) >= TITLE_MIN_SUPPORT:
         return model_title
     return short_headline(items[0]["title"])
 
@@ -133,6 +134,7 @@ def summary_support(summary: str, items: list[dict]) -> float:
 
 
 SUMMARY_MIN_SUPPORT = 0.7
+TITLE_MIN_SUPPORT = 0.85
 
 
 def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
