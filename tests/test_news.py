@@ -105,3 +105,46 @@ def test_window_before_collection_gets_a_notice_instead_of_unrelated_articles(mo
     monkeypatch.setattr(flow, "_footer", lambda nq: "_푸터_")
     text, shown = flow.answer("작년 AI 소식 알려줘", date(2026, 12, 6))
     assert "작년 기사는 자료에 없습니다" in text and "부터입니다" in text and shown == []
+
+
+def test_topic_keeps_names_intact():
+    """'오픈AI'의 AI, '제미나이'의 이, '인공지능신문'의 인공지능을 조사·일반어로 오인해 이름을 자르면 엉뚱한 기사를 찾는다."""
+    from src.news.window import extract_topic
+    assert extract_topic("오픈AI 소식 알려줘") == "오픈AI" and extract_topic("구글 제미나이 소식") == "구글 제미나이"
+    assert extract_topic("AI 뉴스 알려줘") == "" and extract_topic("OpenAI 소식 정리해줘") == "OpenAI"
+    assert extract_topic("오늘의 AI 뉴스 3줄 요약") == "" and extract_topic("소식 알려줘 ㅋㅋ") == ""         # 홀로 남은 조사·자모·'3줄'은 주제가 아니다
+    assert extract_topic("기사 링크만 줘") == "" and extract_topic("가장 중요한 이슈 하나") == ""
+
+
+def test_week_month_and_count_words():
+    from src.news.window import parse_count
+    q = analyze("최근 2주 소식", TODAY)
+    assert q.label == "최근 2주" and (TODAY - q.since.date()).days == 13 and q.kind == "issues"
+    assert analyze("최근 한 달 소식", TODAY).label == "최근 1개월" and analyze("일주일 소식", TODAY).label == "최근 7일"
+    assert parse_count("가장 중요한 이슈 하나") == 1 and parse_count("이슈 3가지") == 3 and parse_count("이슈 정리") == 3
+
+
+def test_source_name_is_a_filter_not_a_topic():
+    from src.news.window import detect_source
+    for q, src in (("AI 타임스 기사", "AI TIMES"), ("긱뉴스 글 알려줘", "GeekNews"), ("GeekNews 에이전트 소식", "GeekNews"), ("인공지능신문 기사 최근 3개", "인공지능신문")):
+        n = analyze(q, TODAY)
+        assert detect_source(q) == src and n.source == src and n.kind == "topic", q
+    n = analyze("긱뉴스 에이전트 소식", TODAY)
+    assert n.topic == "에이전트" and n.source == "GeekNews"
+    assert detect_source("엔비디아 소식") == ""
+
+
+def test_issue_answers_are_reused_until_the_data_refreshes(monkeypatch):
+    from datetime import datetime
+    from src.news import flow
+    flow._ISSUE_CACHE.clear()
+    calls = []
+    monkeypatch.setattr(flow, "_compute_issues", lambda nq: (calls.append(1) or ("답", [{"id": "u", "title": "t", "url": "u"}])))
+    refreshed = [datetime(2026, 12, 7, 9, 0)]
+    monkeypatch.setattr(flow.state, "last_refresh", lambda name: refreshed[0])
+    nq = analyze("이번 주 중요한 이슈 3가지", TODAY)
+    assert flow.answer_issues(nq)[0] == "답" and flow.answer_issues(nq)[0] == "답" and len(calls) == 1      # 두 번째는 모델을 부르지 않는다
+    refreshed[0] = datetime(2026, 12, 7, 9, 30)                                                              # 자료가 갱신되면 다시 만든다
+    flow.answer_issues(nq)
+    assert len(calls) == 2
+    flow._ISSUE_CACHE.clear()

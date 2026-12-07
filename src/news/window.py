@@ -18,6 +18,7 @@ class NewsQuery:
     kind: str      # issues | topic
     topic: str
     raw: str
+    source: str = ""     # 질문에 매체 이름이 있으면 그 매체(source_name)
 
 
 def parse_window(q: str, today: date) -> tuple[date, date, str]:
@@ -26,6 +27,16 @@ def parse_window(q: str, today: date) -> tuple[date, date, str]:
     if m:
         n = int(m[1])
         return today - timedelta(days=n - 1), today, f"최근 {n}일"
+    m = re.search(r"(?:최근|지난)\s*(\d+)\s*주(?!일)", q)
+    if m:
+        n = int(m[1]) * 7
+        return today - timedelta(days=n - 1), today, f"최근 {m[1]}주"
+    if re.search(r"일주일|1\s*주일|한\s*주", q):
+        return today - timedelta(days=6), today, "최근 7일"
+    m = re.search(r"(?:최근|지난)\s*(\d+)\s*(?:개월|달)", q)
+    if m or re.search(r"한\s*달\s*(?:간|동안)|최근\s*한\s*달", q):
+        k = int(m[1]) if m else 1
+        return today - timedelta(days=30 * k - 1), today, f"최근 {k}개월"
     if "어제" in q:
         d = today - timedelta(days=1)
         return d, d, "어제"
@@ -52,6 +63,8 @@ def parse_window(q: str, today: date) -> tuple[date, date, str]:
 
 
 def parse_count(q: str) -> int:
+    if re.search(r"(?<![가-힣])(하나|1개|한\s*개)(?![가-힣])|(이슈|소식|뉴스)\s*(하나|한\s*가지)", q):
+        return 1
     m = re.search(r"(\d+)\s*(가지|개)", q)
     if m:
         n = int(m[1])
@@ -62,22 +75,40 @@ def parse_count(q: str) -> int:
 
 
 _GENERIC = re.compile(
-    r"(최근|이번\s*주|지난\s*주|이번\s*달|지난\s*달|작년|올해|어제|오늘|\d+\s*일|가장|중요한|중요|이슈|소식|뉴스|기사|동향|정리해?\s*줘|정리|요약해?\s*줘|요약|"
-    r"알려\s*줘|알려주세요|\d+\s*(가지|개)|(한|두|세|네|다섯)\s*(가지|개)|만|좀|관련|에\s*대한|인공지능|(?<![A-Za-z])AI(?![A-Za-z])|있어요?|있나요?|있는지|들)", re.I)
+    r"(최근|이번\s*주|지난\s*주|이번\s*달|지난\s*달|작년|올해|어제|오늘|일주일|\d+\s*(?:일|주|개월|달|줄)|가장|중요한|중요|이슈|소식|뉴스|기사|동향|정리해?\s*줘|정리|요약해?\s*줘|요약|"
+    r"한\s*달|한\s*주|알려\s*줘|알려주세요|보여\s*줘|링크|제목만|\d+\s*(가지|개)|(한|두|세|네|다섯)\s*(가지|개)|하나만?|만|좀|관련|에\s*대한|"
+    r"(?<![가-힣])인공지능(?![가-힣])|(?<![A-Za-z가-힣])AI(?![A-Za-z])|있어요?|있나요?|있는지|들|줘|영어로|한국어로|간단히|짧게|"
+    r"[ㄱ-ㅎㅏ-ㅣᄀ-ᇿ]+)", re.I)
+_PARTICLE_WORD = re.compile(r"(에서|으로|에게|이랑|하고|까지|부터|에는|[을를은는])(?=\s)")
+
+
+_SOURCES = [("AI TIMES", re.compile(r"(?<![A-Za-z])ai\s*타임스|(?<![a-z])ai\s*times|aitimes\.com|에이아이\s*타임스", re.I)),
+            ("GeekNews", re.compile(r"geek\s*news|긱\s*뉴스|괴변|hada\.io", re.I)),
+            ("인공지능신문", re.compile(r"인공지능\s*신문"))]
+
+
+def detect_source(q: str) -> str:
+    """질문에 든 매체 이름('AI 타임스', '긱뉴스', '인공지능신문') → 색인의 source_name. 없으면 빈 문자열."""
+    return next((name for name, rx in _SOURCES if rx.search(q)), "")
 
 
 def extract_topic(q: str) -> str:
-    t = _GENERIC.sub(" ", norm_text(q))
-    t = re.sub(r"[을를이가은는에서의도로]\s+", " ", t + " ")
+    """질문에서 기간·개수·'소식' 같은 말을 걷어 낸 주제어. 이름 끝 글자('제미나이'의 이)를 조사로 오인해 자르지 않도록 조사는 뚜렷한 것만 뗀다."""
+    t = q
+    for _, rx in _SOURCES:                                         # 매체 이름은 주제가 아니다
+        t = rx.sub(" ", t)
+    t = _GENERIC.sub(" ", norm_text(t))
+    t = _PARTICLE_WORD.sub("", t + " ")
     t = re.sub(r"[?!.]", " ", t)
-    return norm_text(t)
+    return " ".join(w for w in norm_text(t).split() if len(w) > 1 or not re.fullmatch(r"[가-힣]", w))      # 홀로 남은 조사('오늘의'의 '의') 제거
 
 
 def analyze(q: str, today: date) -> NewsQuery:
     q = norm_text(q)
     s, e, label = parse_window(q, today)
     topic = extract_topic(q)
-    kind = "topic" if len(topic) >= 2 else "issues"
+    source = detect_source(q)
+    kind = "topic" if len(topic) >= 2 or source else "issues"        # 매체 이름만 말해도 그 매체의 기사 목록
     return NewsQuery(
         since=datetime.combine(s, time.min, KST), until=datetime.combine(e, time.max, KST),
-        label=label, top_n=parse_count(q), kind=kind, topic=topic, raw=q)
+        label=label, top_n=parse_count(q), kind=kind, topic=topic, raw=q, source=source)

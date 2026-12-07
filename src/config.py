@@ -42,6 +42,10 @@ EMBED_QUERY_PREFIX = (env("EMBED_QUERY_PREFIX", _QWEN_INSTRUCT if _QWEN_EMBED el
 # 임베딩 호출의 컨텍스트 길이(토큰). 0이면 모델 기본값. 청크가 500자 안팎이라 1024면 충분하다.
 # qwen3-embedding은 기본(32768)이면 메모리를 2.3GB 잡고 1024면 1.0GB다(bge-m3는 1.2GB).
 EMBED_NUM_CTX = env_int("EMBED_NUM_CTX", 1024 if _QWEN_EMBED else 0)
+# 소식 주제 검색에서 이보다 먼 기사는 관련 없다고 본다(코사인 거리, 임베딩 모델마다 분포가 달라 따로 잰 값).
+# qwen3-embedding(+지시문): 범위 안 주제는 가장 먼 기사도 0.557 이하, 범위 밖 주제('비트코인'·'주식')는 가장 가까운 기사가 0.50~0.54부터. bge-m3: 0.62.
+NEWS_TOPIC_MAX_DISTANCE = float(env("NEWS_TOPIC_MAX_DISTANCE", "0.56" if _QWEN_EMBED else "0.62") or 0.62)
+NEWS_TOPIC_BEST_MAX = NEWS_TOPIC_MAX_DISTANCE - 0.03 if _QWEN_EMBED else NEWS_TOPIC_MAX_DISTANCE      # 가장 가까운 기사도 이보다 멀면 주제가 자료에 없다고 본다
 OLLAMA_HOST = env("OLLAMA_HOST", "http://localhost:11434")
 # 생각(추론) 모드: qwen3 같은 모델은 답하기 전에 길게 생각해 같은 질문이 6배(23초 vs 3.7초) 걸린다.
 # auto = 모델 이름이 qwen3로 시작하면 끔 / off = 항상 끔 / on = 건드리지 않음(생각 모드가 없는 모델에 off를 주면 오류가 날 수 있음)

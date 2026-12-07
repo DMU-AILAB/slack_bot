@@ -3,13 +3,13 @@
 """
 from datetime import date, datetime, timedelta
 
+from src import config
 from src.common.text import KST, kst_today
 from src.contest import flow as contest_flow
 from src.contest.query import find_title
 from src.rag.store import get_store
 from src.toolbox import reminders
 
-NEWS_TOPIC_MAX_DISTANCE = 0.62
 
 
 def _info(meta: dict, today: date) -> dict:
@@ -53,7 +53,7 @@ def recent_news(topic: str = "", days: int = 7, limit: int = 5, today: date | No
     flt = {"published_epoch": {"$gte": since}}
     if topic.strip():
         res = [(d.metadata, s) for d, s in store.similarity_search_with_score(topic, k=limit * 2, filter=flt)
-               if s <= NEWS_TOPIC_MAX_DISTANCE]
+               if s <= config.NEWS_TOPIC_MAX_DISTANCE]
         metas = sorted([m for m, _ in res][:limit], key=lambda m: -m.get("published_epoch", 0))
     else:
         metas = sorted(store.get(where=flt, include=["metadatas"])["metadatas"], key=lambda m: -m.get("published_epoch", 0))[:limit]

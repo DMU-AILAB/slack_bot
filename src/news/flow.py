@@ -4,6 +4,8 @@ import re
 import time
 from datetime import date, datetime
 
+from types import SimpleNamespace as NS
+
 import numpy as np
 from bs4 import BeautifulSoup
 
@@ -16,7 +18,6 @@ from src.rag.store import get_store
 from src.sources import web
 
 log = logging.getLogger(__name__)
-TOPIC_MAX_DISTANCE = 0.62
 
 
 def _clip(text: str, n: int) -> str:
@@ -119,14 +120,42 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
     return blocks, shown
 
 
+_ISSUE_CACHE: dict[tuple, tuple[float, str, list[dict]]] = {}
+ISSUE_CACHE_TTL_SEC = 20 * 60
+ISSUE_CACHE_MAX = 16
+
+
+def _last_article_day(metas: list[dict] | None = None) -> str:
+    metas = metas if metas is not None else (get_store("news").get(include=["metadatas"])["metadatas"] or [])
+    last = max((int(m.get("published_epoch", 0)) for m in metas), default=0)
+    return _fmt_day(last) if last else ""
+
+
 def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
+    """이슈 요약은 모델을 여러 번 불러 15~70초가 걸리고 봇은 한 번에 한 질문만 처리하므로, 같은 기간·개수의 답은 자료가 갱신되기 전까지 잠시 재사용한다."""
+    t = state.last_refresh("news")
+    key = (nq.since.date(), nq.until.date(), nq.top_n, t.timestamp() if t else 0)
+    hit = _ISSUE_CACHE.get(key)
+    if hit and time.time() - hit[0] < ISSUE_CACHE_TTL_SEC:
+        return hit[1], hit[2]
+    text, shown = _compute_issues(nq)
+    if shown:
+        if len(_ISSUE_CACHE) >= ISSUE_CACHE_MAX:
+            _ISSUE_CACHE.pop(min(_ISSUE_CACHE, key=lambda k: _ISSUE_CACHE[k][0]))
+        _ISSUE_CACHE[key] = (time.time(), text, shown)
+    return text, shown
+
+
+def _compute_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
     store = get_store("news")
     where = {"$and": [{"published_epoch": {"$gte": int(nq.since.timestamp())}},
                       {"published_epoch": {"$lte": int(nq.until.timestamp())}}, {"ai_related": True}]}
     got = store.get(where=where, include=["embeddings", "metadatas", "documents"])
     metas, emb = got["metadatas"], got["embeddings"]
     if metas is None or len(metas) == 0:
-        return f"{nq.label} 기간의 기사를 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
+        last = _last_article_day()
+        hint = f" 가장 최근 기사는 {last}입니다. '최근 3일 이슈'나 '이번 주 소식'으로 물어보세요." if last else ""
+        return f"{nq.label} 기간({nq.since:%m/%d}~{nq.until:%m/%d})의 기사를 자료에서 찾지 못했습니다.{hint}\n{_footer(nq)}", []
     keep = [i for i, m in enumerate(metas) if indexer.is_news_title(m.get("title", ""))]      # 만평·서평 같은 고정 코너는 이슈에서 뺀다
     metas, emb = [metas[i] for i in keep], np.array(emb)[keep]
     if not keep:
@@ -152,12 +181,25 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
     """주제 관련 기사 목록. 코드가 근거 기사(제목·링크·매체·날짜·설명 첫 문장)를 그대로 늘어놓고 모델은 쓰지 않는다.
     (모델에게 정리를 맡기면 인용 번호가 어긋나고 없는 항목을 지어내는 일이 있었다.)"""
     store = get_store("news")
-    flt = {"$and": [{"published_epoch": {"$gte": int(nq.since.timestamp())}},
-                    {"published_epoch": {"$lte": int(nq.until.timestamp())}}]}
-    res = store.similarity_search_with_score(nq.topic, k=config.TOP_K_NEWS, filter=flt)
-    res = [(d, s) for d, s in res if s <= TOPIC_MAX_DISTANCE and indexer.is_news_title(d.metadata.get("title", ""))]
+    conds = [{"published_epoch": {"$gte": int(nq.since.timestamp())}}, {"published_epoch": {"$lte": int(nq.until.timestamp())}}]
+    if nq.source:
+        conds.append({"source_name": nq.source})
+    flt = {"$and": conds}
+    if nq.source and not nq.topic:                                      # 매체만 말했으면 그 매체의 최근 기사(최신순)
+        got = store.get(where=flt, include=["metadatas"])["metadatas"] or []
+        got = [m for m in got if indexer.is_news_title(m.get("title", ""))]
+        got.sort(key=lambda m: -int(m.get("published_epoch", 0)))
+        res = [(NS(metadata=m, page_content=""), 0.0) for m in got[:max(nq.top_n, 5)]]
+        head_topic = ""
+    else:
+        res = store.similarity_search_with_score(nq.topic, k=config.TOP_K_NEWS, filter=flt)
+        head_topic = nq.topic
+    res = [(d, s) for d, s in res if s <= config.NEWS_TOPIC_MAX_DISTANCE and indexer.is_news_title(d.metadata.get("title", ""))]
+    if res and min(s for _, s in res) > config.NEWS_TOPIC_BEST_MAX:          # 가장 가까운 기사조차 멀면 그 주제는 자료에 없는 것이다
+        res = []
     if not res:
-        return f"'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
+        what = f"{nq.source} " if nq.source else ""
+        return f"{what}'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq)}".replace("'' ", ""), []
     lines, shown = [], []
     for d, _ in res:
         m = d.metadata
@@ -167,7 +209,11 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
             line += f"\n   {escape_slack(brief)}"
         lines.append(line)
         shown.append({"id": m["url"], "title": m["title"], "url": m["url"]})
-    txt = f"*'{nq.topic}' 관련 소식 {len(res)}건* ({nq.label}, 관련도 순)\n" + "\n".join(lines) + f"\n{_footer(nq)}"
+    if head_topic:
+        title = f"*{nq.source + ' ' if nq.source else ''}'{nq.topic}' 관련 소식 {len(res)}건* ({nq.label}, 관련도 순)"
+    else:
+        title = f"*{nq.source} 최근 기사 {len(res)}건* ({nq.label}, 최신순)"
+    txt = title + "\n" + "\n".join(lines) + f"\n{_footer(nq)}"
     return txt, shown
 
 
