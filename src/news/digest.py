@@ -1,6 +1,6 @@
 """정기 소식 게시: 평일 아침 한 번, 직전 게시 이후 새로 들어온 기사를 정리해 소식 채널에 올린다.
 
-- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 2곳 이상이 함께 다룬 이슈만, 많이 겹친 순(기사 수 → 매체 수 → 최신)으로
+- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 2곳 이상이 함께 다룬 이슈만, 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
   번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
   기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
 - 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
@@ -142,14 +142,14 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
                        newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in new_members))
         earlier_of[id(c)] = len(members) - len(new_members)     # 앞선 시간대의 같은 사건 기사 수(표시에만 사용, 요약·목록에는 쓰지 않음)
         clusters.append(c)
-    clusters.sort(key=lambda c: (-c.n_articles, -c.n_sources, -c.newest_epoch))
+    clusters.sort(key=lambda c: (-c.n_sources, -c.n_articles, -c.newest_epoch))      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
         return any(context[i].get("ai_related", True) for i in c.members)
 
     # 뜨거운 감자: 서로 다른 매체 2곳 이상이 함께 다룬 이슈만. 한 매체 안에서만 묶인 것은 대개 '같은 사건'이 아니라 '비슷한 주제'
     # (예: GeekNews의 Qwen4 공개 글과 Qwen4 한국어 실험 글, AI TIMES의 딥시크·오픈AI 각각의 안전성 기사)라서 올리지 않는다.
-    # 겹친 이슈는 전부 본문에 싣는다(모델 요약은 앞쪽 DIGEST_MODEL_ISSUES개만). AI와 무관한 글끼리의 묶음은 넣지 않는다.
-    hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)]
+    # 본문에는 앞쪽 DIGEST_MAX_ISSUES개만 싣는다(주말에 기사가 몰려도 게시물 길이가 묶이도록). AI와 무관한 글끼리의 묶음은 넣지 않는다.
+    hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)][:config.DIGEST_MAX_ISSUES]
 
     blocks, _ = flow.render_issues(hot, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
                                    budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",

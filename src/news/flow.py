@@ -16,7 +16,7 @@ from src.news import cluster as cl
 from src.news.window import NewsQuery, analyze
 from src.rag import indexer, state
 from src.rag.store import get_store
-from src.sources import web
+from src.sources import feeds, web
 
 log = logging.getLogger(__name__)
 
@@ -47,13 +47,17 @@ def library_info(min_per_day: int = 5) -> NS:
     return NS(first=first, last_by_source=last_by_source, last=max(last_by_source.values(), default=0))
 
 
+STALE_DAYS = 3      # 주말(금 저녁~월 아침)에 쉬는 매체를 '끊김'으로 보지 않도록 3일
+
+
 def _footer(nq: NewsQuery, lib: NS | None = None) -> str:
-    """근거 기간과 매체별 마지막 기사일. 수집이 멈춘 매체가 보이도록 한다."""
+    """근거 기간, 매체 수, 수집이 멈춘 것으로 보이는 매체(마지막 기사가 STALE_DAYS일보다 오래됨)만 이름을 적는다."""
     lib = lib or library_info()
     t = state.last_refresh("news")
-    srcs = " · ".join(f"{s} {_fmt_day(e)}" for s, e in sorted(lib.last_by_source.items()))
+    stale = sorted((s, e) for s, e in lib.last_by_source.items() if s and e and lib.last - e > STALE_DAYS * 86400)
+    tail = (" · 기사가 끊긴 매체 " + ", ".join(f"{s}({_fmt_day(e)}까지)" for s, e in stale)) if stale else ""
     return (f"_📚 근거 기간 {nq.since:%m/%d}~{nq.until:%m/%d} · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}"
-            f" · 매체별 마지막 기사 {srcs}_")
+            f" · 매체 {len(lib.last_by_source)}곳{tail}_")
 
 
 # ---------------------------------------------------------------- 기사 본문 발췌
@@ -76,7 +80,11 @@ def article_excerpt(url: str, limit: int = 600) -> str:
 # ---------------------------------------------------------------- 이슈 요약형
 SUMMARY_MIN_SUPPORT = 0.7      # 모델 요약의 낱말 중 이 비율 이상이 기사에 있어야 쓴다
 TITLE_MIN_SUPPORT = 0.85       # 제목은 짧아 낱말 하나만 지어내도 눈에 띄므로 더 엄격하게
-PRESS_SOURCES = ("AI TIMES", "인공지능신문")       # 언론 기사(대체 문장을 먼저 고르고, 정기 게시 링크도 이것만). GeekNews 글은 링크하지 않음
+
+
+def is_press(item: dict) -> bool:
+    """언론 기사인가(대체 문장을 먼저 고르고, 정기 게시 링크도 언론 기사로만). GeekNews 같은 커뮤니티 글은 링크하지 않는다."""
+    return item.get("source_name") not in feeds.COMMUNITY_SOURCES
 
 _TITLE_RE = re.compile(r"제목\s*[:：]\s*(.+)")
 _SUM_RE = re.compile(r"요약\s*[:：]\s*(.+)", re.S)
@@ -192,6 +200,15 @@ def find_typos(text: str, items: list[dict]) -> list[str]:
     return found
 
 
+_BYLINE = re.compile(r"^\s*(?:[\[(【<][^\]\)】>]{1,40}?(?:기자|특파원|에디터|리포터|=)[^\]\)】>]{0,20}[\]\)】>]\s*"
+                     r"|[가-힣]{2,4}\s*(?:기자|특파원)\s*=\s*)+")
+
+
+def strip_byline(text: str) -> str:
+    """기사 설명 맨 앞의 기자 표기('[디지털투데이 홍길동 기자]', '(서울=연합뉴스) 홍길동 기자 =')를 뗀다. 요약 문장에 섞이지 않게."""
+    return _BYLINE.sub("", text or "", count=1)
+
+
 def first_sentence(text: str, limit: int = 180) -> str:
     """완결된 첫 문장('…다.' 등)이 limit 이하이면 그 문장, 아니면 빈 문자열. 중간에서 잘라 말줄임을 붙이지 않는다."""
     text = re.sub(r"\s+", " ", re.sub(r"[*`_]+", "", text or "")).strip()
@@ -207,7 +224,7 @@ def summary_ok(summary: str, items: list[dict]) -> bool:
 
 def article_sentence(items: list[dict]) -> str:
     """모델 없이 쓰는 요약: 언론 기사 설명의 완결된 첫 문장 → 없으면 GeekNews 설명 → 없으면 기사 제목. 중간에서 자르지 않는다."""
-    ordered = sorted(items, key=lambda it: it.get("source_name") not in PRESS_SOURCES)        # 언론 기사 설명을 먼저
+    ordered = sorted(items, key=lambda it: not is_press(it))        # 언론 기사 설명을 먼저
     for it in ordered:
         sent = first_sentence(it.get("excerpt") or "")
         if sent:
@@ -260,8 +277,8 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
 
 
 def newest_press_article(members: list[int], metas: list[dict]) -> dict | None:
-    """이슈에 속한 기사 중 AI TIMES·인공지능신문의 가장 최신 기사. 없으면(GeekNews 글뿐) None."""
-    press = [metas[i] for i in members if metas[i].get("source_name") in PRESS_SOURCES]
+    """이슈에 속한 기사 중 가장 최신 언론 기사. 없으면(GeekNews 글뿐) None."""
+    press = [metas[i] for i in members if is_press(metas[i])]
     return max(press, key=lambda m: int(m.get("published_epoch", 0))) if press else None
 
 
@@ -283,7 +300,7 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
             excerpt = m.get("summary", "")
             if not excerpt and fetched < fetch_max and time.monotonic() < deadline:     # 사이트의 요청 간격 때문에 시간 예산도 둔다
                 excerpt, fetched = article_excerpt(m["url"]), fetched + 1
-            items.append({**m, "excerpt": excerpt[:600]})
+            items.append({**m, "excerpt": strip_byline(excerpt)[:600]})
         if max_model is not None and rank > max_model:
             title, summary = short_headline(items[0]["title"]), plain_tone(article_sentence(items))
         else:

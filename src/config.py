@@ -75,7 +75,7 @@ NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 �
 NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)
 
 # --- 뉴스 RSS 직접 수집 (src/sources/feeds.py) ---
-# 봇이 켜져 있는 동안 매체별 간격(GeekNews·인공지능신문 30분, AI타임스 60분)으로 피드를 읽어 data/news_feed.json 에 쌓는다.
+# 봇이 켜져 있는 동안 매체별 간격(src/sources/feeds.py의 FEEDS, 30~120분)으로 피드를 읽어 data/news_feed.json 에 쌓는다.
 FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "true") or "true").lower() == "true"
 FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 
@@ -84,7 +84,8 @@ FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
 DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20)]  # (키, 라벨, 시, 분). 하루 한 번: 수집(시트 기록)은 아침·점심·저녁에 돌지만 채널 게시는 평일 아침에 한 번. 수집 스크립트 트리거(정시±15분)보다 늦어야 함
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
-DIGEST_MODEL_ISSUES = 20          # 본문에는 겹친 이슈를 전부 싣고, 그중 앞쪽 이 수만 모델이 요약한다(NAS에서 모델 요약은 건당 약 42초). 나머지는 기사 자신의 설명 첫 문장
+DIGEST_MAX_ISSUES = 10            # 정기 게시에 싣는 뜨거운 감자 최대 수(함께 다룬 매체가 많은 순). 주말에 기사가 몰려도 게시물 길이는 이것으로 묶인다
+DIGEST_MODEL_ISSUES = DIGEST_MAX_ISSUES   # 그중 모델이 요약하는 수(NAS에서 건당 약 42초). 넘는 것은 기사 자신의 설명 첫 문장
 # 정기 게시는 기다리는 사람이 없으므로 요약할 이슈의 대표 기사 본문을 모두 연다(이슈 수 × 이슈당 대표 기사 수). 요청 간 1초 지연과 robots.txt는 그대로 지킨다
 DIGEST_BODY_FETCH_MAX = DIGEST_MODEL_ISSUES * SUMMARY_ARTICLES_PER_CLUSTER
 DIGEST_FETCH_BUDGET_SEC = 300      # 정기 게시에서 기사 본문 읽기에 쓰는 최대 시간

@@ -67,13 +67,13 @@ def test_blocked_feed_backs_off_with_doubling_and_force_does_not_override(tmp_da
         calls.append(feed.name)
         raise feeds.Blocked("HTTP 429")
     monkeypatch.setattr(feeds, "_fetch", fetch)
-    assert set(feeds.poll_once(force=True, now=1_800_000_000).values()) == {-1} and len(calls) == 3
+    assert set(feeds.poll_once(force=True, now=1_800_000_000).values()) == {-1} and len(calls) == len(feeds.FEEDS)
     assert feeds._backoff["GeekNews"] == feeds.BACKOFF_START_MIN                  # 첫 후퇴 60분
     clock[0] += 600
-    assert feeds.poll_once(force=True, now=1_800_000_600) == {} and len(calls) == 3   # 후퇴 중에는 강제 갱신도 요청하지 않음
+    assert feeds.poll_once(force=True, now=1_800_000_600) == {} and len(calls) == len(feeds.FEEDS)   # 후퇴 중에는 강제 갱신도 요청하지 않음
     clock[0] += feeds.BACKOFF_START_MIN * 60
     feeds.poll_once(force=True, now=1_800_004_000)
-    assert feeds._backoff["GeekNews"] == feeds.BACKOFF_START_MIN * 2 and len(calls) == 6      # 풀리면 다시 시도, 또 거부되면 120분
+    assert feeds._backoff["GeekNews"] == feeds.BACKOFF_START_MIN * 2 and len(calls) == 2 * len(feeds.FEEDS)      # 풀리면 다시 시도, 또 거부되면 120분
     for _ in range(8):                                                             # 계속 거부되어도 상한(12시간)을 넘지 않음
         clock[0] += feeds.BACKOFF_MAX_MIN * 60 + 1
         feeds.poll_once(force=True, now=1_800_100_000)

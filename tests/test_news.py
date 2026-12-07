@@ -332,3 +332,23 @@ def test_one_answer_reads_the_whole_article_store_only_once(monkeypatch):
     flow.answer("양자컴퓨터 관련 소식", date(2026, 12, 7))                     # 결과 없음 → 안내 + 꼬리말
     flow.answer("오늘 이슈", date(2026, 12, 7))                               # 기간 내 기사 없음 → 최근 기사 날짜 안내 + 꼬리말
     assert len(full_reads) == 2                                            # 질문마다 한 번
+
+
+def test_footer_counts_outlets_and_names_only_the_ones_that_stopped(monkeypatch):
+    """매체가 11곳이라 전부 나열하지 않고, 마지막 기사가 STALE_DAYS일보다 오래된(수집이 멈춘 듯한) 매체만 적는다."""
+    from datetime import datetime
+    from src.common.text import KST
+    from src.news import flow
+    from src.news.window import analyze
+    monkeypatch.setattr(flow.state, "last_refresh", lambda ch: None)
+    day = lambda d: int(datetime(2026, 12, d, 12, tzinfo=KST).timestamp())
+    lib = flow.NS(first=0, last=day(7), last_by_source={"AI TIMES": day(7), "테크42": day(4), "데이터넷": day(1)})   # 테크42는 주말 쉼(3일), 데이터넷은 6일 끊김
+    f = flow._footer(analyze("이번 주 소식", datetime(2026, 12, 7).date()), lib)
+    assert "매체 3곳" in f and "데이터넷(12/01까지)" in f and "테크42" not in f and "AI TIMES" not in f
+
+
+def test_byline_is_removed_from_article_description_but_tags_stay():
+    from src.news.flow import strip_byline
+    assert strip_byline("[디지털투데이 홍진주 기자] 미국 상원이 추궁한다.") == "미국 상원이 추궁한다."
+    assert strip_byline("(서울=연합뉴스) 홍길동 기자 = 오픈AI가 발표했다.") == "오픈AI가 발표했다."
+    assert strip_byline("[단독] 오픈AI 새 모델") == "[단독] 오픈AI 새 모델"                  # 기사 성격 표기는 남김

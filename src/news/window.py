@@ -84,11 +84,19 @@ _PARTICLE_WORD = re.compile(r"(에서|으로|에게|이랑|하고|까지|부터|
 
 _SOURCES = [("AI TIMES", re.compile(r"(?<![A-Za-z])ai\s*타임스|(?<![a-z])ai\s*times|aitimes\.com|에이아이\s*타임스", re.I)),
             ("GeekNews", re.compile(r"geek\s*news|긱\s*뉴스|괴변|hada\.io", re.I)),
-            ("인공지능신문", re.compile(r"인공지능\s*신문"))]
+            ("인공지능신문", re.compile(r"인공지능\s*신문")),
+            ("AI포스트", re.compile(r"(?<![A-Za-z])ai\s*포스트|ai\s*post|에이아이\s*포스트|aipostkorea", re.I)),
+            ("AI매터스", re.compile(r"(?<![A-Za-z])ai\s*매터스|ai\s*matters|에이아이\s*매터스", re.I)),
+            ("디지털투데이", re.compile(r"디지털\s*투데이|digital\s*today", re.I)),
+            ("데이터넷", re.compile(r"데이터넷|datanet", re.I)),
+            ("아이티데일리", re.compile(r"아이티\s*데일리|it\s*daily|itdaily", re.I)),
+            ("IT조선", re.compile(r"(?<![A-Za-z])it\s*조선|아이티\s*조선", re.I)),
+            ("바이라인네트워크", re.compile(r"바이라인\s*(?:네트워크)?|byline(?:\s*network)?", re.I)),
+            ("테크42", re.compile(r"테크\s*42|tech\s*42", re.I))]
 
 
 def detect_source(q: str) -> str:
-    """질문에 든 매체 이름('AI 타임스', '긱뉴스', '인공지능신문') → 색인의 source_name. 없으면 빈 문자열."""
+    """질문에 든 매체 이름('AI 타임스', '긱뉴스', '바이라인' 등) → 색인의 source_name. 없으면 빈 문자열."""
     return next((name for name, rx in _SOURCES if rx.search(q)), "")
 
 

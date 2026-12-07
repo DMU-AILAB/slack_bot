@@ -188,7 +188,7 @@ def index_news() -> str:
             "channel": "news", "source": r["source_name"], "title": r["title"], "url": r["url"],
             "date": time.strftime("%Y-%m-%d", time.localtime(pub)) if pub else "", "source_name": r["source_name"],
             "published_epoch": pub, "topic_id": r["topic_id"], "truncated": r["truncated"],
-            "summary": r["summary"][:400], "ai_related": r["source_name"] != "GeekNews" or bool(AI_KEYWORDS.search(text)),
+            "summary": r["summary"][:400], "ai_related": r["source_name"] in feeds.AI_ONLY_SOURCES or bool(AI_KEYWORDS.search(text)),
             "body_fetched": False,
         }))
     changed, total = upsert_changed("news", docs)

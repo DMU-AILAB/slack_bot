@@ -1,8 +1,9 @@
 """뉴스 RSS 직접 수집: 봇이 켜져 있는 동안 정해진 간격으로 피드를 읽어 data/news_feed.json 에 쌓는다.
 
 - 수집 스크립트(Apps Script)와 슬랙 채널 기록은 보완용으로 계속 읽는다(indexer가 주소로 합침).
-- 매체별 간격과 건수: GeekNews 30분(피드 전체), 인공지능신문 30분(최신 50건), AI타임스 60분(최신 40건).
-  GeekNews 피드는 한 번에 최대 20건(약 6시간분)이고 인자로 늘릴 수 없어서 자주 읽는다.
+- 매체별 간격과 건수는 FEEDS에 적는다. GeekNews 피드는 한 번에 최대 20건(약 6시간분)이고 인자로 늘릴 수 없어서 30분마다 읽는다.
+- 언론사는 AI 비율 50% 이상이고 법인이 서로 다른 곳만 넣었다(같은 회사 매체를 함께 넣으면 기사 1건이 '매체 2곳'으로 세어진다).
+  ai_only=True인 매체(AI 전문지)의 기사는 전부 AI 관련으로 보고, 나머지는 AI 낱말이 있어야 AI 관련으로 본다.
 - 정리(digest) 직전에는 간격과 상관없이 전부 한 번씩 강제로 읽는다(poll_once(force=True)).
 - 기사 기준 시각은 '처음 본 시각'이다. 한 매체를 처음 읽을 때는 기존 글이 쏟아져 들어오는 것을 막으려고
   발행 시각을 쓴다(과거 글로 취급).
@@ -17,12 +18,13 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 
 import requests
 
 from src import config
-from src.common.text import norm_text
+from src.common.text import KST, norm_text
 from src.sources import web
 
 log = logging.getLogger(__name__)
@@ -30,19 +32,31 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Feed:
-    name: str            # source_name (AI TIMES / 인공지능신문 / GeekNews)
+    name: str            # source_name
     url: str
     kind: str            # "rss" | "atom"
     interval_min: int
     max_items: int
-    host: str = ""       # 기사 주소를 통일할 때 쓰는 도메인(AI타임스 계열)
+    host: str = ""       # ndsoft CMS 매체: 기사 주소를 https://{host}/news/articleView.html?idxno=N 으로 통일. 비우면 피드의 링크를 그대로 쓴다
+    ai_only: bool = False
 
 
 FEEDS = [
     Feed("GeekNews", "https://news.hada.io/rss/news", "atom", 30, 20),
-    Feed("인공지능신문", "https://www.aitimes.kr/rss/allArticle.xml", "rss", 30, 50, host="www.aitimes.kr"),   # 전체 기사 피드(섹션 피드 S1N4는 기사의 약 4%만 담는다)
-    Feed("AI TIMES", "https://www.aitimes.com/rss/allArticle.xml", "rss", 60, 40, host="www.aitimes.com"),
+    Feed("인공지능신문", "https://www.aitimes.kr/rss/allArticle.xml", "rss", 30, 50, host="www.aitimes.kr", ai_only=True),   # 전체 기사 피드(섹션 피드 S1N4는 기사의 약 4%만 담는다)
+    Feed("AI TIMES", "https://www.aitimes.com/rss/allArticle.xml", "rss", 60, 40, host="www.aitimes.com", ai_only=True),
+    # 2026-12 추가(하루 기사 수는 12/1~12/7 측정값): 전체 피드가 아닌 곳은 AI 분야 피드
+    Feed("AI포스트", "https://cdn.aipostkorea.com/rss/gn_rss_allArticle.xml", "rss", 60, 50, host="www.aipostkorea.com", ai_only=True),  # 약 8건/일
+    Feed("AI매터스", "https://www.aimatters.co.kr/rss", "rss", 30, 10, ai_only=True),                    # 평일 45~75건인데 피드는 10건뿐(45분에 10건 올라온 때도 있음)이라 30분마다
+    Feed("디지털투데이", "https://www.digitaltoday.co.kr/rss/S1N10.xml", "rss", 60, 20, host="www.digitaltoday.co.kr"),   # AI·엔터프라이즈 분야, 평일 약 40건
+    Feed("데이터넷", "https://www.datanet.co.kr/rss/allArticle.xml", "rss", 120, 50, host="www.datanet.co.kr"),          # 약 16건/일
+    Feed("아이티데일리", "https://www.itdaily.kr/rss/allArticle.xml", "rss", 120, 50, host="www.itdaily.kr"),            # 약 15건/일
+    Feed("IT조선", "https://it.chosun.com/rss/S1N11.xml", "rss", 120, 20, host="it.chosun.com"),                        # 컴퓨팅·AI 분야, 약 5건/일
+    Feed("바이라인네트워크", "https://byline.network/feed/", "rss", 120, 20),                             # 약 10건/일
+    Feed("테크42", "https://www.tech42.co.kr/feed/", "rss", 120, 10),                                   # 평일 10~13건
 ]
+AI_ONLY_SOURCES = frozenset(f.name for f in FEEDS if f.ai_only)
+COMMUNITY_SOURCES = frozenset({"GeekNews"})        # 언론이 아닌 곳(정기 게시에서 링크하지 않음)
 SUMMARY_MAX = 300
 _lock = threading.Lock()
 _last_try: dict[str, float] = {}
@@ -78,9 +92,22 @@ def _epoch(s: str | None) -> int:
     except (TypeError, ValueError):
         pass
     try:
-        return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())   # Atom: ISO 8601
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))          # Atom: ISO 8601, ndsoft: '2026-12-07 17:29:16'(시간대 없음 = 한국 시간)
+        return int((d if d.tzinfo else d.replace(tzinfo=KST)).timestamp())
     except ValueError:
         return 0
+
+
+def _item_url(link: str, feed: Feed) -> str:
+    """기사 주소를 한 가지 모양으로(같은 기사가 다른 주소로 두 번 저장되지 않게). 읽을 수 없으면 빈 문자열."""
+    link = html.unescape(link.strip())
+    if feed.host:
+        m = re.search(r"idxno=(\d+)", link)
+        return f"https://{feed.host}/news/articleView.html?idxno={m[1]}" if m else ""
+    p = urlparse(link)
+    if p.scheme not in ("http", "https") or not p.netloc or p.path in ("", "/"):
+        return ""
+    return f"https://{p.netloc}{p.path}"                            # 추적용 쿼리(utm_* 등)와 조각(#) 제거
 
 
 def parse_feed(content: bytes, feed: Feed) -> list[dict]:
@@ -100,11 +127,11 @@ def parse_feed(content: bytes, feed: Feed) -> list[dict]:
     else:
         for it in root.iter("item"):
             title = (it.findtext("title") or "").strip()
-            m = re.search(r"idxno=(\d+)", it.findtext("link") or "")
-            if not title or not m:
+            url = _item_url(it.findtext("link") or "", feed)
+            if not title or not url:
                 continue
             desc = _strip_html(it.findtext("description") or "")
-            out.append({"title": norm_text(html.unescape(title)), "url": f"https://{feed.host}/news/articleView.html?idxno={m[1]}",
+            out.append({"title": norm_text(html.unescape(title)), "url": url,
                         "summary": desc[:SUMMARY_MAX], "published_epoch": _epoch(it.findtext("pubDate")), "source_name": feed.name})
     return out
 

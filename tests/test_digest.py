@@ -272,6 +272,24 @@ def test_pairs_from_a_single_source_are_not_hot_issues(fake_llm):
     assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
 
 
+def test_hot_issues_rank_by_number_of_outlets_and_are_capped(fake_llm, monkeypatch):
+    """함께 다룬 매체가 많은 이슈가 먼저(기사 수가 많아도 한 매체 위주면 뒤로), 최대 DIGEST_MAX_ISSUES개."""
+    monkeypatch.setattr(config, "DIGEST_MAX_ISSUES", 2)
+    metas, rows = [], []
+    def issue(k, sources):
+        for j, s in enumerate(sources):
+            metas.append({"title": f"이슈{k} AI 기사{j}", "url": f"https://x/{k}-{j}", "source_name": s, "published_epoch": 1000 + k,
+                          "summary": "AI 설명", "ai_related": True})
+            v = np.zeros(4); v[k] = 1; v[(k + 1) % 4] = 0.01 * j
+            rows.append(v)
+    issue(0, ["AI TIMES", "AI TIMES", "AI TIMES", "인공지능신문"])        # 기사 4건, 매체 2곳
+    issue(1, ["AI TIMES", "데이터넷", "바이라인네트워크"])                 # 기사 3건, 매체 3곳 → 1등
+    issue(2, ["AI포스트", "IT조선"])                                    # 기사 2건, 매체 2곳 → 잘림
+    text, used = digest.period_message(metas, np.array(rows), {m["url"] for m in metas}, DAY)
+    assert text.index("*이슈1") < text.index("*이슈0") and "*이슈2" not in text and "3. *" not in text
+    assert {m["url"] for m in metas} == set(used)                     # 잘린 이슈도 다룬 것으로 기록(다음 게시에 다시 나오지 않음)
+
+
 def test_post_uses_a_large_header_block_divider_sections_and_a_small_footer():
     text = "🔥 *12월 4일(금)~7일(월) · 뜨거운 감자*\n\n1. *제목1*\n   <https://x/1|요약1>\n\n2. *제목2*\n   요약2\n\n_다른 기사는 봇에게 물어보세요._"
     fallback, messages = digest.to_blocks(text)

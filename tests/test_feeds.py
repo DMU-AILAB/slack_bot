@@ -10,6 +10,13 @@ from src.sources import feeds
 
 NOW = datetime(2026, 12, 2, 13, 0, tzinfo=KST).timestamp()
 GEEK, KR, COM = (next(f for f in feeds.FEEDS if f.name == n) for n in ("GeekNews", "인공지능신문", "AI TIMES"))
+ALL_FEEDS = list(feeds.FEEDS)
+
+
+@pytest.fixture(autouse=True)
+def _three_feeds(monkeypatch):
+    """수집 동작 테스트는 처음 세 매체로만(매체를 늘려도 기대값이 흔들리지 않게)."""
+    monkeypatch.setattr(feeds, "FEEDS", [GEEK, KR, COM])
 
 
 def rss(ids, host="www.aitimes.com", pub="Wed, 02 Dec 2026 12:00:00 +0900"):
@@ -49,6 +56,32 @@ def test_config_matches_requested_intervals_and_counts():
     assert (KR.interval_min, KR.max_items) == (30, 50)
     assert KR.url.endswith("/rss/allArticle.xml")                      # 섹션 피드(S1N4)는 인공지능신문 기사의 약 4%만 담는다
     assert (COM.interval_min, COM.max_items) == (60, 40)
+
+
+def test_added_outlets_are_distinct_companies_and_ai_only_flags():
+    names = [f.name for f in ALL_FEEDS]
+    assert len(names) == len(set(names)) == 11
+    assert {"AI포스트", "AI매터스", "디지털투데이", "데이터넷", "아이티데일리", "IT조선", "바이라인네트워크", "테크42"} <= set(names)
+    assert feeds.AI_ONLY_SOURCES == {"AI TIMES", "인공지능신문", "AI포스트", "AI매터스"}         # AI 전문지만 모든 기사를 AI 관련으로
+    assert "컴퓨터월드" not in names and "CIO Korea" not in names           # 아이티데일리와 같은 발행인 / 영문 기사 피드
+
+
+def test_ndsoft_date_without_timezone_is_read_as_kst():
+    out = feeds.parse_feed(rss([721250], "www.digitaltoday.co.kr", pub="2026-12-07 17:29:16"),
+                           next(f for f in ALL_FEEDS if f.name == "디지털투데이"))
+    assert out[0]["url"] == "https://www.digitaltoday.co.kr/news/articleView.html?idxno=721250"
+    assert out[0]["published_epoch"] == int(datetime(2026, 12, 7, 17, 29, 16, tzinfo=KST).timestamp())
+
+
+def test_wordpress_feed_keeps_link_without_tracking_query():
+    byline = next(f for f in ALL_FEEDS if f.name == "바이라인네트워크")
+    body = ("<?xml version='1.0'?><rss><channel><link>https://byline.network</link>"
+            "<item><title>엔비디아 소식</title><link>http://byline.network/2026/12/1207-4/?utm_source=rss&amp;utm_medium=rss#c</link>"
+            "<description>설명</description><pubDate>Mon, 07 Dec 2026 09:53:11 +0000</pubDate></item>"
+            "<item><title>주소 없는 글</title><link>https://byline.network/</link></item></channel></rss>").encode()
+    out = feeds.parse_feed(body, byline)
+    assert [o["url"] for o in out] == ["https://byline.network/2026/12/1207-4/"]
+    assert out[0]["published_epoch"] == int(datetime(2026, 12, 7, 18, 53, 11, tzinfo=KST).timestamp())
 
 
 def _serve(monkeypatch, bodies):
