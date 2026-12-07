@@ -106,7 +106,7 @@ python app.py                # 슬랙 봇 실행 (Socket Mode)
 
 **자료 출처** (RAG 자료 원본은 저장소에 올리지 않습니다. `data/`는 `.gitignore`): 공모전 = 동아리 구글 시트 `2-공모전`(링커리어 목록 API를 Apps Script가 수집) + 링커리어 활동 상세 페이지(주최·참가 대상·시상). 뉴스 = 구글 시트 `인공지능-소식`(AI TIMES·인공지능신문 RSS) + GeekNews(RSS·슬랙). 코딩 = 구글 시트(프로그래머스·SWEA 문제 목록). 시트가 없으면 인덱스를 만들 수 없으므로, 시트 없이 동작을 확인하려면 `pytest`(가짜 임베딩·고정 데이터)를 쓰세요. 자료 설계는 [`CONTEXT.md`](CONTEXT.md).
 
-**시험·검증**: `pytest`(테스트 304개), `python evals/run_eval.py`(라우팅·검색 평가, 모델 호출 없음), `python evals/run_eval.py --suite answers --only c`(공모전 답변 27문항, `docs/EVALUATION.md`). 테스트 채널로 운영과 분리해 시험하려면 `python app.py --test`(채널 `#봇-테스트`, 데이터 `data-test/`).
+**시험·검증**: `pytest`(테스트 320개), `python evals/run_eval.py`(라우팅·검색 평가, 모델 호출 없음), `python evals/run_eval.py --suite answers --only c`(공모전 답변 27문항, `docs/EVALUATION.md`). 테스트 채널로 운영과 분리해 시험하려면 `python app.py --test`(채널 `#봇-테스트`, 데이터 `data-test/`).
 
 ## 6. 한계와 개선 방향
 
