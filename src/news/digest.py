@@ -175,8 +175,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         m = context[i]
         return f"• <{m['url']}|{escape_slack(m['title'])[:55]}>"                 # 매체는 구역 제목으로 알 수 있어 따로 붙이지 않는다
 
-    # 스레드의 구역별 목록: 뜨거운 감자가 아닌 기사 전부 + 뜨거운 감자 이슈의 언론 기사(AI TIMES·인공지능신문).
-    # 같은 사건을 다룬 GeekNews 글은 언론 기사와 겹치므로 목록에서 뺀다. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
+    # 뜨거운 감자가 아닌 기사들은 스레드의 구역별 목록으로. 순위가 아니라 분류(출처와 ai_related)만 쓴다.
     def section_of(i: int) -> str:
         m = context[i]
         if m.get("source_name") == "GeekNews":
@@ -189,8 +188,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     def pub(i: int) -> int:
         return -int(context[i].get("published_epoch", 0))
 
-    rest_all = [i for c in rest for i in c.members] + \
-               [i for c in hot for i in c.members if context[i].get("source_name") in flow.PRESS_SOURCES]
+    rest_all = [i for c in rest for i in c.members]
     by_sec = {k: sorted([i for i in rest_all if section_of(i) == k], key=(lambda i: (not kw(i), pub(i))) if k == "news" else pub)
               for k, _t in SECTIONS}
     follow = {context[i]["url"] for c in rest if earlier_of[id(c)] for i in c.members}
@@ -199,7 +197,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     elif not blocks:
         parts.append("_새 기사가 없었습니다._")
 
-    # 스레드: 위 목록을 구역별로(링크)
+    # 스레드: 뜨거운 감자가 아닌 기사 전체를 구역별로(링크)
     thread_parts = []
     budget = THREAD_LIST_MAX
     for key, title in SECTIONS:
