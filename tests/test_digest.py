@@ -63,6 +63,7 @@ def test_body_is_only_the_hot_issues_and_everything_else_goes_to_the_thread(fake
     assert "스레드" in text
     assert "뜨거운 감자 기사 전체" not in thread and "https://x/0|" not in thread                         # 스레드에 뜨거운 감자 구성 기사 목록은 없다, 앞선 기사도 제외
     assert "https://x/4|" in thread and "https://x/5|" in thread and set(used) == new                    # 1건짜리 기사의 링크는 스레드에
+    assert "https://x/1|" in thread and "https://x/2|" in thread and "https://x/3|" not in thread         # 뜨거운 감자의 언론 기사 둘은 목록에 남기고 GeekNews 글은 뺀다
 
 
 def test_summary_uses_only_articles_of_this_period(fake_llm, monkeypatch):
@@ -229,7 +230,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
     assert second == "   <https://x/1|요약문>"                                                                # 요약 문장이 언론 기사(AI TIMES) 링크, GeekNews 글(x/2)은 링크 안 함
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
-    assert "(기사 2건" not in (thread or "") and "https://x/1|" not in (thread or "")                    # 뜨거운 감자 기사는 스레드에 다시 나열하지 않는다
+    assert "(기사 2건" not in thread and "https://x/1|" in thread and "https://x/2|" not in thread       # 뜨거운 감자의 언론 기사(x/1)는 목록에, 같은 사건의 GeekNews 글(x/2)은 뺀다
 
 
 def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
