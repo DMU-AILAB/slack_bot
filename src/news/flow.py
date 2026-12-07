@@ -177,6 +177,17 @@ def _one_line(text: str, limit: int = 110) -> str:
     return first + ("…" if first and len(first) < len(text) and not first.endswith(("다.", ".")) else "")
 
 
+def _topic_match(topic: str, meta: dict, dist: float) -> bool:
+    """의미 거리가 충분히 가까우면 통과, 애매한 구간은 주제어가 제목·요약에 실제로 있어야 통과(범위 밖 주제에 '관련 소식'이 나오는 것을 막는다)."""
+    if not indexer.is_news_title(meta.get("title", "")) or dist > config.NEWS_TOPIC_LOOSE:
+        return False
+    if dist <= config.NEWS_TOPIC_STRICT or not topic:
+        return True
+    text = f"{meta.get('title', '')} {meta.get('summary', '')}".lower().replace(" ", "")
+    words = [w for w in re.findall(r"[0-9A-Za-z가-힣]+", topic.lower()) if len(w) >= 2]
+    return any(w in text for w in words)
+
+
 def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
     """주제 관련 기사 목록. 코드가 근거 기사(제목·링크·매체·날짜·설명 첫 문장)를 그대로 늘어놓고 모델은 쓰지 않는다.
     (모델에게 정리를 맡기면 인용 번호가 어긋나고 없는 항목을 지어내는 일이 있었다.)"""
@@ -194,9 +205,8 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
     else:
         res = store.similarity_search_with_score(nq.topic, k=config.TOP_K_NEWS, filter=flt)
         head_topic = nq.topic
-    res = [(d, s) for d, s in res if s <= config.NEWS_TOPIC_MAX_DISTANCE and indexer.is_news_title(d.metadata.get("title", ""))]
-    if res and min(s for _, s in res) > config.NEWS_TOPIC_BEST_MAX:          # 가장 가까운 기사조차 멀면 그 주제는 자료에 없는 것이다
-        res = []
+    res = [(d, s) for d, s in res if _topic_match(nq.topic, d.metadata, s)]
+
     if not res:
         what = f"{nq.source} " if nq.source else ""
         return f"{what}'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq)}".replace("'' ", ""), []

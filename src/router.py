@@ -14,8 +14,9 @@ ALIASES = {
 }
 
 KEYWORDS = {
-    "contest": ["공모전", "대회", "해커톤", "경진대회", "마감", "접수", "시상", "수상", "우수작"],
-    "news": ["소식", "뉴스", "이슈", "기사", "동향", "트렌드", "핫해", "핫한", "화제", "geeknews", "긱뉴스", "aitimes", "ai times", "ai타임스", "인공지능신문"],
+    "contest": ["공모전", "대회", "해커톤", "경진대회", "마감", "접수", "시상", "수상", "우수작", "상금", "심사 기준", "심사기준", "참가 자격", "참가자격",
+                "contest", "competition", "hackathon", "deadline"],
+    "news": ["소식", "뉴스", "이슈", "기사", "동향", "news", "headline", "article", "트렌드", "핫해", "핫한", "화제", "geeknews", "긱뉴스", "aitimes", "ai times", "ai타임스", "인공지능신문"],
     "coding": ["코딩테스트", "코딩 테스트", "코테", "오늘의 문제", "프로그래머스", "programmers", "swea", "swexpert",
                "풀이", "해설", "힌트"],
 }
@@ -52,6 +53,25 @@ def _alias_channel(name: str) -> str | None:
     return None
 
 
+# 오타('공모젼', '해커톤' 의 '해커통', '코딩테스드') 보정: 세 글자 이상 핵심어와 한 글자(음절)만 다른 낱말은 그 핵심어로 본다.
+_FUZZY = {"contest": ["공모전", "해커톤", "경진대회"], "coding": ["코딩테스트", "프로그래머스"], "news": ["인공지능"]}
+
+
+def _edit1(a: str, b: str) -> bool:
+    """음절 단위로 한 글자만 바꾸거나 넣거나 빼면 같아지는가(같은 낱말은 제외)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _fuzzy_hits(t: str) -> list[str]:
+    toks = [w for w in re.findall(r"[가-힣]{3,}", t)]
+    return [ch for ch, kws in _FUZZY.items() if ch != "news" and any(_edit1(w, k) for w in toks for k in kws if len(k) >= 3)]
+
+
 def parse(text: str) -> Parsed:
     t = norm_text(_to_hash_form(text))
     # 1) 명시된 채널
@@ -65,6 +85,8 @@ def parse(text: str) -> Parsed:
     # 2) 키워드 추정
     low = t.lower()
     hits = [ch for ch, kws in KEYWORDS.items() if any(k in low for k in kws)]
+    if not hits:
+        hits = _fuzzy_hits(t)
     if "coding" not in hits and _NUM_PROBLEM.search(t):
         hits.append("coding")
     if len(hits) == 1:

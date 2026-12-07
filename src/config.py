@@ -45,7 +45,10 @@ EMBED_NUM_CTX = env_int("EMBED_NUM_CTX", 1024 if _QWEN_EMBED else 0)
 # 소식 주제 검색에서 이보다 먼 기사는 관련 없다고 본다(코사인 거리, 임베딩 모델마다 분포가 달라 따로 잰 값).
 # qwen3-embedding(+지시문): 범위 안 주제는 가장 먼 기사도 0.557 이하, 범위 밖 주제('비트코인'·'주식')는 가장 가까운 기사가 0.50~0.54부터. bge-m3: 0.62.
 NEWS_TOPIC_MAX_DISTANCE = float(env("NEWS_TOPIC_MAX_DISTANCE", "0.56" if _QWEN_EMBED else "0.62") or 0.62)
-NEWS_TOPIC_BEST_MAX = NEWS_TOPIC_MAX_DISTANCE - 0.03 if _QWEN_EMBED else NEWS_TOPIC_MAX_DISTANCE      # 가장 가까운 기사도 이보다 멀면 주제가 자료에 없다고 본다
+# 이 거리 이하는 의미만으로 관련 있다고 보고, 그보다 먼 구간은 주제어가 기사 제목·요약에 실제로 들어 있을 때만 인정한다
+# (짧고 추상적인 주제어 '규제'는 맞는 기사도 0.58로 멀게 나오므로, 낱말이 실제로 있으면 NEWS_TOPIC_LOOSE까지 허용)
+NEWS_TOPIC_STRICT = NEWS_TOPIC_MAX_DISTANCE - 0.09 if _QWEN_EMBED else NEWS_TOPIC_MAX_DISTANCE
+NEWS_TOPIC_LOOSE = NEWS_TOPIC_MAX_DISTANCE + 0.08 if _QWEN_EMBED else NEWS_TOPIC_MAX_DISTANCE
 OLLAMA_HOST = env("OLLAMA_HOST", "http://localhost:11434")
 # 생각(추론) 모드: qwen3 같은 모델은 답하기 전에 길게 생각해 같은 질문이 6배(23초 vs 3.7초) 걸린다.
 # auto = 모델 이름이 qwen3로 시작하면 끔 / off = 항상 끔 / on = 건드리지 않음(생각 모드가 없는 모델에 off를 주면 오류가 날 수 있음)
