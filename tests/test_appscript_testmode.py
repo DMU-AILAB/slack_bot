@@ -161,6 +161,12 @@ def test_news_run_auto_refreshes_triggers_once_after_new_code(r):
     assert test["created"] == [] and test["deleted"] == []                                      # 테스트 실행은 트리거를 바꾸지 않음
 
 
+def test_empty_tab_made_by_hand_gets_the_full_header_before_articles(r):
+    x = r["news_empty_geek_tab"]
+    assert "GeekNews" in x["headers"] and any("빈 'GeekNews' 탭" in l for l in x["logs"])          # 빈 탭에 헤더 5칸을 적는다
+    assert len(x["byTab"]["GeekNews"]) == 2 and x["byTab"]["GeekNews"][0][2].startswith("https://news.hada.io/topic?id=")
+
+
 def test_paused_deploy_collects_and_posts_nothing_and_deletes_clock_triggers(r):
     x = r["news_paused"]
     assert x["posts"] == [] and x["appended"] == [] and x["created"] == [] and "TRIGGERS_VERSION" not in x["propSets"]     # 수집·게시·트리거 재생성 모두 없음

@@ -244,6 +244,11 @@ function sheetFor_(tag) {
     Logger.log("🆕 '" + name + "' 탭을 만들었습니다. 봇 .env에 이 탭의 CSV 주소(gid 포함)를 넣으세요");
     return sh;
   }
+  if (sh.getLastRow() === 0) {                         // 사람이 미리 만들어 둔 빈 탭: 헤더가 없으면 봇이 첫 기사를 헤더로 읽어 버린다
+    sh.appendRow(SHEET_COLS);
+    Logger.log("🧾 빈 '" + name + "' 탭에 헤더를 적었습니다");
+    return sh;
+  }
   ensureHeader_(sh, 4, SHEET_COLS[3]); ensureHeader_(sh, 5, SHEET_COLS[4]);
   return sh;
 }

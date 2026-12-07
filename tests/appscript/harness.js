@@ -30,7 +30,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [] }) {
+function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [] }) {
   const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
@@ -38,7 +38,7 @@ function run({ file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", r
   const sheets = {};
   const mkSheet = name => (sheets[name] = sheets[name] || (() => { const data = (tabsData[name] = tabsData[name] || []); return {
     appendRow: r => { if (r[0] === "수집시간") out.headers.push(name); else { out.appended.push(r); (out.byTab[name] = out.byTab[name] || []).push(r); data.push(r); } },
-    getLastRow: () => data.length + 1,
+    getLastRow: () => (data.length === 0 && (emptyTabs || []).includes(name) ? 0 : data.length + 1),
     getRange: (r, c, nr, nc) => ({
       getValues: () => data.map(x => x.slice(c - 1, c - 1 + (nc || x.length))),
       getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) }; })());
@@ -134,6 +134,9 @@ const res = {
   // 한 스프레드시트의 매체별 탭(인공지능신문·AI TIMES·GeekNews)에: 같은 기사 번호(101~103)가 두 사이트에 있어도 서로 가리지 않는다
   news_both_sites: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "전송기록", rssCount: 3, comCount: 3, comBase: 100 }),
   // 인공지능신문 탭에 101번이 이미 있으면 그 탭에서만 건너뛰고, AI TIMES 탭의 101번은 기록한다. 웹훅 속성이 없어도 시트 기록은 된다
+  // 사람이 헤더 없이 미리 만들어 둔 빈 GeekNews 탭: 첫 실행에서 헤더 5칸을 적고 그 아래에 기사를 쌓는다
+  news_empty_geek_tab: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "AI TIMES", rssCount: 2, comCount: 2, comBase: 100, geekIds: [11, 12],
+    emptyTabs: ["GeekNews"], tabRows: { "GeekNews": [], "인공지능신문": [] } }),
   news_both_sites_existing: run({ file: "news_aitimes_rss.gs", fn: "sendAiTimesNews", props: {}, sheetName: "전송기록", rssCount: 3, comCount: 3, comBase: 100, geekIds: [],
     tabRows: { "인공지능신문": [["2026-11-20 09:00", "기존", "https://www.aitimes.kr/news/articleView.html?idxno=101", "", ""]] } }),
   // 한 사이트의 RSS가 실패해도 다른 사이트는 기록한다
