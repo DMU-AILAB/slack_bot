@@ -192,6 +192,6 @@ def test_summary_is_capped_to_two_sentences_and_about_180_chars():
     assert cap_summary(three) == "오픈AI가 미공개 모델로 난제를 반증했다고 주장했다. 네이처는 이를 손꼽히는 성과로 꼽았다."
     short = "한 문장입니다."
     assert cap_summary(short) == short
-    long_one = "가나다 " * 80
+    long_one = "가나라 " * 80
     out = cap_summary(long_one)
     assert len(out) <= 181 and out.endswith("…")
