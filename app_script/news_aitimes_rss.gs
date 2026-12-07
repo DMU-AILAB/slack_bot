@@ -17,7 +17,7 @@
 function fetchAITimesAndSendToSlack() { sendAiTimesNews(); }
 
 // 일시정지: deploy.sh 를 PAUSED=1 로 실행하면 이 값이 true 로 바뀐 사본이 올라간다. 정지 중에는 수집도 슬랙 게시도 하지 않고,
-// 다음 정기 실행 때 이 프로젝트의 시간 트리거를 모두 지운다(편집기에서 pauseNews()를 직접 실행하면 바로 지운다). 다시 켜려면 PAUSED 없이 배포한다.
+// 다음 정기 실행 때 이 프로젝트의 시간 트리거를 모두 지운다(test… 시험 함수는 정지 중에도 동작한다)(편집기에서 pauseNews()를 직접 실행하면 바로 지운다). 다시 켜려면 PAUSED 없이 배포한다.
 var PAUSED_ = false;
 
 var TABS = { "kr": "인공지능신문", "com": "AI TIMES", "gn": "GeekNews" };   // 매체별 탭 이름
@@ -39,7 +39,7 @@ var SITE_ORDER = ["com", "kr"];
 
 // ===================== 메인 =====================
 function sendAiTimesNews() {
-  if (PAUSED_) { pauseNews(); return; }
+  if (PAUSED_ && !FORCE_TEST_ && !TAB_PREFIX_) { pauseNews(); return; }      // 시험 함수(test…)는 정지 중에도 돌 수 있다: 운영 탭·트리거를 건드리지 않는다
   var props = PropertiesService.getScriptProperties();
   var tabTest = !!TAB_PREFIX_;                      // 시트 시험: '테스트_' 탭에만 기록. 슬랙·트리거·중복 방지 기록은 건드리지 않는다
   var testMode = isTestMode_() && !tabTest;         // 슬랙 시험(테스트 웹훅으로만 전송, 시트 기록 없음)

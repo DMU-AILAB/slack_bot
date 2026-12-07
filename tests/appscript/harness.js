@@ -116,6 +116,11 @@ const res = {
   // 일시정지 배포: 수집·게시 없이 시간 트리거만 모두 지운다(다른 종류 트리거는 건드리지 않음)
   news_paused: run({ file: "news_aitimes_rss.gs", extra: "PAUSED_ = true;", fn: "sendAiTimesNews", props: PROD, sheetName: "전송기록", rssCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "fetchAITimesAndSendToSlack", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "ON_OPEN" }] }),
+  // 일시정지 중에도 시험 함수는 동작한다: 슬랙 시험은 테스트 웹훅으로만, 시트 시험은 '테스트_' 탭에만. 어느 쪽도 트리거를 건드리지 않는다
+  news_paused_slack_test: run({ file: "news_aitimes_rss.gs", extra: "PAUSED_ = true;", fn: "testSendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "AI TIMES", comCount: 3,
+    triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
+  news_paused_sheet_test: run({ file: "news_aitimes_rss.gs", extra: "PAUSED_ = true;", fn: "testCollectNewsToTestTabs", props: {}, sheetName: "AI TIMES", rssCount: 2, comCount: 2, comBase: 100, geekIds: [11],
+    triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
   news_auto_triggers_test_mode: run({ file: "news_aitimes_rss.gs", fn: "testSendAiTimesNews", props: { ...PROD, ...TEST }, sheetName: "전송기록", comCount: 3,
     triggers: [{ fn: "sendAiTimesNews", type: "CLOCK" }] }),
   // GeekNews는 같은 시트에 기록한다: 처음 실행 / 이미 있는 글은 건너뜀 / 한 사이트만 지정하면 건너뜀 / 테스트 모드는 쓰지 않음 / RSS 실패해도 AI타임스 수집은 계속

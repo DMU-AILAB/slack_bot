@@ -174,6 +174,13 @@ def test_paused_deploy_collects_and_posts_nothing_and_deletes_clock_triggers(r):
     assert any("일시정지" in l for l in x["logs"])
 
 
+def test_test_functions_still_work_while_paused_and_leave_production_alone(r):
+    t, sh = r["news_paused_slack_test"], r["news_paused_sheet_test"]
+    assert t["posts"] and all(p["url"].endswith("/TEST") for p in t["posts"]) and t["appended"] == [] and t["deleted"] == [] and t["created"] == []   # 테스트 웹훅으로만
+    assert sh["posts"] == [] and sh["deleted"] == [] and sh["created"] == [] and sh["appended"]                                                      # 시트 시험은 기록하되 슬랙·트리거는 그대로
+    assert set(sh["byTab"]) <= {"테스트_인공지능신문", "테스트_AI TIMES", "테스트_GeekNews"} and set(sh["byTab"])                                         # 운영 탭에는 쓰지 않음
+
+
 def test_deploy_script_can_ship_the_news_script_paused_without_touching_the_source():
     import subprocess, tempfile, shutil
     from pathlib import Path
