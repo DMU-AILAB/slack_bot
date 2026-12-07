@@ -151,6 +151,7 @@ def test_cluster_summary_drops_repeated_format_lines(monkeypatch):
 
 
 def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeypatch):
+    monkeypatch.setattr(digest, "MIN_SOURCES", 2)                                  # 본문 읽기 한도만 보는 테스트(매체 2곳짜리 이슈)
     opened = []
     monkeypatch.setattr(flow, "article_excerpt", lambda url, limit=600: opened.append(url) or "본문")
     monkeypatch.setattr(flow, "_summarize_cluster", lambda items: ("제목", "요약"))
@@ -173,6 +174,7 @@ def test_every_overlapping_issue_is_in_the_body_but_only_the_first_few_use_the_m
     calls = []
     monkeypatch.setattr(flow, "_summarize_cluster", lambda items: calls.append(items[0]["url"]) or (items[0]["title"], "모델요약"))
     monkeypatch.setattr(config, "DIGEST_MODEL_ISSUES", 3)
+    monkeypatch.setattr(digest, "MIN_SOURCES", 2)
     metas, rows = [], []
     for k in range(6):                                                            # 겹친 이슈 6개(각 2건), 기사 수가 달라 순위가 정해짐
         for j in range(2 + (1 if k < 2 else 0)):
@@ -194,7 +196,8 @@ def _mix():
     ]
 
 
-def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm):
+def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm, monkeypatch):
+    monkeypatch.setattr(digest, "MIN_SOURCES", 2)                                  # 모양만 보는 테스트(언론+커뮤니티 2곳짜리 이슈)
     metas = _mix()
     emb = np.array([[1, 0, 0, 0, 0, 0], [0.99, 0.05, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0],
                     [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)          # 1·2번만 같은 사건(언론+커뮤니티)
@@ -272,6 +275,13 @@ def test_pairs_from_a_single_source_are_not_hot_issues(fake_llm):
     assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
 
 
+def test_issue_covered_by_only_two_outlets_is_not_hot(fake_llm):
+    m = lambda i, src: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
+    metas = [m(1, "데이터넷"), m(2, "아이티데일리")]                       # 보도자료를 두 매체가 받아쓴 경우 등
+    text, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, DAY)
+    assert digest.MIN_SOURCES == 3 and "여러 매체가 함께 다룬 이슈가 없습니다" in text
+
+
 def test_hot_issues_rank_by_number_of_outlets_and_are_capped(fake_llm, monkeypatch):
     """함께 다룬 매체가 많은 이슈가 먼저(기사 수가 많아도 한 매체 위주면 뒤로), 최대 DIGEST_MAX_ISSUES개."""
     monkeypatch.setattr(config, "DIGEST_MAX_ISSUES", 2)
@@ -282,9 +292,9 @@ def test_hot_issues_rank_by_number_of_outlets_and_are_capped(fake_llm, monkeypat
                           "summary": "AI 설명", "ai_related": True})
             v = np.zeros(4); v[k] = 1; v[(k + 1) % 4] = 0.01 * j
             rows.append(v)
-    issue(0, ["AI TIMES", "AI TIMES", "AI TIMES", "인공지능신문"])        # 기사 4건, 매체 2곳
-    issue(1, ["AI TIMES", "데이터넷", "바이라인네트워크"])                 # 기사 3건, 매체 3곳 → 1등
-    issue(2, ["AI포스트", "IT조선"])                                    # 기사 2건, 매체 2곳 → 잘림
+    issue(0, ["AI TIMES", "AI TIMES", "AI TIMES", "인공지능신문", "테크42"])   # 기사 5건, 매체 3곳
+    issue(1, ["AI TIMES", "데이터넷", "바이라인네트워크", "IT조선"])       # 기사 4건, 매체 4곳 → 1등
+    issue(2, ["AI포스트", "IT조선", "데이터넷"])                         # 기사 3건, 매체 3곳 → 잘림
     text, used = digest.period_message(metas, np.array(rows), {m["url"] for m in metas}, DAY)
     assert text.index("*이슈1") < text.index("*이슈0") and "*이슈2" not in text and "3. *" not in text
     assert {m["url"] for m in metas} == set(used)                     # 잘린 이슈도 다룬 것으로 기록(다음 게시에 다시 나오지 않음)
