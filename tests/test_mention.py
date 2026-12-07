@@ -22,3 +22,30 @@ def test_special_mentions_and_channel_pings_are_removed_from_the_question():
     from app import strip_mention
     assert strip_mention("<@U0CLZ4FLRDE> <!channel> 엔비디아 소식 <!here> <!everyone>") == "엔비디아 소식"
     assert strip_mention("<!subteam^S123|@팀> 공모전") == "공모전"
+
+
+def test_background_refresh_holds_the_model_lock_and_survives_errors(monkeypatch):
+    import threading
+    import app
+    seen = {"locked": [], "calls": 0}
+    sem = threading.Semaphore(1)
+
+    def fake_refresh_all():
+        seen["calls"] += 1
+        seen["locked"].append(not sem.acquire(blocking=False))        # 갱신 중에는 질문 처리와 같은 잠금을 쥐고 있어야 한다
+        if seen["calls"] == 1:
+            raise RuntimeError("네트워크 오류")                         # 한 번 실패해도 다음 주기에 다시 시도한다
+        return {"news": (True, "소식 3건")}
+    ticks = iter([None, None, KeyboardInterrupt])
+
+    def fake_sleep(_):
+        nxt = next(ticks)
+        if nxt is KeyboardInterrupt:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(app.indexer, "refresh_all", fake_refresh_all)
+    monkeypatch.setattr(app.time, "sleep", fake_sleep)
+    try:
+        app.refresh_loop(sem, interval_sec=1)
+    except KeyboardInterrupt:
+        pass
+    assert seen["calls"] == 2 and seen["locked"] == [True, True]

@@ -51,6 +51,19 @@ def _duplicate(key: str) -> bool:
     return False
 
 
+def refresh_loop(sem, interval_sec: int = 300) -> None:
+    """자료 갱신을 질문과 별개로 미리 해 둔다. 안 그러면 갱신 주기(기본 60분)가 지난 뒤 첫 질문이 임베딩이 끝날 때까지 기다린다.
+    모델을 같이 쓰므로 질문 처리와 같은 잠금(sem)을 잡고, 갱신이 필요한 채널만 갱신한다."""
+    while True:
+        time.sleep(interval_sec)
+        try:
+            with sem:
+                for name, (ok, msg) in indexer.refresh_all().items():
+                    log.info("정기 갱신 %s: %s", name, msg if ok else f"실패 - {msg}")
+        except Exception:
+            log.exception("정기 갱신 실패")
+
+
 def prune_checkpoints() -> None:
     """체크포인트 DB가 TTL(7일) 동안 한 번도 쓰이지 않았다면 모든 스레드가 만료된 것이므로 삭제한다."""
     p = config.CHECKPOINT_DB
@@ -172,6 +185,7 @@ def main() -> int:
         banner = testmode.banner()
         log.warning(banner)
         print(banner)
+    threading.Thread(target=refresh_loop, args=(_sem,), daemon=True, name="index-refresh").start()
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
