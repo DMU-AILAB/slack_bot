@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from src import config
 from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
 from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, section_text
-from src.contest.query import KINDS, ContestQuery, analyze, find_title
+from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions
 from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item
 from src.rag import state
 from src.rag.store import get_store
@@ -194,6 +194,8 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
         note = "\n".join(x for x in (note, extra) if x)
         by_prize = bool(n_amt)
 
+    if skipped := ignored_conditions(question):
+        note = "\n".join(x for x in (note, f"※ {' · '.join(skipped)} 조건은 자료에서 확인할 수 없어 걸러내지 못했습니다. 공고마다 대상을 확인해 주세요.") if x)
     order_label = "상금 높은순" if by_prize else "지난 공고 먼저(최근순)" if cq.include_closed else "마감 임박순"
     order = "given" if by_prize else "past_first" if cq.include_closed else "deadline"
     return _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items)}건*  · {order_label}",

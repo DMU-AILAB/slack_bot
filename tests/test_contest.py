@@ -180,3 +180,9 @@ def test_recent_uploads_are_the_new_intent():
     from src.contest.query import analyze
     for q in ("최근 올라온 공모전 보여줘", "방금 올라온 공모전", "새로 올라온 공모전"):
         assert analyze(q, date(2026, 12, 7)).intent == "new", q
+
+
+def test_unsupported_conditions_are_named_instead_of_silently_ignored():
+    from src.contest.query import ignored_conditions
+    assert ignored_conditions("외국인도 되는 공모전") == ["외국인"] and ignored_conditions("무료로 참가하는 온라인 공모전") == ["무료", "온라인/오프라인"]
+    assert ignored_conditions("서울에서 열리는 대회") == ["지역"] and ignored_conditions("대학생 영상 공모전") == []

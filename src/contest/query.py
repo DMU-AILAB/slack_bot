@@ -128,6 +128,15 @@ def detect_facets(q: str) -> dict:
     return f
 
 
+_UNFILTERED = [("외국인", r"외국인|해외\s*거주"), ("무료", r"무료|참가비\s*없"), ("개인 참가", r"혼자|개인\s*(?:으로|참가|전)"), ("온라인/오프라인", r"온라인|오프라인|비대면|대면"),
+               ("지역", r"서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주|수도권")]
+
+
+def ignored_conditions(q: str) -> list[str]:
+    """질문에 있지만 이 봇이 공고에서 걸러 내지 못하는 조건. 조용히 무시하면 조건이 적용된 결과로 오해하므로 답에 밝힌다."""
+    return [name for name, rx in _UNFILTERED if re.search(rx, q)]
+
+
 def clean_topic(q: str) -> str:
     t = _STOP.sub(" ", norm_text(q))
     t = re.sub(r"[을를이가은는에서의도로]\s+", " ", t + " ")
