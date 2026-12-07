@@ -23,9 +23,6 @@ evals/results/
 .clasp.json
 # deploy.sh 가 app_script/*.gs 를 복사해 만든 사본(원본은 app_script/*.gs)
 app_script/projects/*/*.gs
-# 하나로 합치기 전의 뉴스 프로젝트 폴더(스크립트 ID가 들어 있음, 합친 뒤 정리)
-app_script/projects/aitimes_com/
-app_script/projects/aitimes_kr/
 
 # ===== 올리면 안 되는 문서 =====
 # NAS 접속 정보(비밀번호 포함)
