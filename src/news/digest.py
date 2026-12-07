@@ -29,7 +29,7 @@ from src.rag.store import get_store
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-MAX_LOOKBACK_H = 72          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 저녁 → 월요일 아침이 약 63시간)
+MAX_LOOKBACK_H = 80          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 09:20 → 월요일 09:20이 72시간, 늦게 따라잡는 게시 2시간 + 여유)
 RETRY_SEC = 600
 
 

@@ -195,3 +195,11 @@ def test_summary_is_capped_to_two_sentences_and_about_180_chars():
     long_one = "가나라 " * 80
     out = cap_summary(long_one)
     assert len(out) <= 181 and out.endswith("…")
+
+
+def test_issue_link_goes_to_the_article_that_matches_the_summary():
+    from src.news.flow import best_matching_item
+    items = [{"title": "Show GN: Idiolect – 맥 음성 입력기", "url": "https://x/idiolect", "excerpt": "오른쪽 Option 키를 누르고 말하면 입력"},
+             {"title": "MS, 1시간 음성을 6초 만에 텍스트로", "url": "https://x/ms", "excerpt": "마이크로소프트가 음성 변환 모델을 공개했다"}]
+    assert best_matching_item("마이크로소프트가 1시간 음성을 6초 만에 텍스트로 바꾸는 모델을 공개했습니다", items)["url"] == "https://x/ms"
+    assert best_matching_item("", items)["url"] == "https://x/idiolect"                         # 근거가 없으면 원래 순서

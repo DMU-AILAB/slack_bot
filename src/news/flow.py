@@ -174,6 +174,15 @@ def _summarize_cluster(items: list[dict]) -> tuple[str, str]:
     return grounded_title(title, items), grounded_summary(summary, items)
 
 
+def best_matching_item(text: str, items: list[dict]) -> dict:
+    """요약 문장과 낱말이 가장 많이 겹치는 기사. 의미가 비슷할 뿐 다른 글이 같은 묶음에 들어와도(예: MS 음성 모델과 맥 음성 입력기)
+    링크가 요약 내용의 기사로 가게 한다. 동점이면 원래 순서(최신·다른 매체 우선)를 따른다."""
+    mine = _words(text)
+    if not mine or not items:
+        return items[0]
+    return max(items, key=lambda it: len(mine & _words(f"{it['title']} {it.get('excerpt', '')}")))
+
+
 def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max: int | None = None,
                   budget_sec: float | None = None, show_meta: bool = True, link_style: str = "titles",
                   max_model: int | None = None) -> tuple[list[str], list[dict]]:
@@ -203,7 +212,8 @@ def render_issues(top: list, metas: list[dict], numbered: bool = True, fetch_max
         prefix = f"{rank}. " if numbered else ""
         if link_style == "inline":
             text = (escape_slack(summary) or escape_slack(items[0]["title"])).replace("|", "/")
-            blocks.append(f"{prefix}*{escape_slack(title)}*\n   <{items[0]['url']}|{text}>")
+            target = best_matching_item(summary or title, items)       # 요약 내용과 가장 많이 겹치는 기사로 연결(묶음에 섞인 다른 글로 가지 않게)
+            blocks.append(f"{prefix}*{escape_slack(title)}*\n   <{target['url']}|{text}>")
         else:
             links = " · ".join(f"<{it['url']}|{_clip(escape_slack(it['title']), 40)}>" for it in items[:3])
             meta = f"  (기사 {c.n_articles}건 · {srcs})" if show_meta else ""      # 정기 게시는 깔끔하게 빼고 기사 수는 스레드에 둔다
