@@ -51,6 +51,20 @@ def _duplicate(key: str) -> bool:
     return False
 
 
+WARM_QUESTIONS = ("최근 7일 중요한 이슈 3가지", "이번 주 중요한 이슈 3가지")      # 자주 묻는 이슈 요약: 미리 만들어 두면 첫 질문도 바로 답한다
+
+
+def warm_news_cache(sem) -> None:
+    """이슈 요약(모델을 여러 번 불러 15~70초)을 미리 만든다. 질문마다 잠금을 풀었다 잡아, 그 사이에 들어온 질문이 오래 기다리지 않게 한다."""
+    from src.news import flow as news_flow
+    for q in WARM_QUESTIONS:
+        try:
+            with sem:
+                news_flow.answer(q, kst_today())
+        except Exception:
+            log.exception("이슈 요약 미리 만들기 실패: %s", q)
+
+
 def refresh_loop(sem, interval_sec: int = 300) -> None:
     """자료 갱신을 질문과 별개로 미리 해 둔다. 안 그러면 갱신 주기(기본 60분)가 지난 뒤 첫 질문이 임베딩이 끝날 때까지 기다린다.
     모델을 같이 쓰므로 질문 처리와 같은 잠금(sem)을 잡고, 갱신이 필요한 채널만 갱신한다."""
@@ -58,8 +72,11 @@ def refresh_loop(sem, interval_sec: int = 300) -> None:
         time.sleep(interval_sec)
         try:
             with sem:
-                for name, (ok, msg) in indexer.refresh_all().items():
+                done = indexer.refresh_all()
+                for name, (ok, msg) in done.items():
                     log.info("정기 갱신 %s: %s", name, msg if ok else f"실패 - {msg}")
+            if "news" in done:                              # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
+                warm_news_cache(sem)
         except Exception:
             log.exception("정기 갱신 실패")
 
@@ -186,6 +203,7 @@ def main() -> int:
         log.warning(banner)
         print(banner)
     threading.Thread(target=refresh_loop, args=(_sem,), daemon=True, name="index-refresh").start()
+    threading.Thread(target=lambda: (time.sleep(20), warm_news_cache(_sem)), daemon=True, name="news-warm").start()
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관

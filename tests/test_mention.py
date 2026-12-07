@@ -49,3 +49,21 @@ def test_background_refresh_holds_the_model_lock_and_survives_errors(monkeypatch
     except KeyboardInterrupt:
         pass
     assert seen["calls"] == 2 and seen["locked"] == [True, True]
+
+
+def test_warm_news_cache_runs_each_question_under_the_lock_and_survives_a_failure(monkeypatch):
+    import threading
+    import app
+    from src.news import flow as news_flow
+    sem = threading.Semaphore(1)
+    seen = []
+
+    def fake_answer(q, today=None):
+        seen.append((q, not sem.acquire(blocking=False)))           # 실행 중에는 잠금을 쥐고 있어야 하고
+        if len(seen) == 1:
+            raise RuntimeError("모델 오류")                            # 하나가 실패해도 다음 질문은 이어서
+        return "답", []
+    monkeypatch.setattr(news_flow, "answer", fake_answer)
+    app.warm_news_cache(sem)
+    assert [q for q, _ in seen] == list(app.WARM_QUESTIONS) and all(locked for _, locked in seen)
+    assert sem.acquire(blocking=False)                               # 끝난 뒤에는 잠금이 풀려 있다
