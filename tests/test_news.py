@@ -232,3 +232,9 @@ def test_model_title_with_a_made_up_word_is_replaced_by_the_headline():
              {"title": "오픈AI 매출 부진에 글로벌 AI주 급락", "excerpt": "투자 심리가 위축됐다."}]
     assert grounded_title("오픈AI 매출 정체, 투자 심기찬감", items) == "오픈AI, 연환산 매출 500억달러서 두달째 정체"      # 기사에 없는 낱말 → 기사 제목
     assert grounded_title("오픈AI 매출 정체", items) == "오픈AI 매출 정체"                                         # 모두 기사에 있는 낱말이면 그대로
+
+
+def test_headline_with_an_unpaired_single_quote_from_the_source_is_cleaned():
+    from src.news.flow import short_headline
+    assert short_headline("AI 브라우저' 어사이드, 80억 시드 투자 유치...YC 후속 투자") == "AI 브라우저 어사이드, 80억 시드 투자 유치"
+    assert short_headline("'큐원4' 공개...노트북서 구동") == "'큐원4' 공개"                                  # 짝이 맞으면 그대로

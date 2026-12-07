@@ -83,8 +83,9 @@ def _balance_quotes(text: str) -> str:
     for o, c in (("“", "”"), ("‘", "’"), ("「", "」")):
         if text.count(o) > text.count(c):
             text = text.replace(o, "", text.count(o) - text.count(c))
-    if text.count('"') % 2:
-        text = text.replace('"', "", 1)
+    for q in ('"', "'"):                                  # 원본 제목부터 짝이 안 맞는 경우("AI 브라우저' 어사이드")도 정리
+        if text.count(q) % 2:
+            text = text.replace(q, "", 1)
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
