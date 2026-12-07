@@ -59,7 +59,10 @@ def prune_checkpoints() -> None:
         log.info("만료된 체크포인트 DB 삭제")
 
 
-def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts: str, ack_ts: str) -> None:
+def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts: str, ack_ts: str,
+           post_ts: str | None = ...) -> None:
+    """thread_ts는 대화 상태를 구분하는 키, post_ts는 답을 달 스레드(None이면 스레드 없이 채널에 이어 씀). 생략하면 둘이 같다."""
+    post_ts = thread_ts if post_ts is ... else post_ts
     thread_id = f"{channel}:{thread_ts}"
     uh = user_hash(user)
     cfg = run_config(None, None, uh, thread_id)
@@ -69,18 +72,18 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
         resume = False
         if snap.next and snap.values.get("pending") and snap.values.get("user_hash") != uh:
             # 승인 대기 중인 요청은 요청한 사람만 승인·거부할 수 있다(다른 사람의 말은 무시하고 안내만)
-            slack_io.post_answer(client, channel, thread_ts, ack_ts, "이 승인 요청은 요청하신 분만 승인하거나 거부할 수 있습니다.")
+            slack_io.post_answer(client, channel, post_ts, ack_ts, "이 승인 요청은 요청하신 분만 승인하거나 거부할 수 있습니다.")
             return
         if snap.next:  # 되묻기·승인으로 멈춰 있는 스레드
             created = datetime.fromisoformat(snap.created_at) if snap.created_at else None
             age = (datetime.now(timezone.utc) - created).total_seconds() / 60 if created else 0
             if age > config.PENDING_TTL_MIN:
-                slack_io.post_answer(client, channel, thread_ts, ack_ts, slack_io.MSG_EXPIRED)
+                slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_EXPIRED)
                 graph.update_state(cfg, {"answer": None}, as_node="format")  # 대기 종료
                 return
             resume = True
         inp = Command(resume=text) if resume else {"question": text, "user_hash": uh, "today": kst_today().isoformat(),
-                                                    "slack_channel": channel, "slack_thread": thread_ts}
+                                                    "slack_channel": channel, "slack_thread": post_ts or ts}
         interrupt_text = None
         for update in graph.stream(inp, cfg, stream_mode="updates"):
             for node, val in update.items():
@@ -89,17 +92,17 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
                 else:
                     progress.update(node)
         if interrupt_text:
-            slack_io.post_answer(client, channel, thread_ts, ack_ts, interrupt_text)
+            slack_io.post_answer(client, channel, post_ts, ack_ts, interrupt_text)
             return
         answer = graph.get_state(cfg).values.get("answer") or "답변을 만들지 못했습니다."
-        slack_io.post_answer(client, channel, thread_ts, ack_ts, answer)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, answer)
         log.info("처리 완료 user=%s q=%s", uh, short_q(text))
     except llm.LLMUnavailable:
         log.warning("Ollama 연결 실패 user=%s", uh)
-        slack_io.post_answer(client, channel, thread_ts, ack_ts, slack_io.MSG_OLLAMA_DOWN)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_OLLAMA_DOWN)
     except Exception:
         log.exception("처리 실패 user=%s q=%s", uh, short_q(text))
-        slack_io.post_answer(client, channel, thread_ts, ack_ts, slack_io.MSG_ERROR)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_ERROR)
 
 
 def main() -> int:
@@ -135,14 +138,19 @@ def main() -> int:
             return
         channel, user, ts = event["channel"], event["user"], event["ts"]
         thread_ts = event.get("thread_ts") or ts
+        dm_flat = event.get("channel_type") == "im" and not event.get("thread_ts")
+        if dm_flat:                    # DM의 최상위 메시지는 스레드를 만들지 않고 DM 하나를 한 대화로 이어 간다('그럼 첫 번째 시상은?'이 앞 답을 이어받도록)
+            thread_ts, post_ts = "dm", None
+        else:
+            post_ts = thread_ts
         with _wait_lock:
             _waiting += 1
             pos = _waiting
         first = slack_io.MSG_READING if pos == 1 else slack_io.MSG_QUEUED.format(n=pos - 1)
-        ack = client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=first)
+        ack = client.chat_postMessage(channel=channel, text=first, **({"thread_ts": post_ts} if post_ts else {}))
         try:
             with _sem:
-                handle(graph, client, channel, user, text, ts, thread_ts, ack["ts"])
+                handle(graph, client, channel, user, text, ts, thread_ts, ack["ts"], post_ts)
         finally:
             with _wait_lock:
                 _waiting -= 1

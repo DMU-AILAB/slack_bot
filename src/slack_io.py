@@ -61,13 +61,13 @@ def split_message(text: str, limit: int = config.MAX_CHARS_PER_MESSAGE) -> list[
     return fixed
 
 
-def post_answer(client, channel: str, thread_ts: str, ack_ts: str, text: str) -> None:
-    """첫 조각은 '읽는 중…' 메시지를 교체하고, 나머지는 같은 스레드에 이어서 보낸다."""
+def post_answer(client, channel: str, thread_ts: str | None, ack_ts: str, text: str) -> None:
+    """첫 조각은 '읽는 중…' 메시지를 교체하고, 나머지는 같은 스레드에(thread_ts가 None이면 채널에 이어서) 보낸다."""
     parts = split_message(text)
     opts = dict(unfurl_links=False, unfurl_media=False)
     client.chat_update(channel=channel, ts=ack_ts, text=parts[0], **opts)
     for p in parts[1:]:
-        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=p, **opts)
+        client.chat_postMessage(channel=channel, text=p, **({"thread_ts": thread_ts} if thread_ts else {}), **opts)
 
 
 class Progress:

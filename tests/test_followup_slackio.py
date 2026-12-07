@@ -44,3 +44,25 @@ def test_demonstrative_followup_does_not_hijack_new_topics_or_ambiguous_lists():
     assert followup.resolve("그럼 이 공모전 시상 내역은?", "contest", TWO) is None         # 여러 건이면 어느 것인지 모호(순서로 말해야 함)
     assert followup.resolve("그럼 두 번째 공고 시상은?", "contest", TWO) == ("contest", "선봄 AI 박람회 시상은?")   # 순서 지시는 그대로 동작
     assert followup.resolve("그럼 이 공모전 시상 내역은?", None, None) is None
+
+
+def test_post_answer_without_thread_posts_continuation_in_the_channel():
+    """DM 최상위 대화는 스레드 없이 이어 쓴다: 긴 답의 나머지 조각에 thread_ts를 붙이지 않는다."""
+    from src import slack_io
+
+    class Fake:
+        def __init__(self):
+            self.updates, self.posts = [], []
+
+        def chat_update(self, **kw):
+            self.updates.append(kw)
+
+        def chat_postMessage(self, **kw):
+            self.posts.append(kw)
+    long_text = "\n\n".join(f"문단 {i} " + "가" * 900 for i in range(8))
+    c = Fake()
+    slack_io.post_answer(c, "D1", None, "111.1", long_text)
+    assert len(c.updates) == 1 and c.posts and all("thread_ts" not in p for p in c.posts)
+    c2 = Fake()
+    slack_io.post_answer(c2, "C1", "222.2", "111.1", long_text)
+    assert c2.posts and all(p["thread_ts"] == "222.2" for p in c2.posts)
