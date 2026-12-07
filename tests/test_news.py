@@ -78,7 +78,7 @@ def test_topic_answer_is_assembled_by_code_without_the_model(monkeypatch):
             (doc(2, "[AI카툰] 로봇 만평", "만평"), 0.31), (doc(3, "먼 기사", "관련 없음"), 0.9)]
     store = NS(similarity_search_with_score=lambda *a, **k: hits)
     monkeypatch.setattr(flow, "get_store", lambda name: store)
-    monkeypatch.setattr(flow, "_footer", lambda nq: "_푸터_")
+    monkeypatch.setattr(flow, "_footer", lambda nq, lib=None: "_푸터_")
     monkeypatch.setattr(llm, "generate", lambda *a, **k: (_ for _ in ()).throw(AssertionError("모델을 부르면 안 된다")))
     from datetime import datetime
     from src.common.text import KST
@@ -101,8 +101,8 @@ def test_year_and_last_month_are_windows_not_topics():
 
 def test_window_before_collection_gets_a_notice_instead_of_unrelated_articles(monkeypatch):
     from src.news import flow
-    monkeypatch.setattr(flow, "_earliest_epoch", lambda *a: 1_774_000_000)       # 2026-03 무렵
-    monkeypatch.setattr(flow, "_footer", lambda nq: "_푸터_")
+    monkeypatch.setattr(flow, "library_info", lambda *a: flow.NS(first=1_774_000_000, last_by_source={}, last=0))       # 2026-03 무렵부터 수집
+    monkeypatch.setattr(flow, "_footer", lambda nq, lib=None: "_푸터_")
     text, shown = flow.answer("작년 AI 소식 알려줘", date(2026, 12, 6))
     assert "작년 기사는 자료에 없습니다" in text and "부터입니다" in text and shown == []
 
@@ -139,7 +139,7 @@ def test_issue_answers_are_reused_until_the_data_refreshes(monkeypatch):
     from src.news import flow
     flow._ISSUE_CACHE.clear()
     calls = []
-    monkeypatch.setattr(flow, "_compute_issues", lambda nq: (calls.append(1) or ("답", [{"id": "u", "title": "t", "url": "u"}])))
+    monkeypatch.setattr(flow, "_compute_issues", lambda nq, lib=None: (calls.append(1) or ("답", [{"id": "u", "title": "t", "url": "u"}])))
     refreshed = [datetime(2026, 12, 7, 9, 0)]
     monkeypatch.setattr(flow.state, "last_refresh", lambda name: refreshed[0])
     nq = analyze("이번 주 중요한 이슈 3가지", TODAY)
@@ -311,3 +311,24 @@ def test_model_failure_falls_back_to_a_clean_article_sentence(monkeypatch):
     items = [{"title": "MS, 음성 모델 공개...6초 만에 받아쓰기", "source_name": "AI TIMES", "published_epoch": 1,
               "excerpt": "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했습니다. 기존 모델보다 정확하다."}]
     assert flow._summarize_cluster(items) == ("MS, 음성 모델 공개", "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다.")
+
+
+def test_one_answer_reads_the_whole_article_store_only_once(monkeypatch):
+    from datetime import date
+    from src.news import flow
+    full_reads = []
+
+    class Store:
+        def get(self, where=None, include=None):
+            if where is not None:
+                return {"metadatas": [], "embeddings": []}             # 기간 조건 검색: 해당 기간 기사 없음
+            full_reads.append(1)                                       # 조건 없이 전체를 읽은 횟수
+            return {"metadatas": [{"source_name": "AI TIMES", "published_epoch": 1_796_000_000 + k, "title": "t", "url": f"u{k}"} for k in range(6)],
+                    "embeddings": None}
+
+        def similarity_search_with_score(self, *a, **k):
+            return []
+    monkeypatch.setattr(flow, "get_store", lambda name: Store())
+    flow.answer("양자컴퓨터 관련 소식", date(2026, 12, 7))                     # 결과 없음 → 안내 + 꼬리말
+    flow.answer("오늘 이슈", date(2026, 12, 7))                               # 기간 내 기사 없음 → 최근 기사 날짜 안내 + 꼬리말
+    assert len(full_reads) == 2                                            # 질문마다 한 번

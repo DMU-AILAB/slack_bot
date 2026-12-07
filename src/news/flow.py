@@ -29,15 +29,29 @@ def _fmt_day(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime("%m/%d") if epoch else "?"
 
 
-def _footer(nq: NewsQuery) -> str:
-    """근거 기간과 매체별 마지막 기사일. 수집이 멈춘 매체가 보이도록 한다."""
-    metas = get_store("news").get(include=["metadatas"])["metadatas"]
-    last: dict[str, int] = {}
+def library_info(min_per_day: int = 5) -> NS:
+    """저장된 기사 전체를 한 번 읽어 답변 보조 정보를 만든다. 질문 하나에 한 번만 부른다.
+    first: 수집이 본격적으로 시작된 날(하루 min_per_day건 이상 쌓인 첫날)의 0시. 처음에 섞여 든 오래된 기사 몇 건은 기준으로 삼지 않는다.
+    last_by_source: 매체별 마지막 기사 시각(수집이 멈춘 매체가 보이도록). last: 전체 마지막 기사 시각."""
+    metas = get_store("news").get(include=["metadatas"])["metadatas"] or []
+    last_by_source: dict[str, int] = {}
+    per_day: Counter = Counter()
     for m in metas:
-        s = m.get("source_name", "")
-        last[s] = max(last.get(s, 0), int(m.get("published_epoch", 0)))
+        e = int(m.get("published_epoch", 0) or 0)
+        src = m.get("source_name", "")
+        last_by_source[src] = max(last_by_source.get(src, 0), e)
+        if e:
+            per_day[datetime.fromtimestamp(e, KST).date()] += 1
+    days = sorted(d for d, n in per_day.items() if n >= min_per_day)
+    first = int(datetime.combine(days[0], datetime.min.time(), KST).timestamp()) if days else 0
+    return NS(first=first, last_by_source=last_by_source, last=max(last_by_source.values(), default=0))
+
+
+def _footer(nq: NewsQuery, lib: NS | None = None) -> str:
+    """근거 기간과 매체별 마지막 기사일. 수집이 멈춘 매체가 보이도록 한다."""
+    lib = lib or library_info()
     t = state.last_refresh("news")
-    srcs = " · ".join(f"{s} {_fmt_day(e)}" for s, e in sorted(last.items()))
+    srcs = " · ".join(f"{s} {_fmt_day(e)}" for s, e in sorted(lib.last_by_source.items()))
     return (f"_📚 근거 기간 {nq.since:%m/%d}~{nq.until:%m/%d} · 마지막 갱신 {t.strftime('%m/%d %H:%M') if t else '확인 불가'}"
             f" · 매체별 마지막 기사 {srcs}_")
 
@@ -295,20 +309,14 @@ ISSUE_CACHE_TTL_SEC = 20 * 60
 ISSUE_CACHE_MAX = 16
 
 
-def _last_article_day(metas: list[dict] | None = None) -> str:
-    metas = metas if metas is not None else (get_store("news").get(include=["metadatas"])["metadatas"] or [])
-    last = max((int(m.get("published_epoch", 0)) for m in metas), default=0)
-    return _fmt_day(last) if last else ""
-
-
-def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
+def answer_issues(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]]:
     """이슈 요약은 모델을 여러 번 불러 15~70초가 걸리고 봇은 한 번에 한 질문만 처리하므로, 같은 기간·개수의 답은 자료가 갱신되기 전까지 잠시 재사용한다."""
     t = state.last_refresh("news")
     key = (nq.since.date(), nq.until.date(), nq.top_n, t.timestamp() if t else 0)
     hit = _ISSUE_CACHE.get(key)
     if hit and time.time() - hit[0] < ISSUE_CACHE_TTL_SEC:
         return hit[1], hit[2]
-    text, shown = _compute_issues(nq)
+    text, shown = _compute_issues(nq, lib)
     if shown:
         if len(_ISSUE_CACHE) >= ISSUE_CACHE_MAX:
             _ISSUE_CACHE.pop(min(_ISSUE_CACHE, key=lambda k: _ISSUE_CACHE[k][0]))
@@ -316,26 +324,26 @@ def answer_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
     return text, shown
 
 
-def _compute_issues(nq: NewsQuery) -> tuple[str, list[dict]]:
+def _compute_issues(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]]:
     store = get_store("news")
     where = {"$and": [{"published_epoch": {"$gte": int(nq.since.timestamp())}},
                       {"published_epoch": {"$lte": int(nq.until.timestamp())}}, {"ai_related": True}]}
     got = store.get(where=where, include=["embeddings", "metadatas", "documents"])
     metas, emb = got["metadatas"], got["embeddings"]
     if metas is None or len(metas) == 0:
-        last = _last_article_day()
-        hint = f" 가장 최근 기사는 {last}입니다. '최근 3일 이슈'나 '이번 주 소식'으로 물어보세요." if last else ""
-        return f"{nq.label} 기간({nq.since:%m/%d}~{nq.until:%m/%d})의 기사를 자료에서 찾지 못했습니다.{hint}\n{_footer(nq)}", []
+        lib = lib or library_info()
+        hint = f" 가장 최근 기사는 {_fmt_day(lib.last)}입니다. '최근 3일 이슈'나 '이번 주 소식'으로 물어보세요." if lib.last else ""
+        return f"{nq.label} 기간({nq.since:%m/%d}~{nq.until:%m/%d})의 기사를 자료에서 찾지 못했습니다.{hint}\n{_footer(nq, lib)}", []
     keep = [i for i, m in enumerate(metas) if indexer.is_news_title(m.get("title", ""))]      # 만평·서평 같은 고정 코너는 이슈에서 뺀다
     metas, emb = [metas[i] for i in keep], np.array(emb)[keep]
     if not keep:
-        return f"{nq.label} 기간의 기사를 자료에서 찾지 못했습니다.\n{_footer(nq)}", []
+        return f"{nq.label} 기간의 기사를 자료에서 찾지 못했습니다.\n{_footer(nq, lib)}", []
     labels = cl.cluster_embeddings(emb)
     top = cl.rank_clusters(labels, metas, time.time(), nq.top_n)
 
     blocks, shown, _ = render_issues(top, metas)
     head = f"*{nq.label} 중요한 이슈 {len(top)}가지*  (선정 기준: 기사 수 · 매체 수 · 최신성)"
-    return "\n\n".join([head, *blocks, _footer(nq)]), shown
+    return "\n\n".join([head, *blocks, _footer(nq, lib)]), shown
 
 
 # ---------------------------------------------------------------- 주제 검색형
@@ -357,7 +365,7 @@ def _topic_match(topic: str, meta: dict, dist: float) -> bool:
     return any(w in text for w in words)
 
 
-def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
+def answer_topic(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]]:
     """주제 관련 기사 목록. 코드가 근거 기사(제목·링크·매체·날짜·설명 첫 문장)를 그대로 늘어놓고 모델은 쓰지 않는다.
     (모델에게 정리를 맡기면 인용 번호가 어긋나고 없는 항목을 지어내는 일이 있었다.)"""
     store = get_store("news")
@@ -378,7 +386,7 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
 
     if not res:
         what = f"{nq.source} " if nq.source else ""
-        return f"{what}'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq)}".replace("'' ", ""), []
+        return f"{what}'{nq.topic}' 관련 기사를 {nq.label} 자료에서 찾지 못했습니다.\n{_footer(nq, lib)}".replace("'' ", ""), []
     lines, shown = [], []
     for d, _ in res:
         m = d.metadata
@@ -392,25 +400,13 @@ def answer_topic(nq: NewsQuery) -> tuple[str, list[dict]]:
         title = f"*{nq.source + ' ' if nq.source else ''}'{nq.topic}' 관련 소식 {len(res)}건* ({nq.label}, 관련도 순)"
     else:
         title = f"*{nq.source} 최근 기사 {len(res)}건* ({nq.label}, 최신순)"
-    txt = title + "\n" + "\n".join(lines) + f"\n{_footer(nq)}"
+    txt = title + "\n" + "\n".join(lines) + f"\n{_footer(nq, lib)}"
     return txt, shown
-
-
-def _earliest_epoch(min_per_day: int = 5) -> int:
-    """수집이 본격적으로 시작된 날(하루 5건 이상 쌓인 첫날)의 0시. 처음에 섞여 든 오래된 기사 몇 건은 기준으로 삼지 않는다."""
-    metas = get_store("news").get(include=["metadatas"])["metadatas"] or []
-    per_day: dict[str, int] = {}
-    for m in metas:
-        if m.get("published_epoch"):
-            d = datetime.fromtimestamp(int(m["published_epoch"]), KST).strftime("%Y-%m-%d")
-            per_day[d] = per_day.get(d, 0) + 1
-    days = sorted(d for d, n in per_day.items() if n >= min_per_day)
-    return int(datetime.strptime(days[0], "%Y-%m-%d").replace(tzinfo=KST).timestamp()) if days else 0
 
 
 def answer(question: str, today: date | None = None) -> tuple[str, list[dict]]:
     nq = analyze(question, today or kst_today())
-    first = _earliest_epoch()
-    if first and nq.until.timestamp() < first:            # 수집을 시작하기 전 기간이면 엉뚱한 기사를 대신 보여 주지 않는다
-        return (f"{nq.label} 기사는 자료에 없습니다. 수집된 기사는 {_fmt_day(first)}부터입니다.\n{_footer(nq)}"), []
-    return answer_topic(nq) if nq.kind == "topic" else answer_issues(nq)
+    lib = library_info()                                  # 저장된 기사 전체는 여기서 한 번만 읽고 아래에서 함께 쓴다
+    if lib.first and nq.until.timestamp() < lib.first:    # 수집을 시작하기 전 기간이면 엉뚱한 기사를 대신 보여 주지 않는다
+        return (f"{nq.label} 기사는 자료에 없습니다. 수집된 기사는 {_fmt_day(lib.first)}부터입니다.\n{_footer(nq, lib)}"), []
+    return answer_topic(nq, lib) if nq.kind == "topic" else answer_issues(nq, lib)
