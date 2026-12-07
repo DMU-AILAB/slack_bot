@@ -156,7 +156,7 @@ def cap_summary(text: str, max_sentences: int = 2, limit: int = 180) -> str:
     """요약이 기사 설명을 통째로 베낀 긴 글이 되지 않도록 최대 2문장·약 180자로 자른다(문장 경계에서)."""
     text = re.sub(r"\s+", " ", text or "").strip()
     out = ""
-    for sent in re.split(r"(?<=[.!?다요])\s+", text)[:max_sentences]:
+    for sent in re.split(r"(?<=[.!?])\s+", text)[:max_sentences]:          # 문장 끝은 마침표·물음표·느낌표로만 본다('모델보다 단어…'의 '다'에서 자르지 않게)
         if out and len(out) + len(sent) + 1 > limit:
             break
         out = f"{out} {sent}".strip()

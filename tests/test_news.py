@@ -247,3 +247,11 @@ def test_summary_endings_are_turned_into_plain_news_style():
     assert plain_tone("목표를 낮춥니다. 지원하고 있습니다.") == "목표를 낮춘다. 지원하고 있다."
     assert plain_tone("집중한다는 내용입니다.") == "집중한다는 내용이다." and plain_tone("변화가 예상됩니다") == "변화가 예상된다"
     assert plain_tone("이미 공개했다. 아니다.") == "이미 공개했다. 아니다."                                   # 한다체는 그대로
+
+
+def test_cap_does_not_cut_inside_a_sentence_at_a_word_ending_in_da():
+    from src.news.flow import cap_summary
+    t = "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 모델을 공개했다. 기존 모델보다 단어 오류율이 줄었다."
+    assert cap_summary(t) == t                                                       # '모델보다'의 '다'는 문장 끝이 아니다
+    long2 = "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 AI 모델을 공개했다. " + "기존 모델보다 " + "오류율이 크게 줄었고 " * 12 + "속도도 빨라졌다."
+    assert cap_summary(long2) == "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 AI 모델을 공개했다."   # 길면 두 번째 문장을 통째로 뺀다
