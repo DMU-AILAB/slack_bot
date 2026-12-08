@@ -76,8 +76,10 @@ NEWS_TOP_N, NEWS_MAX_N = 3, 5
 CLUSTER_DISTANCE_THRESHOLD = 0.35      # 이야기 단위로 묶는 기준(2026-12-08 라벨 314쌍으로 재서 유지: 0.38부터는 다른 사건이 덩어리로 뭉침)
 CLUSTER_CORE_THRESHOLD = 0.25          # 정기 게시: 0.35 묶음을 이 기준으로 다시 나눠 갈래(같은 사건 단위)마다 따로 이슈 후보로
 # 정기 게시: 사건 단위로 갈라진 갈래 중 합치면 뜨거운 감자 기준을 넘는 쌍만 모델에게 "같은 사건인가"를 물어 같으면 다시 합친다
-DIGEST_EVENT_CHECK = (env("DIGEST_EVENT_CHECK", "false") or "false").lower() == "true"
-EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or GEN_MODEL
+# 모델이 없거나 꺼져 있으면 답이 None이라 합치지 않고 거리 기준만으로 계속한다(켜 둬도 안전)
+DIGEST_EVENT_CHECK = (env("DIGEST_EVENT_CHECK", "true") or "true").lower() == "true"
+# 2026-12-08 비교(라벨 60쌍·사흘치 게시): qwen3:1.7b ≈ exaone3.5:2.4b(비상업 라이선스) ≫ 1.5B 이하(전부 '다름')·gemma3:1b(전부 '같음')
+EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or "qwen3:1.7b"
 DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 한 번 게시할 때 모델 확인 최대 횟수(NAS 시간 상한)
 SUMMARY_ARTICLES_PER_CLUSTER = 4
 SLACK_BACKFILL_DAYS = 14

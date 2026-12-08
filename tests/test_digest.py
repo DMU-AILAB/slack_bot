@@ -7,6 +7,12 @@ from src import config
 from src.common.text import KST
 from src.news import digest, flow
 
+
+@pytest.fixture(autouse=True)
+def _no_event_check(monkeypatch):
+    """기본은 모델 확인을 끈 채 거리 기준만 시험한다(켜는 테스트는 따로 켠다)."""
+    monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", False)
+
 DAY = datetime(2026, 12, 1).date()
 
 
