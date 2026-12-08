@@ -68,7 +68,7 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       getSheetByName: n => (n in tabsData ? mkSheet(n) : (!sheetName ? defaultSheet : null)),
       insertSheet: n => { out.insertedSheets.push(n); return mkSheet(n); }, getActiveSheet: () => defaultSheet }) },
     UrlFetchApp: { fetch: (url, o) => {
-      if (/^https:\/\/hooks\.test\//.test(url)) { out.posts.push({ url, text: JSON.parse(o.payload).text }); return { getResponseCode: () => 200 }; }
+      if (/^https:\/\/hooks\.test\//.test(url)) { out.posts.push({ url, text: JSON.parse(o.payload).text, blocks: JSON.parse(o.payload).blocks }); return { getResponseCode: () => 200 }; }
       if (/api\.linkareer\.com/.test(url)) return { getResponseCode: () => 200, getContentText: () => lk };
       if (/news\.hada\.io\/rss/.test(url)) return { getResponseCode: () => geekStatus, getContentText: () => mkAtom(geekIds) };
       if (/aitimes\.com\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => mkRss(comCount, comBase, "AT기사", "www.aitimes.com") };

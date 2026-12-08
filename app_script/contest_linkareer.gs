@@ -317,25 +317,28 @@ function ensureHeaders_(sheet) {
 function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm"); }
 
 // ===================== 슬랙 메시지 =====================
-// 제목 / 📅 마감 / 👥 대상 / 🏆 시상 / 🏢 주최를 한 줄씩. 포스터는 오른쪽 작은 그림(누르면 크게).
+// 제목 → 포스터(크게) → 마감·대상·시상·주최(이름표를 굵게 한 2열 칸) → 버튼. 값이 없는 칸은 뺀다.
 function buildMessage_(c, title, link, end, host, d) {
-  var lines = ["*" + displayTitle_(title) + "*"];
+  var t = displayTitle_(title);
   var left = daysLeft_(end);
-  if (end) lines.push((left !== null && left <= 3 ? "⏰ " : "📅 ") + "마감 " + dayLabel_(end) + (left === null ? "" : left > 0 ? " · D-" + left : left === 0 ? " · 오늘 마감" : " · 마감됨"));
+  var info = [];   // [이름, 값]
+  if (end) info.push(["마감", dayLabel_(end) + (left === null ? "" : left > 3 ? " · D-" + left : left > 0 ? " · *D-" + left + " 마감 임박*" : left === 0 ? " · *오늘 마감*" : " · 마감됨")]);
   var who = targetLabel_(d.targets);
-  if (who) lines.push("👥 대상 " + who);
+  if (who) info.push(["대상", who]);
   var prize = [d.prize ? "총 " + wonLabel_(d.prize) : "", d.benefits || ""].filter(function (x) { return x; }).join(" · ");
-  if (prize) lines.push("🏆 시상 " + prize);
-  if (host) lines.push("🏢 주최 " + host);
+  if (prize) info.push(["시상", prize]);
+  if (host) info.push(["주최", host]);
 
-  var section = { "type": "section", "text": { "type": "mrkdwn", "text": lines.join("\n") } };
-  if (c.thumbnailImage && c.thumbnailImage.url) section.accessory = { "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" };
-  var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기", "emoji": true }, "url": link, "action_id": "open_detail" }];
-  if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지", "emoji": true }, "url": d.applyUrl, "action_id": "open_apply" });
+  var blocks = [{ "type": "section", "text": { "type": "mrkdwn", "text": "*" + t + "*" } }];
+  if (c.thumbnailImage && c.thumbnailImage.url) blocks.push({ "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" });
+  if (info.length) blocks.push({ "type": "section", "fields": info.map(function (x) { return { "type": "mrkdwn", "text": "*" + x[0] + "*\n" + x[1] }; }) });
+  var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
+  if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
+  blocks.push({ "type": "actions", "elements": buttons });
   return {
     // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
-    "text": lines.join("\n").replace(/\*/g, "") + "\n" + link,
-    "blocks": [section, { "type": "actions", "elements": buttons }]
+    "text": [t].concat(info.map(function (x) { return x[0] + " " + x[1].replace(/\*/g, ""); })).join("\n") + "\n" + link,
+    "blocks": blocks
   };
 }
 
