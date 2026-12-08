@@ -75,21 +75,47 @@ def test_news_normal_vs_test(r):
 
 
 # ---------------------------------------------------------------- 코딩테스트
-def test_coding_sends_one_platform_per_weekday_and_marks_done(r):
-    assert r["coding_sat_normal"]["posts"] == []                                    # 토요일 정상 모드는 발송 안 함
-    n = r["coding_tue_normal"]                                                      # 화요일은 프로그래머스만
-    assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 1 and n["setValues"] == [[3, 6, "완료"]]
-    assert "오늘의 프로그래머스 문제" in n["posts"][0]["text"] and "181937번" in n["posts"][0]["text"] and "레벨 1" in n["posts"][0]["text"]
-    for key in ("coding_mon_normal", "coding_old_trigger_name"):                    # 월요일은 SWEA만(예전 트리거 이름으로 불려도 같음)
-        m = r[key]
-        assert len(m["posts"]) == 1 and "contestProbId=AV5def" in m["posts"][0]["text"] and "레벨 2" in m["posts"][0]["text"], key
-        assert m["setValues"] == [[3, 6, "완료"]], key
+def test_coding_sends_three_platforms_in_one_message_on_weekdays(r):
+    assert r["coding_sat_normal"]["posts"] == []                                    # 토요일은 보내지 않음
+    for key in ("coding_tue_normal", "coding_old_trigger_name"):                    # 평일 하루 한 메시지(예전 트리거 이름으로 불려도 같음)
+        n = r[key]
+        assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 1, key
+        t = n["posts"][0]["text"]
+        assert "오늘의 코딩테스트 문제" in t and "181937번" in t and "contestProbId=AV5def" in t and "acmicpc.net/problem/1000" in t, key
+        assert "프로그래머스 [레벨 1]" in t and "SWEA [레벨 2]" in t and "백준 [브론즈 5]" in t, key
+        b = n["posts"][0]["blocks"]
+        secs = [k for k in b if k["type"] == "section"]
+        assert [k["text"]["text"].split("*")[1] for k in secs] == ["프로그래머스", "SWEA", "백준"], key
+        assert all(k["accessory"]["text"]["text"] == "풀러 가기" for k in secs), key
+        assert n["setValues"] == [[3, 6, "완료"], [3, 6, "완료"]], key                 # 프로그래머스·SWEA 3행
+        assert n["byTab"]["Baekjoon"] == [[1000, "A+B", "브론즈 5", 300000, 2.56, "완료"]], key   # solved.ac에서 고른 문제를 탭에 기록
+    assert any("*b5 lang:ko s#1000.." in u for u in r["coding_tue_normal"]["sacUrls"])
 
 
-def test_coding_test_mode_sends_both_platforms_without_marking(r):
-    t = r["coding_test_mode"]
-    assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 2 and t["setValues"] == []
-    assert all("[TEST]" in p["text"] for p in t["posts"])
+def test_coding_baekjoon_queue_skip_and_tier_progression(r):
+    q = r["coding_boj_queued"]                                                      # 번호만 적힌 행: 빈 칸을 채우고 완료 표시
+    assert "acmicpc.net/problem/2557" in q["posts"][0]["text"] and "Hello World" in q["posts"][0]["text"]
+    assert [2, 2, [["Hello World", "브론즈 5", 250000, 2.1]]] in q["rangeSets"] and [2, 6, "완료"] in q["setValues"]
+    assert "Baekjoon" not in q["byTab"]
+    assert "acmicpc.net/problem/2557" in r["coding_boj_skip_seen"]["posts"][0]["text"]       # 이미 보낸 1000번은 건너뜀
+    assert any("*b4 " in u for u in r["coding_boj_next_tier"]["sacUrls"])                    # 5문제를 보냈으면 브론즈 4
+
+
+def test_coding_solved_ac_blocked_still_sends_other_two(r):
+    x = r["coding_sac_blocked"]
+    t = x["posts"][0]["text"]
+    assert "181937번" in t and "AV5def" in t and "acmicpc" not in t and "백준: 오늘은 보낼 문제가 없습니다." in t
+    assert any("solved.ac 응답 오류: HTTP 403" in l for l in x["logs"])
+    e = r["coding_all_empty"]                                                       # 셋 다 없으면 시트에 추가하라는 안내만
+    assert len(e["posts"]) == 1 and "보낼 코딩 문제가 없습니다" in e["posts"][0]["text"] and e["setValues"] == []
+
+
+def test_coding_test_mode_sends_without_marking(r):
+    t = r["coding_test_mode"]                                                       # 토요일이어도 테스트는 보냄
+    assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 1 and t["setValues"] == [] and t["appended"] == []
+    assert "[TEST]" in t["posts"][0]["text"]
+    p = r["coding_boj_probe"]                                                       # testBaekjoon: 로그만, 전송·시트 변경 없음
+    assert p["posts"] == [] and p["rangeSets"] == [] and any("다음 백준 문제: 2557번 Hello World" in l for l in p["logs"])
 
 
 def test_start_coding_notices_replaces_old_trigger(r):
@@ -100,7 +126,7 @@ def test_start_coding_notices_replaces_old_trigger(r):
 
 # ---------------------------------------------------------------- 편집기에서 고르는 test… 함수
 def test_test_functions_enable_test_mode_without_property(r):
-    for key in ("contest_wrapper", "news_wrapper", "prog_wrapper_sat", "swea_wrapper_sat"):
+    for key in ("contest_wrapper", "news_wrapper", "coding_wrapper_sat"):
         x = r[key]
         assert x["posts"], key
         assert hooks(x) == {"https://hooks.test/TEST"}, key                        # 운영 웹훅으로는 가지 않음
@@ -109,8 +135,8 @@ def test_test_functions_enable_test_mode_without_property(r):
 
 
 def test_test_function_missing_test_webhook_sends_nothing(r):
-    # 운영 웹훅만 있고 테스트 웹훅이 없으면 운영 채널로 새어 나가지 않는다(prog_after_wrapper는 테스트 웹훅 없음)
-    x = r["prog_after_wrapper_tue_normal"]
+    # 운영 웹훅만 있고 테스트 웹훅이 없으면 운영 채널로 새어 나가지 않는다(coding_after_wrapper는 테스트 웹훅 없음)
+    x = r["coding_after_wrapper_tue_normal"]
     assert x["posts"] == [] and any("SLACK_WEBHOOK_URL_TEST" in l for l in x["logs"])
 
 
@@ -282,19 +308,21 @@ def test_sheet_test_function_adds_only_new_articles_when_run_again(r):
 
 def test_contest_saves_detail_columns_and_new_layout(r):
     """새 공고마다 상세 페이지를 읽어 시트 G~M열(대상·시상 규모·혜택·분야·주최 유형·접수 링크·등록일)과 시작일을 채우고,
-    메시지는 제목/마감/대상/시상/주최 한 줄씩. 마감까지 2일이 안 남은 공고는 보내지 않고 시트에만 남긴다."""
+    메시지는 제목/마감/대상/시상/주최 한 줄씩. 마감이 임박한 공고도 그대로 보낸다(표시만 'D-N 마감 임박')."""
     x = r["contest_detail"]
     assert x["headerRow"]["시트1"][6:] == ["참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"]
     rows = {row[2][-1]: row for row in x["appended"]}
     assert set(rows) == {"4", "6"} and all(len(row) == 13 for row in rows.values())
     assert rows["4"][3:] == ["2026-12-07", "2026-12-21", "인공지능팩토리", "대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표",
                              "과학/공학/기술/IT", "중소기업", "https://aifactory.space/c/1", "2026-12-04 16:28"]
-    assert len(x["posts"]) == 1                                         # 6번(내일 마감)은 전송하지 않음
-    assert any("전송 생략" in l and "마감 임박 대회" in l for l in x["logs"])
-    t = x["posts"][0]["text"]
+    assert len(x["posts"]) == 2
+    soon = next(p["text"] for p in x["posts"] if p["text"].startswith("AI 마감 임박 대회"))
+    assert "D-1 마감 임박" in soon
+    post = next(p for p in x["posts"] if p["text"].startswith("LangChain"))
+    t = post["text"]
     assert t.splitlines()[:5] == ["LangChain Agent Hackathon", "마감 12/21(월) · D-30", "대상 누구나",
                                   "시상 총 100만 원 · 인턴/정규직채용, 기술 세미나 발표", "주최 인공지능팩토리"]
-    b = x["posts"][0]["blocks"]
+    b = post["blocks"]
     assert [k["type"] for k in b] == ["section", "image", "section", "section", "actions"]   # 제목 → 포스터(크게) → 정보 두 줄(줄마다 섹션) → 버튼
     assert [[f["text"].split("\n")[0] for f in k["fields"]] for k in b[2:4]] == [["*마감*", "*대상*"], ["*시상*", "*주최*"]]
 
@@ -306,16 +334,13 @@ def test_contest_backfill_fills_existing_rows(r):
                                      "https://aifactory.space/c/1", "2026-12-04 16:28"]]]]   # 지워진 공고(99)는 건너뜀
 
 
-def test_contest_posts_as_bot_with_remind_button(r):
-    """봇 토큰과 채널 ID가 있으면 chat.postMessage로 봇 계정 게시 + '알람 등록' 버튼(값에 ID·마감일·제목). 웹훅 메시지에는 버튼 없음."""
+def test_contest_posts_as_bot_when_token_and_channel_set(r):
+    """봇 토큰과 채널 ID가 있으면 chat.postMessage로 봇 계정 게시(버튼은 링크 두 개뿐)."""
     x = r["contest_bot"]
-    assert [(p["url"], p["channel"], p["auth"], p["unfurl"]) for p in x["posts"]] == [("https://slack.com/api/chat.postMessage", "CPROD", "Bearer xoxb-test", False)]
-    btn = x["posts"][0]["blocks"][-1]["elements"]
-    assert [b["text"]["text"] for b in btn] == ["상세 내용 보기", "접수 페이지", "알람 등록"]
-    assert btn[2]["action_id"] == "contest_remind"
-    assert json.loads(btn[2]["value"]) == {"id": "4", "dl": "2026-12-21", "t": "LangChain Agent Hackathon"}
+    assert {(p["url"], p["channel"], p["auth"], p["unfurl"]) for p in x["posts"]} == {("https://slack.com/api/chat.postMessage", "CPROD", "Bearer xoxb-test", False)}
+    post = next(p for p in x["posts"] if p["text"].startswith("LangChain"))
+    assert [b["text"]["text"] for b in post["blocks"][-1]["elements"]] == ["상세 내용 보기", "접수 페이지"]
     assert len(x["appended"]) == 2
-    assert "알람 등록" not in json.dumps(r["contest_detail"]["posts"], ensure_ascii=False)       # 웹훅 게시(기존)
 
 
 def test_contest_bot_test_mode_and_fallbacks(r):
@@ -324,4 +349,4 @@ def test_contest_bot_test_mode_and_fallbacks(r):
     assert hooks(r["contest_bot_no_channel"]) == {"https://hooks.test/PROD"}                  # 채널 ID가 없으면 웹훅
     assert any("SLACK_CHANNEL_ID" in l for l in r["contest_bot_no_channel"]["logs"])
     f = r["contest_bot_fail"]                                                               # 봇 게시 실패(ok:false)는 기록하지 않아 다음에 재시도
-    assert f["posts"] and [row[2][-1] for row in f["appended"]] == ["6"] and any("not_in_channel" in l for l in f["logs"])
+    assert f["posts"] and f["appended"] == [] and any("not_in_channel" in l for l in f["logs"])
