@@ -16,7 +16,7 @@ ASPECTS = {
 }
 _STOP = re.compile(
     r"(알려\s*줘|알려주세요|알려\s*주세요|있어\??|있나요\??|뭐(?:야|가|라도)?\??|무슨|어떤|좀|지금|현재|모집\s*중(인|이야|인가)?|"
-    r"나가고\s*싶은데|나가고\s*싶어|참가하고\s*싶은데|공모전|대회|이번\s*주(에)?|새로\s*올라온|마감(되는|임박)?|"
+    r"나가고\s*싶은데|나가고\s*싶어|참가하고\s*싶은데|(참가|참여|지원|응모)할\s*수\s*있는|나갈\s*수\s*있는|공모전|대회|이번\s*주(에)?|새로\s*올라온|마감(되는|임박)?|"
     r"찾아\s*줘|추천해\s*줘|보여\s*줘|정리해\s*줘|분석해\s*줘|특징|수상작들?|우수작|"
     r"(상금|시상금)?\s*\d[\d,.]*\s*(억|천만|백만|만)?\s*원?\s*(이상|넘는|넘게|초과|부터)|\?)")
 
@@ -143,6 +143,16 @@ def clean_topic(q: str) -> str:
     return norm_text(t)
 
 
+_BROAD = {"ai", "인공지능", "대학생", "대학원생", "청소년", "일반인", "직장인", "학생", "누구나"}
+
+
+def is_broad(topic: str) -> bool:
+    """주제가 'AI'·'대학생'처럼 모든 공고에 해당하는 말뿐인가(수집 자체가 AI 공고만 모으고, 대상은 facets로 거른다).
+    이런 질문은 검색 순위가 아니라 모집 중 전체를 마감 순으로 보여 준다."""
+    words = {w for w in re.findall(r"[0-9A-Za-z가-힣]+", (topic or "").lower()) if len(w) >= 2}
+    return not (words - _BROAD)
+
+
 def detect_aspects(q: str) -> list[str]:
     """질문에 들어 있는 항목을 모두(시상과 참가 자격을 함께 물으면 둘 다)."""
     return [asp for asp, kws in ASPECTS.items() if any(k in q for k in kws)]
@@ -238,8 +248,11 @@ def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> st
         qj, tj = {a + b for a, b in zip(qo, qo[1:])}, {a + b for a, b in zip(to, to[1:])}
         # 인접한 두 낱말을 붙인 것이 상대의 한 낱말과 같으면('춘천 MBC' = '춘천MBC') 두 낱말이 맞은 것으로 센다
         score = len(qt & tt) + 2 * len(qj & tt) + 2 * len(tj & qt)
-        if _squash(norm_text(title)).lower() in ql:
+        whole = _squash(norm_text(title)).lower() in ql
+        if whole:
             score += 5
+        elif not ((qt & tt) - _GENERIC) and not (qj & tt) and not (tj & qt):
+            continue        # 겹친 낱말이 'AI'·'대학생' 같은 흔한 말뿐이면 이름이 아니라 조건이다('대학생이 참가할 수 있는 AI 공모전')
         if score >= 2 and (score / max(len(qt), 1) >= 0.5 or _phrase_match(q, title)):
             scored.append((score, aid))
     best, best_score = None, 0

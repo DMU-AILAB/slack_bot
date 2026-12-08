@@ -2,7 +2,7 @@
 import re
 from datetime import date
 
-from src.common.text import dday, escape_slack, fmt_day, norm_text
+from src.common.text import brief, dday, escape_slack, fmt_day, norm_text
 
 PRIZE_WORDS = re.compile(r"상금|상장|상품|증정|지급|부상|혜택|포상|[대최우장]\w?상|금상|은상|동상|\d\s*(?:억|천만|백만|만)?\s*원")
 _NOT_PRIZE_START = ("공모 일정", "일시", "일정", "장소")
@@ -11,21 +11,6 @@ _NOT_PRIZE_START = ("공모 일정", "일시", "일정", "장소")
 def dedupe_words(t: str) -> str:
     """원문 제목의 '공모전 공모전'처럼 바로 이어 반복된 낱말을 한 번으로."""
     return re.sub(r"(\S{2,})(\s+\1)+", r"\1", t)
-
-
-def clip(t: str, n: int) -> str:
-    """문장 중간에서 끊기지 않게: 첫 문장/절까지만 쓰고, 그래도 길면 낱말 경계에서 자른다."""
-    t = norm_text(t.replace("\n", " "))
-    first = re.split(r"(?<=[.!?。])\s|\s[/;]\s|\s·\s", t, maxsplit=1)[0]
-    t = first if 4 <= len(first) <= n else t
-    if len(t) <= n:
-        return t
-    cut = t[:n - 1]
-    if " " in cut and not t[n - 1:n].isspace():
-        cut = cut.rsplit(" ", 1)[0]
-    if cut.count("(") > cut.count(")"):
-        cut = cut[:cut.rindex("(")]
-    return cut.rstrip(" ,·(") + "…"
 
 
 # ---------------------------------------------------------------- 시상
@@ -163,5 +148,5 @@ def render_item(it: dict, today: date) -> str:
     if pz:
         lines.append(f"시상: {escape_slack(pz)}")
     if it["host"]:
-        lines.append(f"주최: {escape_slack(clip(it['host'], 30))}")
+        lines.append(f"주최: {escape_slack(brief(norm_text(it['host']), 30, clauses=True))}")
     return "\n".join(lines)

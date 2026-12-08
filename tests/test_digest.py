@@ -6,6 +6,7 @@ import pytest
 from src import config
 from src.common.text import KST
 from src.news import digest, flow
+from src.news import summary as sm
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +52,7 @@ def _ctx():
 
 @pytest.fixture
 def fake_llm(monkeypatch):
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: (items[0]["title"], "요약문"))
+    monkeypatch.setattr(sm, "summarize_cluster", lambda items: (items[0]["title"], "요약문"))
 
 
 def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm):
@@ -71,7 +72,7 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
 
 def test_summary_uses_only_articles_of_this_period(fake_llm, monkeypatch):
     seen = []
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: seen.extend(it["url"] for it in items) or ("제목", "요약문"))
+    monkeypatch.setattr(sm, "summarize_cluster", lambda items: seen.extend(it["url"] for it in items) or ("제목", "요약문"))
     metas, emb = _ctx()
     digest.period_message(metas, emb, {"https://x/1", "https://x/2", "https://x/3"}, DAY)
     assert "https://x/0" not in seen and set(seen) == {"https://x/1", "https://x/2", "https://x/3"}     # 앞선 기사는 모델에 주지 않음
@@ -150,9 +151,9 @@ def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fak
 
 
 def test_cluster_summary_drops_repeated_format_lines(monkeypatch):
-    monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 안전 기준 논의\n요약: 제목: 안전 기준 논의\n오픈AI가 한계를 설정했다.")
+    monkeypatch.setattr(sm.llm, "generate", lambda *a, **k: "제목: 안전 기준 논의\n요약: 제목: 안전 기준 논의\n오픈AI가 한계를 설정했다.")
     items = [{"title": "오픈AI, 안전 기준 논의 시작", "source_name": "x", "published_epoch": 0, "excerpt": "오픈AI가 한계를 설정했다"}]       # 모델 제목이 기사 제목의 낱말을 쓰면 그대로 쓴다
-    title, summary = flow._summarize_cluster(items)
+    title, summary = sm.summarize_cluster(items)
     assert title == "안전 기준 논의" and "제목:" not in summary and "오픈AI가 한계를 설정했다" in summary
 
 
@@ -160,7 +161,7 @@ def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeyp
     monkeypatch.setattr(digest, "MIN_SOURCES", 2)                                  # 본문 읽기 한도만 보는 테스트(매체 2곳짜리 이슈)
     opened = []
     monkeypatch.setattr(flow, "article_excerpt", lambda url, limit=600: opened.append(url) or "본문")
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: ("제목", "요약"))
+    monkeypatch.setattr(sm, "summarize_cluster", lambda items: ("제목", "요약"))
     # 5개 이슈 × 4건 = 20건, 설명(요약)이 없는 기사들
     metas, labels = [], []
     for k in range(5):
@@ -178,7 +179,7 @@ def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeyp
 
 def test_every_overlapping_issue_is_in_the_body_but_only_the_first_few_use_the_model(monkeypatch):
     calls = []
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: calls.append(items[0]["url"]) or (items[0]["title"], "모델요약"))
+    monkeypatch.setattr(sm, "summarize_cluster", lambda items: calls.append(items[0]["url"]) or (items[0]["title"], "모델요약"))
     monkeypatch.setattr(config, "DIGEST_MODEL_ISSUES", 3)
     monkeypatch.setattr(digest, "MIN_SOURCES", 2)
     metas, rows = [], []
@@ -217,7 +218,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm, monkeypatch):
 
 def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
     called = []
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: called.append(1) or ("제목", "요약"))
+    monkeypatch.setattr(sm, "summarize_cluster", lambda items: called.append(1) or ("제목", "요약"))
     m = lambda i: {"title": f"개발 글 {i}", "url": f"https://x/{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "설명", "ai_related": False}
     metas = [m(1), m(2)]
     text, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, DAY)
@@ -225,15 +226,15 @@ def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
 
 
 def test_cluster_summary_drops_leading_label_prefix(monkeypatch):
-    monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: "제목: 챗GPT 업데이트\\n요약: 주제: 오픈AI가 새 모델을 탑재했다.")
+    monkeypatch.setattr(sm.llm, "generate", lambda *a, **k: "제목: 챗GPT 업데이트\\n요약: 주제: 오픈AI가 새 모델을 탑재했다.")
     items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": "오픈AI가 새 모델을 탑재했다"}]
-    _, summary = flow._summarize_cluster(items)
+    _, summary = sm.summarize_cluster(items)
     assert summary == "오픈AI가 새 모델을 탑재했다."
 
 
 def test_summary_output_drops_leading_markdown_bold(monkeypatch):
     items = [{"title": "원제목", "source_name": "x", "published_epoch": 0, "excerpt": ""}]
-    t, s = flow.parse_cluster_output("제목: **오픈AI 새 모델**\n요약: ** 버지니아주가 SpaceX를 제소했다.", items)
+    t, s = sm.parse_cluster_output("제목: **오픈AI 새 모델**\n요약: ** 버지니아주가 SpaceX를 제소했다.", items)
     assert s == "버지니아주가 SpaceX를 제소했다." and t == "오픈AI 새 모델"
 
 
@@ -363,7 +364,7 @@ def test_model_check_merges_split_parts_of_the_same_event(fake_llm, monkeypatch)
     a, b = np.array([1.0, 0, 0]), np.array([0.7, 0.714, 0])
     emb = np.array([a, a + [0, 0, 0.02], b])
     asked = []
-    monkeypatch.setattr(flow, "same_event", lambda x, y: asked.append((x["url"], y["url"])) or True)
+    monkeypatch.setattr(sm, "same_event", lambda x, y: asked.append((x["url"], y["url"])) or True)
     monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", False)
     assert "여러 매체가 함께 다룬 이슈가 없습니다" in digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)[0]
     monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", True)
@@ -385,9 +386,9 @@ def test_model_check_is_skipped_when_merge_cannot_reach_the_threshold_and_respec
 
 def test_same_event_answer_parsing(monkeypatch):
     for out, want in [("같음", True), (" 같음\n", True), ("답: **같음**", True), ("**답: 같음**\n\n**이", True), ("## 답: 다름", False), ("답: 다름", False), ("다름", False), ("같지 않다, 다름", False), ("네", None), ("모르겠다", None)]:
-        monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: out)
-        assert flow.same_event({"title": "a"}, {"title": "b"}) is want
+        monkeypatch.setattr(sm.llm, "generate", lambda *a, **k: out)
+        assert sm.same_event({"title": "a"}, {"title": "b"}) is want
     def down(*a, **k):
-        raise flow.llm.LLMUnavailable("ConnectError")
-    monkeypatch.setattr(flow.llm, "generate", down)
-    assert flow.same_event({"title": "a"}, {"title": "b"}) is None        # 모델이 꺼져도 게시는 계속
+        raise sm.llm.LLMUnavailable("ConnectError")
+    monkeypatch.setattr(sm.llm, "generate", down)
+    assert sm.same_event({"title": "a"}, {"title": "b"}) is None        # 모델이 꺼져도 게시는 계속

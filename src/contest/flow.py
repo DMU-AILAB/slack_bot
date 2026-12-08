@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from src import config
 from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
 from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, section_text
-from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions
+from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions, is_broad
 from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item
 from src.rag import state
 from src.rag.store import get_store
@@ -174,11 +174,21 @@ def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
 
 def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, list[dict]]:
     """주제·조건 검색. 상금순 정렬, 지난 공고 먼저 같은 정렬 요청도 여기서 처리한다."""
-    res = get_store("contest").similarity_search_with_score(
-        cq.topic or question, k=config.TOP_K_CONTEST * 6, filter=None if cq.include_closed else open_filter(today))
-    uniq = unique_by_activity(res, 40)
-    pool, note = apply_facets([_item(m, today) for m, _ in uniq], cq.facets)
+    store = get_store("contest")
     by_prize = bool(cq.facets.get("prize_sort"))
+    browse = is_broad(cq.topic) and not cq.include_closed
+    if browse:
+        # 주제 없이 '모집 중인 공모전'만 물었으면 검색 순위가 아니라 모집 중 전체에서 마감이 가까운 순으로 고른다
+        # (검색 상위 몇 건을 먼저 자르면 D-1 공고가 빠지고 한 달 뒤 마감 공고가 들어갔다)
+        metas = store.get(where={"$and": [{"section": "overview"}, open_filter(today)]}, include=["metadatas"])["metadatas"]
+        uniq = [(m, 0.0) for m in metas]
+    else:
+        res = store.similarity_search_with_score(
+            cq.topic or question, k=config.TOP_K_CONTEST * 6, filter=None if cq.include_closed else open_filter(today))
+        uniq = unique_by_activity(res, 40)
+    pool, note = apply_facets([_item(m, today) for m, _ in uniq], cq.facets)
+    if browse and not by_prize:
+        pool.sort(key=lambda i: (i["deadline"] is None, i["deadline"] or date.max))
     if by_prize:
         pool.sort(key=lambda i: (-i["prize_won"], i["deadline"] or date.max))
     elif cq.include_closed:                          # 지난 공고를 물었으면 최근에 마감된 것부터 채운다

@@ -6,7 +6,7 @@
 - 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
   대신 봇에게 묻는 방법을 안내한다. 기사는 색인과 시트에 그대로 있다.
 - 수집 스크립트(Apps Script)는 시트에만 기록하고, 슬랙에 올리는 일은 이 모듈이 한다.
-- 이슈 요약은 질문에 답할 때와 같은 방식(src/news/flow.py)을 쓴다.
+- 이슈 묶기·순위(src/news/cluster.py)와 요약(src/news/summary.py)은 질문에 답할 때와 같은 방식을 쓴다.
 - 여러 대에서 중복 게시하지 않도록 기본은 꺼져 있다(config.DIGEST_ENABLED).
 """
 import json
@@ -22,6 +22,7 @@ from src import config, llm
 from src.common.text import KST as day_tz, kst_now
 from src.news import cluster as cl
 from src.news import flow
+from src.news import summary as sm
 from src.rag import indexer
 from src.sources import feeds
 from src.rag.store import get_store
@@ -29,7 +30,7 @@ from src.rag.store import get_store
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-MIN_SOURCES = 3              # '뜨거운 감자'로 보는 최소 매체 수(서로 다른 사이트). 2곳이면 보도자료를 두 매체가 받아쓴 것도 걸려 3곳으로(2026-12-08)
+MIN_SOURCES = cl.MIN_SOURCES  # '뜨거운 감자'로 보는 최소 매체 수(서로 다른 사이트, 3). 2곳이면 보도자료를 두 매체가 받아쓴 것도 걸려 3곳으로(2026-12-08)
 MAX_LOOKBACK_H = 80          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 09:20 → 월요일 09:20이 72시간, 늦게 따라잡는 게시 2시간 + 여유)
 RETRY_SEC = 600
 
@@ -127,25 +128,19 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     emb = np.array(emb)
     clusters, used = [], []
     calls_left = config.DIGEST_EVENT_CHECK_MAX_CALLS
-    src_n = lambda ms: len({context[i].get("source_name", "") for i in ms})
+    judge = sm.same_event if config.DIGEST_EVENT_CHECK else None       # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
     for members in cl.groups(cl.cluster_embeddings(emb)):
         new_members = [i for i in members if context[i]["url"] in new_urls]
         if not new_members:
             continue                                    # 새 기사가 없는 이슈는 이미 앞서 다룸
         used += [context[i]["url"] for i in new_members]
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
-        # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 3곳 미만 묶음은 어차피 뜨거운 감자가 아니라 나누지 않는다
-        parts = cl.split_events(new_members, emb) if src_n(new_members) >= MIN_SOURCES else [new_members]
-        if config.DIGEST_EVENT_CHECK and len(parts) > 1:      # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
-            parts, n = cl.merge_same_events(parts, context, emb, flow.same_event, MIN_SOURCES, calls_left)
-            calls_left -= n
-        parts.sort(key=lambda g: (-src_n(g), -len(g)))
-        for k, part in enumerate(parts):
-            clusters.append(cl.Cluster(members=part, n_articles=len(part), n_sources=src_n(part),
-                                       newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in part),
-                                       central=cl.by_centrality(part, emb),
-                                       earlier=(len(members) - len(new_members)) if k == 0 else 0))   # 앞선 정리의 같은 이야기 기사 수(가장 큰 갈래에만)
-    clusters.sort(key=lambda c: (-c.n_sources, -c.n_articles, -c.newest_epoch))      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
+        # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게).
+        parts, n = cl.event_clusters(new_members, context, emb, judge, calls_left)
+        calls_left -= n
+        parts[0].earlier = len(members) - len(new_members)        # 앞선 정리의 같은 이야기 기사 수(가장 큰 갈래에만)
+        clusters += parts
+    clusters.sort(key=cl.rank_key)                      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
         return any(context[i].get("ai_related", True) for i in c.members)
 
@@ -154,9 +149,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     # 본문에는 앞쪽 DIGEST_MAX_ISSUES개만 싣는다(주말에 기사가 몰려도 게시물 길이가 묶이도록). AI와 무관한 글끼리의 묶음은 넣지 않는다.
     hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)][:config.DIGEST_MAX_ISSUES]
 
-    blocks, _ = flow.render_issues(hot, context, fetch_max=config.DIGEST_BODY_FETCH_MAX,
-                                   budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",
-                                   max_model=config.DIGEST_MODEL_ISSUES)
+    blocks, _ = flow.render_issues(hot, context, digest=True)
     for k, c in enumerate(hot):
         if c.earlier:
             blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {c.earlier}건 있음_"

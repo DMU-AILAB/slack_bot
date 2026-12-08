@@ -117,3 +117,30 @@ def week_bounds(today: date) -> tuple[date, date]:
 def escape_slack(s: str) -> str:
     """슬랙 mrkdwn 링크 텍스트용 이스케이프."""
     return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("|", "¦")
+
+
+# ---------------------------------------------------------------- 자르기 (표시용)
+def clip(s: str | None, n: int) -> str:
+    """공백을 정리하고 n자 이하로. 넘치면 낱말 경계에서 잘라 …을 붙인다(낱말이 하나뿐이면 글자 단위로).
+    슬랙 이스케이프는 자른 뒤에 한다(이스케이프한 '&amp;' 중간에서 잘리지 않게)."""
+    s = " ".join(str(s or "").split())
+    if len(s) <= n:
+        return s
+    cut = s[:n - 1]
+    if " " in cut and not s[n - 1:n].isspace():
+        cut = cut.rsplit(" ", 1)[0]
+    if cut.count("(") > cut.count(")"):
+        cut = cut[:cut.rindex("(")]
+    return cut.rstrip(" ,·(") + "…"
+
+
+_SENTENCE_END = r"(?<=[.!?。])\s"
+
+
+def brief(s: str | None, n: int, clauses: bool = False) -> str:
+    """첫 문장(clauses=True면 ' / ', ' ; ', ' · '로 나뉜 첫 절까지)이 n자 이하면 그것을, 아니면 clip.
+    문장 끝은 문장부호로만 본다('모델보다 …'의 '다'에서 자르지 않게). 원문의 마크다운 기호(*`_)는 지운다."""
+    s = " ".join(re.sub(r"[*`_]+", "", str(s or "")).split())
+    pattern = _SENTENCE_END + (r"|\s[/;]\s|\s·\s" if clauses else "")
+    first = re.split(pattern, s, maxsplit=1)[0]
+    return first if 4 <= len(first) <= n else clip(s, n)

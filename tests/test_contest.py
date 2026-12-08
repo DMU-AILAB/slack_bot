@@ -216,14 +216,30 @@ def test_overview_cut_does_not_leave_a_broken_url():
     assert cut and "seonbom" not in text and not text.rstrip().endswith("https://seonbom")
 
 
-def test_old_detail_cache_is_refetched_once_for_prize_scale(monkeypatch, tmp_path):
-    """시상 규모가 없는 예전 캐시는 한 번 다시 읽고, 다시 읽기에 실패하면 예전 값을 계속 쓴다(다음부터는 묻지 않음)."""
-    store = {"1": {"host": "예전"}, "2": {"host": "예전2"}}
+def test_detail_is_read_once_and_then_served_from_cache(monkeypatch):
+    store = {"1": {"host": "캐시", "prize_man": 0}}
     monkeypatch.setattr(web, "cache_get", lambda kind, key, *a, **k: store.get(key))
     monkeypatch.setattr(web, "cache_put", lambda kind, key, v: store.__setitem__(key, v))
     fetched = []
-    monkeypatch.setattr(web, "fetch_html", lambda url, **k: fetched.append(url) or (None if url.endswith("2") else "html"))
+    monkeypatch.setattr(web, "fetch_html", lambda url, **k: fetched.append(url) or (None if url.endswith("3") else "html"))
     monkeypatch.setattr(web, "parse_linkareer_detail", lambda h, aid: {"host": "새", "prize_man": 300})
-    assert web.contest_detail("1", "https://linkareer.com/activity/1")["prize_man"] == 300
-    assert web.contest_detail("2", "https://linkareer.com/activity/2") == {"host": "예전2", "prize_man": 0}
-    assert web.contest_detail("2", "https://linkareer.com/activity/2")["host"] == "예전2" and len(fetched) == 2
+    assert web.contest_detail("1", "https://linkareer.com/activity/1")["host"] == "캐시" and fetched == []
+    assert web.contest_detail("2", "https://linkareer.com/activity/2")["prize_man"] == 300
+    assert web.contest_detail("2", "https://linkareer.com/activity/2")["prize_man"] == 300 and len(fetched) == 1
+    assert web.contest_detail("3", "https://linkareer.com/activity/3") is None and "3" not in store       # 못 읽으면 저장하지 않는다
+
+
+def test_find_title_ignores_matches_made_only_of_common_words():
+    """'대학생이 참가할 수 있는 AI 공모전'은 조건 질문이다. 'AI'·'대학생'만 겹치는 제목 하나를 그 공고 이름으로 보지 않는다(12/08 버그)."""
+    from src.contest.query import find_title
+    titles = {"1": "2026년 안양시 공공데이터·AI 활용 대학생 경진대회", "2": "춘천MBC AI영상 공모전"}
+    assert find_title("대학생이 참가할 수 있는 AI 공모전", titles) is None
+    assert find_title("안양시 대학생 경진대회 시상 알려줘", titles, allow_single=True) == "1"
+
+
+def test_broad_topic_means_browse_all_open_contests():
+    from src.contest.query import analyze, is_broad
+    q = analyze("대학생이 참가할 수 있는 AI 공모전", date(2026, 12, 9))
+    assert q.facets.get("audience") == "대학생" and is_broad(q.topic)
+    assert is_broad(analyze("모집 중인 공모전 알려줘", date(2026, 12, 9)).topic)
+    assert not is_broad(analyze("의료 데이터 분석 공모전", date(2026, 12, 9)).topic)

@@ -5,16 +5,12 @@ Document = 공모전 공고 1건 또는 기사 1건, 청크 = 벡터스토어에
 import collections
 
 from src import config
+from src.common.text import clip
 from src.rag import state
 from src.rag.store import get_store, stamped_embed_model
 
 COLLECTIONS = {"contest": "공모전", "news": "소식"}
 SHOWN_META = ("source", "title", "url", "section", "deadline_ts", "host", "published_epoch", "date", "source_name")
-
-
-def _clip(s: str, n: int) -> str:
-    s = " ".join(str(s).split())
-    return s if len(s) <= n else s[:n - 1] + "…"
 
 
 def _sample_indexes(name: str, metas: list[dict], ids: list[str], n: int) -> list[int]:
@@ -52,7 +48,7 @@ def summarize(name: str, samples: int = 2) -> str:
     lines.append(f"  청크 예시 {len(pick)}개 (id · 본문 앞부분 · metadata):")
     for i in pick:
         meta = {k: metas[i][k] for k in SHOWN_META if metas[i].get(k) not in (None, "", 0)}
-        lines += [f"    [{ids[i]}]", f"      본문: {_clip(docs[i], 90)}", f"      metadata: {meta}"]
+        lines += [f"    [{ids[i]}]", f"      본문: {clip(docs[i], 90)}", f"      metadata: {meta}"]
     return "\n".join(lines)
 
 

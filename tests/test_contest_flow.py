@@ -84,7 +84,8 @@ def _it(title, elig="", prize="", host=""):
 
 
 def test_clip_does_not_cut_mid_parenthesis_or_segment():
-    assert render.clip("대한민국 국민 누구나(개인 또는 3인 이하 팀으로 참가 가능)", 26) == "대한민국 국민 누구나…"
+    from src.common.text import brief
+    assert brief("대한민국 국민 누구나(개인 또는 3인 이하 팀으로 참가 가능)", 26, clauses=True) == "대한민국 국민 누구나…"
     assert render.dedupe_words("2026 AI 플레이 콘텐츠 제작 공모전 공모전") == "2026 AI 플레이 콘텐츠 제작 공모전"
     assert not render.prize_text_ok("- 일시 : 2026. 12. 19(토), 오프라인")
     assert render.clean_eligibility("- 대한민국 국민 누구나") == "대한민국 국민 누구나"

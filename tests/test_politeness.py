@@ -97,8 +97,9 @@ def test_body_fetch_stops_when_time_budget_is_spent(monkeypatch):
     from src.news import cluster as cl, flow
     opened = []
     monkeypatch.setattr(flow, "article_excerpt", lambda url, limit=600: opened.append(url) or "본문")
-    monkeypatch.setattr(flow, "_summarize_cluster", lambda items: ("제목", "요약"))
+    monkeypatch.setattr(flow.sm, "summarize_cluster", lambda items: ("제목", "요약"))
+    monkeypatch.setattr(config, "NEWS_FETCH_BUDGET_SEC", 0)
     metas = [{"title": f"t{i}", "url": f"https://x/{i}", "source_name": "AI TIMES", "published_epoch": 100 + i, "summary": ""} for i in range(6)]
     top = [cl.Cluster(members=list(range(6)), n_articles=6, n_sources=1, newest_epoch=0)]
-    flow.render_issues(top, metas, fetch_max=99, budget_sec=0)                 # 시간 예산이 0이면 하나도 열지 않는다
+    flow.render_issues(top, metas)                                             # 시간 예산이 0이면 하나도 열지 않는다
     assert opened == []

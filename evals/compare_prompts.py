@@ -17,12 +17,12 @@ sys.path.insert(0, str(ROOT / "evals"))
 
 
 def _lines(items):
-    from src.news.flow import _fmt_day
+    from src.news.summary import day_label as _fmt_day
     return [f"[{i}] {it['title']} ({it['source_name']}, {_fmt_day(it['published_epoch'])}) {it['excerpt']}".strip() for i, it in enumerate(items, 1)]
 
 
 def prompt_a(items):          # 현재 서비스 프롬프트
-    from src.news.flow import cluster_prompt
+    from src.news.summary import cluster_prompt
     return cluster_prompt(items)
 
 
@@ -53,7 +53,7 @@ def main():
     from evals import metrics as M
     from evals.compare_models import news_cases
     from src import llm
-    from src.news import flow
+    from src.news import summary as flow
     cases = news_cases(args.n)
     only = [v for v in os.environ.get("ONLY_VARIANTS", "").split(",") if v]
     res = {}

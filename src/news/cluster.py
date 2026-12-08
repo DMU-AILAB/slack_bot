@@ -1,5 +1,8 @@
-"""기사 군집화와 순위화 (상세구현명세서 8.2). 순수 함수라 가짜 임베딩으로 테스트할 수 있다."""
-import math
+"""기사 군집화와 순위화 (상세구현명세서 8.2). 순수 함수라 가짜 임베딩으로 테스트할 수 있다.
+
+순위는 소식 질문 답과 정기 게시가 같다: 이야기 묶음(0.35)을 사건 갈래(0.25)로 나눈 뒤
+함께 다룬 매체 수 → 기사 수 → 최신 순(rank_key). 점수식 대신 센 값만 써서 이유를 설명할 수 있게 한다.
+"""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -13,7 +16,6 @@ class Cluster:
     n_articles: int
     n_sources: int
     newest_epoch: int
-    score: float = 0.0
     central: list[int] = field(default_factory=list)     # 묶음 중심에 가까운 순서의 기사(있으면 대표 기사·링크를 이 순서로 고른다)
     earlier: int = 0            # 정기 게시: 앞선 정리에서 이미 다룬 같은 이야기 기사 수
 
@@ -26,23 +28,6 @@ def cluster_embeddings(emb: np.ndarray, threshold: float = config.CLUSTER_DISTAN
     from sklearn.cluster import AgglomerativeClustering
     model = AgglomerativeClustering(n_clusters=None, distance_threshold=threshold, metric="cosine", linkage="average")
     return [int(x) for x in model.fit_predict(emb)]
-
-
-def rank_clusters(labels: list[int], metas: list[dict], now_epoch: float, top_n: int) -> list[Cluster]:
-    """점수 = 0.5*기사 수 + 0.3*매체 수 + 0.2*최신성. GeekNews가 수로 독식하지 않도록 기사 수는 로그로 완만하게."""
-    grouped = groups(labels)
-    max_n = max((len(v) for v in grouped), default=1)
-    out = []
-    for members in grouped:
-        sources = {metas[i].get("source_name", "") for i in members}
-        newest = max(int(metas[i].get("published_epoch", 0)) for i in members)
-        days = max(0.0, (now_epoch - newest) / 86400)
-        count_n = math.log1p(len(members)) / math.log1p(max_n)
-        source_n = min(len(sources), 3) / 3
-        score = 0.5 * count_n + 0.3 * source_n + 0.2 * math.exp(-days / 3)
-        out.append(Cluster(members, len(members), len(sources), newest, score))
-    out.sort(key=lambda c: (-c.score, -c.newest_epoch))
-    return out[:top_n]
 
 
 def groups(labels) -> list[list[int]]:
@@ -121,3 +106,34 @@ def pick_representatives(cluster: Cluster, metas: list[dict], k: int = config.SU
         if i not in picked:
             picked.append(i)
     return picked[:k]
+
+
+MIN_SOURCES = 3      # 이 매체 수 이상인 묶음만 사건 갈래로 나눈다(정기 게시의 '뜨거운 감자' 기준과 같음. 그보다 작으면 나눠도 순위가 같다)
+
+
+def rank_key(c: Cluster) -> tuple:
+    """함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신."""
+    return (-c.n_sources, -c.n_articles, -c.newest_epoch)
+
+
+def event_clusters(members: list[int], metas: list[dict], emb: np.ndarray, judge=None, max_calls: int = 0) -> tuple[list[Cluster], int]:
+    """이야기 묶음 하나 → 사건 갈래 Cluster들(큰 갈래부터)과 모델에게 물은 횟수.
+    매체가 MIN_SOURCES 이상일 때만 나누고, judge가 있으면 거리로 갈라진 같은 사건을 다시 합친다(merge_same_events)."""
+    src_n = lambda ms: len({metas[i].get("source_name", "") for i in ms})
+    parts = split_events(members, emb) if src_n(members) >= MIN_SOURCES else [list(members)]
+    calls = 0
+    if judge is not None and len(parts) > 1:
+        parts, calls = merge_same_events(parts, metas, emb, judge, MIN_SOURCES, max_calls)
+    parts.sort(key=lambda g: (-src_n(g), -len(g)))
+    return [Cluster(members=g, n_articles=len(g), n_sources=src_n(g),
+                    newest_epoch=max(int(metas[i].get("published_epoch", 0)) for i in g), central=by_centrality(g, emb))
+            for g in parts], calls
+
+
+def ranked_events(metas: list[dict], emb: np.ndarray) -> list[Cluster]:
+    """질문 답용: 기사 전체를 사건 갈래로 나눠 rank_key 순으로. 답이 늦어지지 않게 모델 확인(judge)은 하지 않는다."""
+    emb = np.asarray(emb)
+    out: list[Cluster] = []
+    for members in groups(cluster_embeddings(emb)):
+        out += event_clusters(members, metas, emb)[0]
+    return sorted(out, key=rank_key)

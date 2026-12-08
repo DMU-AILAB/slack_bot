@@ -254,14 +254,10 @@ def parse_linkareer_detail(html_str: str, activity_id: str) -> dict | None:
 def contest_detail(activity_id: str, url: str, *, refresh: bool = False) -> dict | None:
     """상세 페이지를 1회만 읽고 data/cache/contests에 저장한다."""
     hit = None if refresh else cache_get("contests", activity_id)
-    if hit and "prize_man" in hit:              # 2026-12-08 이전 캐시에는 '시상 규모'가 없어 한 번 다시 읽는다
+    if hit:
         return hit
     html_str = fetch_html(url)
     detail = parse_linkareer_detail(html_str, activity_id) if html_str else None
     if detail:
         cache_put("contests", activity_id, detail)
-        return detail
-    if hit:                                     # 다시 읽기에 실패하면(공고 삭제 등) 예전 캐시를 계속 쓰고, 다음에 또 시도하지 않게 표시
-        hit["prize_man"] = 0
-        cache_put("contests", activity_id, hit)
-    return hit
+    return detail

@@ -5,7 +5,7 @@
   1) 공모전 상세 항목 요약 — 항목이 400자를 넘고 표가 아닐 때만 모델이 요약한다(그 밖에는 원문). 서비스와 같은 프롬프트
      (src/contest/detail.summary_prompt)와 같은 검증(detail.grounded: 원문에 없는 숫자·내용이 섞이면 버리고 원문을 줄여 씀)을 쓴다.
      "검증 통과"가 높을수록 모델 요약이 그대로 쓰이고, 낮을수록 원문 줄이기로 되돌아간다.
-  2) 소식 이슈 요약 — 같은 사건을 다룬 기사 묶음을 2~3문장 요약(src/news/flow.cluster_prompt). 근거 밖 낱말 비율(M.grounding)로 환각을 잰다.
+  2) 소식 이슈 요약 — 같은 사건을 다룬 기사 묶음을 2~3문장 요약(src/news/summary.cluster_prompt). 근거 밖 낱말 비율(M.grounding)로 환각을 잰다.
 모델마다 별도 프로세스로 실행해 설정이 섞이지 않는다. 운영 데이터는 읽기만 한다. 결과는 evals/results/ 에 JSON으로 저장.
 """
 import argparse
@@ -44,7 +44,7 @@ def contest_cases():
 
 def news_cases(n: int, seed: int = 7):
     import numpy as np
-    from src.news import cluster as cl, flow
+    from src.news import cluster as cl, summary as flow
     from src.rag.store import get_store
     g = get_store("news").get(include=["embeddings", "metadatas"])
     metas, emb = list(g["metadatas"]), np.array(g["embeddings"])
@@ -69,7 +69,7 @@ def worker(model: str, n_news: int) -> dict:
     from evals import metrics as M
     from src import config, llm
     from src.contest import detail
-    from src.news import flow
+    from src.news import summary as flow
     assert config.GEN_MODEL == model, (config.GEN_MODEL, model)
     out = {"model": model}
     llm.generate("안녕이라고만 답해.", num_predict=8)                       # 적재(로딩) 시간을 측정에서 뺀다

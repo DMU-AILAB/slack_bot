@@ -31,20 +31,17 @@ def test_query_kind():
     assert analyze("OpenAI 동향", TODAY).kind == "topic"
 
 
-def test_cluster_ranking_prefers_more_articles_sources_and_recency():
-    # 군집 A: 3건, 두 매체 / 군집 B: 1건
-    a = np.array([[1, 0, 0], [0.98, 0.05, 0], [0.97, 0.04, 0.02], [0, 1, 0]], dtype=float)
-    labels = cl.cluster_embeddings(a, threshold=0.2)
-    assert labels[0] == labels[1] == labels[2] != labels[3]
-    now = 1_000_000.0
-    metas = [{"source_name": "GeekNews", "published_epoch": now - 3600},
-             {"source_name": "AI TIMES", "published_epoch": now - 7200},
-             {"source_name": "GeekNews", "published_epoch": now - 9000},
-             {"source_name": "GeekNews", "published_epoch": now - 100}]
-    top = cl.rank_clusters(labels, metas, now, 2)
-    assert top[0].n_articles == 3 and top[0].n_sources == 2
-    assert top[1].n_articles == 1                      # 1건 군집은 뒤로
-    assert top[0].score > top[1].score and math.isfinite(top[0].score)
+def test_ranking_is_outlets_then_articles_then_newest_same_as_the_digest():
+    """질문 답도 정기 게시와 같은 순위: 함께 다룬 매체 수 → 기사 수 → 최신. GeekNews 글이 많아도 한 매체면 뒤로."""
+    emb = np.array([[1, 0, 0], [0.98, 0.05, 0], [0.97, 0.04, 0.02],      # A: GeekNews 3건(한 매체)
+                    [0, 1, 0], [0.02, 0.99, 0],                           # B: 두 매체 2건
+                    [0, 0, 1]], dtype=float)                              # C: 1건(가장 최신)
+    metas = [{"source_name": "GeekNews", "published_epoch": 10}, {"source_name": "GeekNews", "published_epoch": 11},
+             {"source_name": "GeekNews", "published_epoch": 12}, {"source_name": "AI TIMES", "published_epoch": 5},
+             {"source_name": "인공지능신문", "published_epoch": 6}, {"source_name": "AI TIMES", "published_epoch": 99}]
+    top = cl.ranked_events(metas, emb)
+    assert [(c.n_sources, c.n_articles) for c in top] == [(2, 2), (1, 3), (1, 1)]
+    assert top[0].central and set(top[0].central) == {3, 4}                # 대표 기사·링크는 중심에 가까운 순
 
 
 def test_single_doc_and_representatives():
@@ -165,7 +162,7 @@ def test_topic_match_needs_the_word_in_the_article_when_the_meaning_is_only_loos
 
 
 def test_cluster_title_falls_back_to_a_concrete_article_headline():
-    from src.news.flow import grounded_title, short_headline
+    from src.news.summary import grounded_title, short_headline
     items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁...\"수출 관리 문제\"", "excerpt": ""}, {"title": "트럼프, 초당적 추궁에도 젠슨 황 지지", "excerpt": ""}]
     assert grounded_title("젠슨 황 추궁과 지지", items) == "젠슨 황 추궁과 지지"                    # 기사들이 함께 다루는 이름('젠슨 황')이 있으면 모델 제목을 쓴다
     assert grounded_title("AI 기술 통제 및 중요성", items) == "젠슨 황, 청문회서 여야 집중 추궁"       # 뭉뚱그린 제목은 대표 기사 제목으로
@@ -174,7 +171,7 @@ def test_cluster_title_falls_back_to_a_concrete_article_headline():
 
 
 def test_summary_not_backed_by_the_articles_is_replaced_with_the_articles_own_sentence():
-    from src.news.flow import grounded_summary, summary_support
+    from src.news.summary import grounded_summary, summary_support
     items = [{"title": "젠슨 황, 청문회서 여야 집중 추궁", "excerpt": "엔비디아 CEO가 미국 상원 청문회에서 수출 관리 문제로 추궁을 받았다. 이어서 다른 내용."},
              {"title": "트럼프, 초당적 추궁에도 젠슨 황 지지", "excerpt": ""}]
     good = "젠슨 황 엔비디아 CEO가 상원 청문회에서 수출 관리 문제로 추궁을 받았습니다."
@@ -187,7 +184,7 @@ def test_summary_not_backed_by_the_articles_is_replaced_with_the_articles_own_se
 
 
 def test_summary_is_capped_to_two_sentences_and_about_180_chars():
-    from src.news.flow import cap_summary
+    from src.news.summary import cap_summary
     three = "오픈AI가 미공개 모델로 난제를 반증했다고 주장했다. 네이처는 이를 손꼽히는 성과로 꼽았다. 증명이 확인되면 120년 만의 일이다."
     assert cap_summary(three) == "오픈AI가 미공개 모델로 난제를 반증했다고 주장했다. 네이처는 이를 손꼽히는 성과로 꼽았다."
     short = "한 문장입니다."
@@ -209,7 +206,7 @@ def test_issue_link_is_the_newest_press_article_and_never_geeknews():
 
 
 def test_fallback_uses_a_complete_first_sentence_never_a_cut_with_ellipsis():
-    from src.news.flow import first_sentence, grounded_summary
+    from src.news.summary import first_sentence, grounded_summary
     assert first_sentence("오픈AI가 새 모델을 공개했다. 두 번째 문장.") == "오픈AI가 새 모델을 공개했다."
     assert first_sentence("문장 끝이 없는 긱뉴스식 설명 " * 20) == ""                       # 완결된 문장이 없으면 쓰지 않는다
     assert first_sentence("가" * 200 + ".") == ""                                          # 너무 길면 쓰지 않는다
@@ -219,7 +216,7 @@ def test_fallback_uses_a_complete_first_sentence_never_a_cut_with_ellipsis():
 
 
 def test_cut_headline_has_no_dangling_open_quote():
-    from src.news.flow import short_headline
+    from src.news.summary import short_headline
     for t in ("유럽중앙은행 부이치치 부총재, “AI 기술 주권 확보와 신속한 도입 병행해야”...누가 통제하는가",
               "부총재, “AI 기술 주권 확보와 신속한 도입 병행해야…누가"):
         h = short_headline(t)
@@ -227,7 +224,7 @@ def test_cut_headline_has_no_dangling_open_quote():
 
 
 def test_model_title_with_a_made_up_word_is_replaced_by_the_headline():
-    from src.news.flow import grounded_title
+    from src.news.summary import grounded_title
     items = [{"title": "오픈AI, 연환산 매출 500억달러서 두달째 정체...전망치 하회", "excerpt": "오픈AI의 매출이 정체됐다. 투자 유치 목표를 낮췄다."},
              {"title": "오픈AI 매출 부진에 글로벌 AI주 급락", "excerpt": "투자 심리가 위축됐다."}]
     assert grounded_title("오픈AI 매출 정체, 투자 심기찬감", items) == "오픈AI, 연환산 매출 500억달러서 두달째 정체"      # 기사에 없는 낱말 → 기사 제목
@@ -235,14 +232,14 @@ def test_model_title_with_a_made_up_word_is_replaced_by_the_headline():
 
 
 def test_headline_with_an_unpaired_single_quote_from_the_source_is_cleaned():
-    from src.news.flow import short_headline
+    from src.news.summary import short_headline
     assert short_headline("AI 브라우저' 어사이드, 80억 시드 투자 유치...YC 후속 투자") == "AI 브라우저 어사이드, 80억 시드 투자 유치"
     h = short_headline("'큐원4' 공개...노트북서 구동")
     assert h.count("'") % 2 == 0 and "큐원4" in h and "공개" in h                                          # 어느 경우든 짝 없는 따옴표가 남지 않는다
 
 
 def test_summary_endings_are_turned_into_plain_news_style():
-    from src.news.flow import plain_tone
+    from src.news.summary import plain_tone
     assert plain_tone("MS가 모델을 출시했습니다.") == "MS가 모델을 출시했다."
     assert plain_tone("목표를 낮춥니다. 지원하고 있습니다.") == "목표를 낮춘다. 지원하고 있다."
     assert plain_tone("집중한다는 내용입니다.") == "집중한다는 내용이다." and plain_tone("변화가 예상됩니다") == "변화가 예상된다"
@@ -250,7 +247,7 @@ def test_summary_endings_are_turned_into_plain_news_style():
 
 
 def test_cap_does_not_cut_inside_a_sentence_at_a_word_ending_in_da():
-    from src.news.flow import cap_summary
+    from src.news.summary import cap_summary
     t = "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 모델을 공개했다. 기존 모델보다 단어 오류율이 줄었다."
     assert cap_summary(t) == t                                                       # '모델보다'의 '다'는 문장 끝이 아니다
     long2 = "MS가 1시간 분량의 음성을 6초 미만에 받아쓰는 AI 모델을 공개했다. " + "기존 모델보다 " + "오류율이 크게 줄었고 " * 12 + "속도도 빨라졌다."
@@ -258,7 +255,7 @@ def test_cap_does_not_cut_inside_a_sentence_at_a_word_ending_in_da():
 
 
 def test_typo_detector_finds_model_typos_but_not_normal_mixed_writing():
-    from src.news.flow import find_typos
+    from src.news.summary import find_typos
     items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "excerpt": "Mistral AI가 Crashtral을 공개했다. OpenAI가 GPU를 샀다."}]
     assert find_typos("미스트ral AI가 모델을 공개했다.", items) == ["미스트ral"]                          # 한글 뒤에 영어 소문자
     assert find_typos("미스트랄이 新的 모델을 공개했다.", items) == ["新的"]                               # 기사에 없는 한자
@@ -268,35 +265,37 @@ def test_typo_detector_finds_model_typos_but_not_normal_mixed_writing():
 
 def test_summary_with_a_typo_is_retried_and_the_clean_one_is_used(monkeypatch):
     from src import llm
-    from src.news import flow
+    from src.news import summary as sm
     items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "source_name": "AI TIMES", "published_epoch": 1,
               "excerpt": "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다."}]
     outs = iter(["제목: 미스트랄 크래스트랄 공개\n요약: 미스트ral AI가 차량 구조 변형을 예측하는 모델 크래스트랄을 공개했다.",
                  "제목: 미스트랄 크래스트랄 공개\n요약: 미스트랄 AI가 차량 구조 변형을 예측하는 모델 크래스트랄을 공개했다."])
     calls = []
     monkeypatch.setattr(llm, "generate", lambda *a, **k: calls.append(1) or next(outs))
-    _, summary = flow._summarize_cluster(items)
+    _, summary = sm.summarize_cluster(items)
     assert len(calls) == 2 and "미스트ral" not in summary and summary.startswith("미스트랄 AI가")         # 다시 요약한 깨끗한 문장
 
 
 def test_summary_still_typo_after_retry_falls_back_to_the_article_sentence(monkeypatch):
     from src import llm
-    from src.news import flow
+    from src.news import summary as sm
     items = [{"title": "미스트랄, 자동차 충돌 예측 AI '크래스트랄' 공개", "source_name": "AI TIMES", "published_epoch": 1,
               "excerpt": "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다. 다음 문장."}]
     monkeypatch.setattr(llm, "generate", lambda *a, **k: "제목: 크래스트랄 공개\n요약: 미스트ral AI가 크래스트랄을 공개했다.")
-    _, summary = flow._summarize_cluster(items)
+    _, summary = sm.summarize_cluster(items)
     assert summary == "미스트랄 AI가 자동차 충돌 시 차량 구조 변형을 수초 만에 예측하는 모델 크래스트랄을 공개했다."     # 기사의 완결된 첫 문장
 
 
-def test_one_line_cuts_only_at_sentence_punctuation():
-    from src.news.flow import _one_line
-    assert _one_line("기존 모델보다 오류율이 줄었다. 다음 문장.") == "기존 모델보다 오류율이 줄었다."
-    assert _one_line("가" * 50 + " " + "나" * 80, 110) == "가" * 50 + "…"
+def test_brief_cuts_only_at_sentence_punctuation_and_clip_at_word_boundary():
+    from src.common.text import brief, clip
+    assert brief("기존 모델보다 오류율이 줄었다. 다음 문장.", 110) == "기존 모델보다 오류율이 줄었다."
+    assert brief("가" * 50 + " " + "나" * 80, 110) == "가" * 50 + "…"
+    assert brief("과학기술정보통신부 / 한국지능정보사회진흥원", 30, clauses=True) == "과학기술정보통신부"
+    assert clip("A & B 공모전 (대학생 부문) 안내", 16) == "A & B 공모전…" and clip("짧다", 10) == "짧다"
 
 
 def test_model_title_with_a_typo_is_replaced_by_the_article_title():
-    from src.news.flow import grounded_title
+    from src.news.summary import grounded_title
     items = [{"title": "미스트랄, 충돌 예측 모델 크래스트랄 공개", "excerpt": ""}, {"title": "미스트랄 크래스트랄 출시", "excerpt": ""}]
     assert grounded_title("미스트ral 크래스트랄 공개", items) == "미스트랄, 충돌 예측 모델 크래스트랄 공개"
     assert grounded_title("미스트랄 크래스트랄 공개", items) == "미스트랄 크래스트랄 공개"
@@ -304,13 +303,13 @@ def test_model_title_with_a_typo_is_replaced_by_the_article_title():
 
 def test_model_failure_falls_back_to_a_clean_article_sentence(monkeypatch):
     from src import llm
-    from src.news import flow
+    from src.news import summary as sm
     def boom(*a, **k):
         raise RuntimeError("x")
     monkeypatch.setattr(llm, "generate", boom)
     items = [{"title": "MS, 음성 모델 공개...6초 만에 받아쓰기", "source_name": "AI TIMES", "published_epoch": 1,
               "excerpt": "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했습니다. 기존 모델보다 정확하다."}]
-    assert flow._summarize_cluster(items) == ("MS, 음성 모델 공개", "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다.")
+    assert sm.summarize_cluster(items) == ("MS, 음성 모델 공개", "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다.")
 
 
 def test_one_answer_reads_the_whole_article_store_only_once(monkeypatch):
@@ -348,7 +347,7 @@ def test_footer_counts_outlets_and_names_only_the_ones_that_stopped(monkeypatch)
 
 
 def test_byline_is_removed_from_article_description_but_tags_stay():
-    from src.news.flow import strip_byline
+    from src.news.summary import strip_byline
     assert strip_byline("[디지털투데이 홍진주 기자] 미국 상원이 추궁한다.") == "미국 상원이 추궁한다."
     assert strip_byline("(서울=연합뉴스) 홍길동 기자 = 오픈AI가 발표했다.") == "오픈AI가 발표했다."
     assert strip_byline("[단독] 오픈AI 새 모델") == "[단독] 오픈AI 새 모델"                  # 기사 성격 표기는 남김
@@ -356,8 +355,18 @@ def test_byline_is_removed_from_article_description_but_tags_stay():
 
 def test_glued_sentences_from_feed_descriptions_are_split():
     """일부 매체 설명은 '밝혔다.양사는'처럼 마침표 뒤에 띄어쓰기가 없어 요약이 세 문장 넘게 이어 붙은 채 '…'로 잘렸다."""
-    from src.news.flow import cap_summary, first_sentence, space_sentences
+    from src.news.summary import cap_summary, first_sentence, space_sentences
     t = "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다.양사 협력은 AX 컨설팅을 아우른다.양사는 이번 협력을 바탕으로"
     assert cap_summary(t) == "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다. 양사 협력은 AX 컨설팅을 아우른다."
     assert first_sentence(space_sentences(t)) == "SK네트웍스서비스는 시선AI와 제휴를 체결했다고 7일 밝혔다."
     assert space_sentences("버전 3.5와 U.S. 시장") == "버전 3.5와 U.S. 시장"           # 숫자·영문 약어는 그대로
+
+
+def test_second_sentence_that_adds_interpretation_is_dropped():
+    """전체 요약은 근거 비율을 넘어도 둘째 문장만 기사에 없는 해석이면 뺀다(12/07 사흘치 qwen3 출력)."""
+    from src.news.summary import grounded_summary
+    items = [{"title": "오픈AI·앤트로픽, 암호화 취약점 인정", "source_name": "AI TIMES",
+              "excerpt": "오픈AI와 앤트로픽이 미공개 AI 모델을 테스트하는 과정에서 인터넷 암호화 체계의 취약점을 각각 발견했다."}]
+    s1 = "오픈AI와 앤트로픽이 미공개 AI 모델 테스트 과정에서 인터넷 암호화 체계의 취약점을 각각 발견했다."
+    assert grounded_summary(s1 + " 대중의 불안을 진화했다.", items) == s1                     # 전체는 통과(0.8대), 둘째 문장만 근거 없음
+    assert grounded_summary(s1 + " 취약점은 인터넷 암호화 체계에서 발견했다.", items).count(".") == 2       # 뒷받침되는 둘째 문장은 둔다
