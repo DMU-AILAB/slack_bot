@@ -1,5 +1,8 @@
 import json
+import os
 from pathlib import Path
+
+os.environ["LANGSMITH_TRACING"] = "false"      # 시험 실행이 LangSmith로 추적을 보내지 않게(.env보다 먼저, dotenv는 이미 있는 값을 덮지 않음)
 
 import pytest
 

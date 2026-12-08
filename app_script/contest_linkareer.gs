@@ -6,8 +6,7 @@
 // 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
-//   SLACK_BOT_TOKEN   : (권장) 봇 토큰(xoxb-…). 있으면 웹훅 대신 봇 계정으로 게시하고 '알람 등록' 버튼을 붙인다
-//                       (버튼 클릭은 메시지를 올린 앱에게 가므로 봇이 받으려면 봇 계정으로 올려야 한다)
+//   SLACK_BOT_TOKEN   : (선택) 봇 토큰(xoxb-…). 채널 ID와 함께 있으면 웹훅 대신 봇 계정으로 게시한다
 //   SLACK_CHANNEL_ID  : 봇 토큰으로 게시할 채널 ID (공모전 채널)
 //   SLACK_CHANNEL_ID_TEST : (테스트 모드용) 봇 토큰으로 게시할 테스트 채널 ID
 //   SLACK_WEBHOOK_URL : 봇 토큰이 없을 때 쓰는 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
@@ -23,7 +22,6 @@ var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data",
 var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 보내는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
-var MIN_DAYS_LEFT = 2;                  // 마감까지 이 일수보다 적게 남은 공고는 채널에 보내지 않고 시트에만 기록(오늘·내일 마감)
 var BACKFILL_MAX = 40;                  // backfillDetails() 한 번에 상세를 읽을 최대 행 수
 var HEADERS = ["수집시간", "공모전 제목", "주소", "시작일", "마감일", "주최", "참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"];
 
@@ -69,22 +67,11 @@ function fetchAndSendContestToSlack() {
       var dates = extractDates_(c, title);
       if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
-      var left = daysLeft_(dates.end);
-      var row = [null, title, link, dates.start, dates.end, host].concat(detailCols_(detail));
-
-      if (left !== null && left < MIN_DAYS_LEFT) {
-        // 키워드를 넓힌 직후처럼 오래된 공고가 처음 걸리면 마감 직전에 알림이 가는 것을 막는다. 봇 검색에는 쓰이도록 시트에는 남긴다.
-        Logger.log("⏭ 마감 임박(D-" + left + ")이라 전송 생략, 시트에만 기록: " + title);
-        if (!testMode) { row[0] = nowStr_(); sheet.appendRow(row); sentIds.push(String(c.id)); }
-        continue;
-      }
-
-      var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, { test: testMode, canRemind: !!target.token }));
+      var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, testMode));
       if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
 
       if (!testMode) {
-        row[0] = nowStr_();
-        sheet.appendRow(row);
+        sheet.appendRow([nowStr_(), title, link, dates.start, dates.end, host].concat(detailCols_(detail)));
         sentIds.push(String(c.id));
       }
       sentCount++;
@@ -338,10 +325,9 @@ function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-d
 
 // ===================== 슬랙 메시지 =====================
 // 제목 → 포스터(크게) → 마감·대상 / 시상·주최(이름표를 굵게 한 2열 칸, 줄마다 섹션) → 버튼. 값이 없는 칸은 뺀다.
-// opts.test: 제목 앞에 테스트 표시 / opts.canRemind: 알람 등록 버튼(봇 계정으로 올릴 때만)
-function buildMessage_(c, title, link, end, host, d, opts) {
-  opts = opts || {};
-  var t = (opts.test ? "🧪 [TEST] " : "") + displayTitle_(title);
+// test: 제목 앞에 테스트 표시
+function buildMessage_(c, title, link, end, host, d, test) {
+  var t = (test ? "🧪 [TEST] " : "") + displayTitle_(title);
   var left = daysLeft_(end);
   var info = [];   // [이름, 값]
   if (end) info.push(["마감", dayLabel_(end) + (left === null ? "" : left > 3 ? " · D-" + left : left > 0 ? " · *D-" + left + " 마감 임박*" : left === 0 ? " · *오늘 마감*" : " · 마감됨")]);
@@ -359,9 +345,6 @@ function buildMessage_(c, title, link, end, host, d, opts) {
   }
   var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
   if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
-  // 알람 등록: 봇 계정으로 올릴 때만(웹훅 메시지의 클릭은 봇에게 오지 않는다). 값의 ID·마감일·제목으로 봇이 바로 알림을 만든다
-  if (opts.canRemind && end && (left === null || left > 0)) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "알람 등록" }, "action_id": "contest_remind",
-    "value": JSON.stringify({ "id": String(c.id), "dl": end, "t": displayTitle_(title).substring(0, 150) }) });
   blocks.push({ "type": "actions", "elements": buttons });
   return {
     // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
@@ -444,7 +427,7 @@ function getTarget_() {
     if (test) Logger.log("🧪 TEST_MODE: 테스트 채널로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
     return { token: token, channel: channel };
   }
-  if (token) Logger.log("⚠ SLACK_BOT_TOKEN은 있지만 " + chKey + "이(가) 없어 웹훅으로 보냅니다(알람 등록 버튼 없음).");
+  if (token) Logger.log("⚠ SLACK_BOT_TOKEN은 있지만 " + chKey + "이(가) 없어 웹훅으로 보냅니다.");
   var key = test ? "SLACK_WEBHOOK_URL_TEST" : "SLACK_WEBHOOK_URL";
   var url = props.getProperty(key);
   if (!url) { Logger.log("❌ 스크립트 속성 " + key + "이(가) 설정되지 않았습니다."); return null; }

@@ -1,5 +1,5 @@
 """MCP 서버가 노출하는 도구의 본체. 모델을 쓰지 않는 결정적 함수라서 MCP 없이도(--no-mcp) 같은 결과가 나온다.
-공모전·뉴스 자료는 기존 인덱스(Chroma)를 읽기만 한다. 쓰기는 마감 알림 저장소 하나뿐이다.
+공모전·뉴스 자료는 기존 인덱스(Chroma)를 읽기만 한다(쓰기 도구 없음).
 """
 from datetime import date, datetime, timedelta
 
@@ -8,8 +8,6 @@ from src.common.text import KST, kst_today
 from src.contest import flow as contest_flow
 from src.contest.query import find_title
 from src.rag.store import get_store
-from src.toolbox import reminders
-
 
 
 def _info(meta: dict, today: date) -> dict:
@@ -60,25 +58,4 @@ def recent_news(topic: str = "", days: int = 7, limit: int = 5, today: date | No
     return [{"title": m["title"], "source": m.get("source_name", ""), "date": m.get("date", ""), "url": m["url"]} for m in metas]
 
 
-# --- 쓰기 도구 (승인 필요: 봇의 DANGEROUS 목록) ---
-def add_reminder(activity_id: str, days_before: int, user_hash: str, channel: str, thread_ts: str, today: date | None = None) -> dict:
-    """공모전 마감 N일 전에 같은 스레드로 알림을 보내도록 저장한다."""
-    today = today or kst_today()
-    info = days_left(activity_id, today)
-    if not info.get("found"):
-        return {"ok": False, "reason": "공고를 찾지 못했습니다."}
-    return reminders.add(user_hash, channel, thread_ts, info, int(days_before), today)       # 규칙 검사는 reminders.check 한 곳에서
-
-
-def list_reminders(user_hash: str) -> list[dict]:
-    return reminders.list_for(user_hash)
-
-
-def cancel_reminder(reminder_id: int, user_hash: str) -> dict:
-    return reminders.cancel(user_hash, int(reminder_id))
-
-
-READ_TOOLS = {"search_contests", "days_left", "recent_news", "list_reminders"}
-DANGEROUS = {"add_reminder", "cancel_reminder"}          # 실행 전에 요청한 사람의 승인이 필요한 도구
-REGISTRY = {"search_contests": search_contests, "days_left": days_left, "recent_news": recent_news, "list_reminders": list_reminders,
-            "add_reminder": add_reminder, "cancel_reminder": cancel_reminder}
+REGISTRY = {"search_contests": search_contests, "days_left": days_left, "recent_news": recent_news}

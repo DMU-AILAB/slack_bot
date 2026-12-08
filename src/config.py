@@ -107,12 +107,8 @@ ENRICH_RECENT_DAYS = 45          # 마감일 미상 공고를 '모집 중일 수
 ENRICH_BACKFILL_DAYS = env_int("ENRICH_BACKFILL_DAYS", 45)   # 마감일이 빈 공고의 상세 페이지를 읽는 범위. 과거 행의 마감일을 한 번 채울 때만 크게(예: 400)
 ENRICH_MAX_PER_RUN = 30
 
-# --- MCP 도구 · 마감 알림 ---
+# --- MCP 도구 ---
 MCP_ENABLED = (env("MCP_ENABLED", "true") or "true").lower() == "true"     # false면 MCP 서버 없이 같은 함수를 직접 호출한다(--no-mcp)
-REMINDER_HOUR = env_int("REMINDER_HOUR", 9)
-REMINDER_DEFAULT_DAYS = 3
-# 스레드에 알림을 게시하므로, 여러 대에서 켜면 중복된다. 상시 운영하는 한 곳에서만 REMINDER_ENABLED=true
-REMINDER_ENABLED = (env("REMINDER_ENABLED", "false") or "false").lower() == "true"
 
 # --- 외부 요청 ---
 HTTP_TIMEOUT_SEC = 20

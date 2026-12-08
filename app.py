@@ -100,11 +100,7 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
     try:
         snap = graph.get_state(cfg)
         resume = False
-        if snap.next and snap.values.get("pending") and snap.values.get("user_hash") != uh:
-            # 승인 대기 중인 요청은 요청한 사람만 승인·거부할 수 있다(다른 사람의 말은 무시하고 안내만)
-            slack_io.post_answer(client, channel, post_ts, ack_ts, "이 승인 요청은 요청하신 분만 승인하거나 거부할 수 있습니다.")
-            return
-        if snap.next:  # 되묻기·승인으로 멈춰 있는 스레드
+        if snap.next:  # 되묻기로 멈춰 있는 스레드
             created = datetime.fromisoformat(snap.created_at) if snap.created_at else None
             age = (datetime.now(timezone.utc) - created).total_seconds() / 60 if created else 0
             if age > config.PENDING_TTL_MIN:
@@ -198,9 +194,6 @@ def main() -> int:
             return
         process(event, client, strip_mention(event.get("text") or ""))
 
-    from src.toolbox import remind_button
-    remind_button.register(app)        # 공모전 메시지의 '알람 등록' 버튼(메시지를 봇 토큰으로 올렸을 때만 클릭이 이 봇에게 온다)
-
     if TEST_MODE:
         banner = testmode.banner()
         log.warning(banner)
@@ -210,11 +203,6 @@ def main() -> int:
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
-    if config.REMINDER_ENABLED:
-        from src.toolbox import reminders
-        threading.Thread(target=reminders.poll_loop, args=(app.client,), daemon=True, name="reminders").start()
-    else:
-        log.info("마감 알림 발송은 꺼져 있습니다 (켜려면 .env에 REMINDER_ENABLED=true)")
     if config.DIGEST_ENABLED:
         from src.news import digest
         threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()

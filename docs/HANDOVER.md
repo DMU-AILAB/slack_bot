@@ -100,7 +100,7 @@ ollama pull bge-m3         # 임베딩
 
 ### 3.2 슬랙 앱 설정 (관리자)
 1. 앱 만들기 → **Socket Mode 켜기**, 앱 수준 토큰 발급(스코프 `connections:write`) → `SLACK_APP_TOKEN`(`xapp-`).
-2. **Bot Token Scopes**: `chat:write`, `im:history`, `im:read`, `im:write`, `channels:read`, `channels:history`, **`app_mentions:read`**, **`users:read`**(매일 코딩 문제의 채점 결과에 사용자 이름을 표시하는 데 필요. 없으면 짧은 ID로 대신 표시). 채널이 비공개면 `groups:read`, `groups:history`도 추가. 스코프를 바꾸면 **앱을 다시 설치**해야 합니다 → `SLACK_BOT_TOKEN`(`xoxb-`).
+2. **Bot Token Scopes**: `chat:write`, `im:history`, `im:read`, `im:write`, `channels:read`, `channels:history`, **`app_mentions:read`**, **`users:read`**(지금은 쓰지 않음. 예전 코딩 채점 결과 표시용). 채널이 비공개면 `groups:read`, `groups:history`도 추가. 스코프를 바꾸면 **앱을 다시 설치**해야 합니다 → `SLACK_BOT_TOKEN`(`xoxb-`).
 3. **Event Subscriptions**: `message.im`(봇과의 DM), **`app_mention`**(채널에서 `@봇 …`). 질문은 DM이나 채널 멘션 중 편한 쪽으로 합니다.
    - 알림 없이 쓰려면 **본인과 봇만 있는 비공개 채널**을 만들어 거기서 멘션합니다(슬랙은 자기 자신과의 DM에 앱을 둘 수 없습니다). 답은 스레드로 오고, 이어서 물으려면 같은 스레드에서 다시 멘션합니다.
 4. **App Home**: Messages Tab 켜기, 사용자가 메시지를 보낼 수 있게 허용.
@@ -148,7 +148,7 @@ cp .env.example .env && chmod 600 .env
 | 프로젝트 폴더(`app_script/projects/`) | 연결된 시트 | 코드 파일 | 진입 함수 | 일정 |
 |---|---|---|---|---|
 | `contest` | `2-공모전` | `contest_linkareer.gs` | `fetchAndSendContestToSlack` | 트리거 기반(수집 기록상 매일 12:40경). **편집기에서 확인** |
-| `coding` | 코딩테스트 스프레드시트 한 파일(탭: `Programmers`·`SWEA`) | `coding_notice.gs` | `sendCodingProblem` | 매일 9시대에 실행, 프로그래머스는 **화·금**, SWEA는 **월·목**에만 발송 |
+| `coding` | 코딩테스트 스프레드시트 한 파일(탭: `Programmers`·`SWEA`·`Baekjoon`) | `coding_notice.gs` | `sendCodingProblem` | 매일 9시대에 실행, **평일(월~금)**마다 세 플랫폼 문제를 하나씩 **한 메시지**로 발송(`SEND_DAYS`) |
 | `news` | 뉴스 스프레드시트 한 파일(탭: `인공지능신문`·`AI TIMES`·`GeekNews`) | `news_aitimes_rss.gs` | `collectNews` | **매일 09·13·18시**(아래 4.4) |
 
 - 뉴스는 **프로젝트 하나·스프레드시트 한 파일**이고, 매체마다 자기 **탭**에 기록합니다(`인공지능신문`·`AI TIMES`·`GeekNews`, 없으면 스크립트가 만듭니다). 예전에는 인공지능신문용·AI타임스용 파일과 프로젝트가 따로였습니다(`aitimes_kr`, `aitimes_com`). 봇은 `.env`에서 **탭마다의 CSV 주소**(`SHEET_CSV_NEWS_INAI`, `SHEET_CSV_NEWS_AITIMES`, 선택 `SHEET_CSV_NEWS_GEEKNEWS`, 탭마다 gid가 다릅니다)를 읽습니다. 'AI TIMES' 탭이 아직 없고 예전 탭 이름 `전송기록`이 있으면 그 탭을 AI TIMES 탭으로 씁니다.
@@ -156,8 +156,10 @@ cp .env.example .env && chmod 600 .env
   1. 예전 SWEA 프로젝트의 트리거를 먼저 지웁니다(남기면 문제가 두 번 갑니다).
   2. SWEA 파일의 `SWEA` 탭을 Programmers 파일로 복사하고, 탭 이름을 정확히 `SWEA`로 바꿉니다(`완료여부` 열 포함).
   3. `app_script/projects/coding/.clasp.json`에 Programmers 프로젝트의 스크립트 ID를 두고 `./deploy.sh coding`.
-  4. `testSendProgrammers`·`testSendSWEA`로 확인한 뒤 `startCodingNotices`를 한 번 실행합니다.
+  4. `testSendCodingProblems`로 확인한 뒤 `startCodingNotices`를 한 번 실행합니다.
 - 프로그래머스·SWEA는 시트의 `완료여부`가 `완료`가 아닌 **첫 행**이 다음 문제이고, **전송에 성공한 뒤에만 `완료`로 표시**합니다. 수동으로 운영 함수를 실행하면 문제가 소진되므로 **시험은 반드시 `test…` 함수로** 하세요.
+- 백준(`Baekjoon` 탭: 문제번호·제목·티어·맞힌 사람·평균 시도·완료여부)은 탭을 미리 채우지 않아도 됩니다. 완료가 아닌 행이 있으면 그 문제를 먼저 보내고(번호만 적으면 나머지 칸은 solved.ac에서 채움), 없으면 **solved.ac 검색 API**에서 브론즈 5부터 쉬운 순으로(같은 티어 안에서는 맞힌 사람이 많은 순, 맞힌 사람 1000명 이상, 한국어 문제) 탭에 없는 문제를 골라 보내고 탭에 기록합니다. 한 티어에서 5문제(`BOJ_PER_TIER`)를 보내면 다음 티어로 올라가고 골드 1(`BOJ_MAX_LEVEL`)에서 멈춥니다.
+- solved.ac가 응답하지 않으면(노트북에서는 2026-12-09에 자동 요청 확인 페이지로 403) 그날은 백준 없이 두 문제만 보내고 로그를 남깁니다. 연결 확인은 편집기에서 `testBaekjoon`(전송·시트 변경 없음)으로 하고, 계속 막히면 `Baekjoon` 탭 A열에 번호를 직접 적어 두세요(이 경우 제목 칸도 직접 채워야 합니다).
 
 ### 4.2 스크립트 속성 (각 프로젝트의 프로젝트 설정 → 스크립트 속성)
 
@@ -205,7 +207,7 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 
 ### 4.6 시험(`test…` 함수)
 편집기 함수 목록에서 고르면 운영 데이터를 건드리지 않고 1회 실행됩니다.
-`testFetchAndSendContestToSlack`, `testNewsToSlackTestChannel`, `testSendProgrammers`, `testSendSWEA`
+`testFetchAndSendContestToSlack`, `testNewsToSlackTestChannel`, `testSendCodingProblems`(백준 연결만 볼 때는 `testBaekjoon`)
 - 사전 조건: 스크립트 속성 `SLACK_WEBHOOK_URL_TEST`. 없으면 운영 채널로 새지 않고 로그만 남깁니다.
 - 동작: 테스트 웹훅으로만 보내고, 시트·중복 방지 기록·`완료` 표시를 바꾸지 않으며, 제목에 `🧪 [TEST]`가 붙습니다. 프로그래머스·SWEA는 요일과 무관하게 보냅니다.
 
@@ -350,7 +352,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 - "이번 주" 소식은 월·화요일에는 이번 주 분량이 적어서 **최근 7일**로 넓혀 답합니다(라벨에 표시). 공모전의 "이번 주 마감"은 오늘~일요일입니다.
 - 라우팅은 `참가`, `발표`, `출시` 같은 일상어만 있으면 채널을 단정하지 않고 되묻습니다. 같은 이유로 다른 일상어가 오분류를 일으키면 `src/router.py`의 `WEAK_KEYWORDS`에 추가하세요.
 - "중요한 이슈"는 기사 수·매체 수·최신성 기준이며 객관적 중요도가 아닙니다. 군집 임계값·점수 가중치는 **실데이터로 튜닝하지 않았습니다**(검증 데이터의 기사가 10건뿐).
-- 공모전은 수집 스크립트(`contest_linkareer.gs`)가 링커리어 목록 API(모집 중·IT/과학/공학·최신 등록 20건, 하루 1회 12:40)에서 제목 키워드(AI, 인공지능, 데이터, 해커톤, 에이전트 등)가 있는 공고만 모읍니다. 목록 API에는 마감일·주최·포스터뿐이라, 2026-12-08부터 **새 공고마다 상세 페이지(`__NEXT_DATA__`)를 한 번 읽어** 시트 D열(시작일)과 G~M열(참가 대상, 시상 규모(만원), 혜택, 분야, 주최 유형, 접수 링크, 등록일)을 채웁니다. 기존 행은 편집기에서 `backfillDetails()`를 실행해 채웁니다(한 번에 40건). 슬랙 메시지는 제목 → 포스터(큰 그림) → 마감·대상·시상·주최(굵은 이름표의 2열 칸, 3일 이내면 '*D-2 마감 임박*', 값이 없는 칸은 뺌) → 버튼('상세 내용 보기', '접수 페이지') 순서이고 이모지는 쓰지 않습니다. **알람 등록 버튼**: 스크립트 속성에 `SLACK_BOT_TOKEN`(봇 토큰)과 `SLACK_CHANNEL_ID`(테스트는 `SLACK_CHANNEL_ID_TEST`)가 있으면 웹훅 대신 봇 계정(`chat.postMessage`)으로 올리고 '알람 등록' 버튼을 붙입니다(버튼 클릭은 메시지를 올린 앱에게 가므로 웹훅 메시지에는 붙이지 않음). 누르면 누른 사람에게만 [3일 전][1일 전][직접 지정(1~30일, 남은 날 이내)]이 보이고, 고르면 `data/reminders.json`에 **사용자 ID와 함께** 저장해 그날 `REMINDER_HOUR`시에 **DM**으로 알립니다(`src/toolbox/remind_button.py`; 말로 만든 알림은 지금처럼 스레드·해시만). 클릭은 봇이 켜져 있어야 받습니다. **마감까지 2일이 안 남은 공고는 보내지 않고 시트에만 기록**합니다(`MIN_DAYS_LEFT`; 12/6 키워드를 넓힌 직후 예전 공고가 한꺼번에 걸려 다음 날 마감 공고가 나간 일이 있었음). 봇도 상세 페이지의 '시상 규모'를 읽어, 본문에 금액이 없는 공고도 상금을 보여 주고 상금순 정렬에 씁니다(모집 중 9건 중 금액 확인 1건 → 7건). 봇의 시작일·대상은 여전히 자체 상세 읽기(최근 45일분)로 채웁니다.
+- 공모전은 수집 스크립트(`contest_linkareer.gs`)가 링커리어 목록 API(모집 중·IT/과학/공학·최신 등록 20건, 하루 1회 12:40)에서 제목 키워드(AI, 인공지능, 데이터, 해커톤, 에이전트 등)가 있는 공고만 모읍니다. 목록 API에는 마감일·주최·포스터뿐이라, 2026-12-08부터 **새 공고마다 상세 페이지(`__NEXT_DATA__`)를 한 번 읽어** 시트 D열(시작일)과 G~M열(참가 대상, 시상 규모(만원), 혜택, 분야, 주최 유형, 접수 링크, 등록일)을 채웁니다. 기존 행은 편집기에서 `backfillDetails()`를 실행해 채웁니다(한 번에 40건). 슬랙 메시지는 제목 → 포스터(큰 그림) → 마감·대상·시상·주최(굵은 이름표의 2열 칸, 3일 이내면 '*D-2 마감 임박*', 값이 없는 칸은 뺌) → 버튼('상세 내용 보기', '접수 페이지') 순서이고 이모지는 쓰지 않습니다. 스크립트 속성에 `SLACK_BOT_TOKEN`(봇 토큰)과 `SLACK_CHANNEL_ID`(테스트는 `SLACK_CHANNEL_ID_TEST`)가 있으면 웹훅 대신 봇 계정(`chat.postMessage`)으로 올립니다(없으면 웹훅). 마감이 임박한 공고도 그대로 보냅니다(한때 2일 미만은 생략했으나 12/09 되돌림). 알람 등록 버튼과 봇의 마감 알림·승인 절차는 2026-12-09에 제거했습니다. 봇도 상세 페이지의 '시상 규모'를 읽어, 본문에 금액이 없는 공고도 상금을 보여 주고 상금순 정렬에 씁니다(모집 중 9건 중 금액 확인 1건 → 7건). 봇의 시작일·대상은 여전히 자체 상세 읽기(최근 45일분)로 채웁니다.
 - 수상작 분석은 웹 검색 결과를 정리한 것이라 공식 결과와 다를 수 있고, 이미지·PDF 포스터는 읽지 못합니다.
 - 시트에만 기록된 기사(슬랙에 올리지 않은 것)는 슬랙 요약이 없어서, 봇이 질문 시 본문을 읽어 보완합니다.
 - GeekNews는 외부 앱이 올리는 글이라 형식이 바뀌면 파서를 고쳐야 하고, 읽지 못한 메시지는 건너뛰고 로그에 남깁니다.
