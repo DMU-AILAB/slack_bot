@@ -49,21 +49,22 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
   const ctx = vm.createContext({
     Date: FakeDate, JSON, Math, console, Array, Object, String, Number, RegExp, parseInt, parseFloat, isNaN, encodeURIComponent,
     Logger: { log: m => out.logs.push(String(m)) },
-    Utilities: { sleep() {}, formatDate: (d, tz, f) => fmt(d, f) },
+    Utilities: { sleep() {}, formatDate: (d, tz, f) => fmt(d, f), getUuid: () => "uuid-1" },
+    ContentService: { MimeType: { JSON: "json" }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     ScriptApp: {
       EventType: { CLOCK: "CLOCK", ON_OPEN: "ON_OPEN" },
       WeekDay: { MONDAY: "MON", TUESDAY: "TUE", WEDNESDAY: "WED", THURSDAY: "THU", FRIDAY: "FRI", SATURDAY: "SAT", SUNDAY: "SUN" },
       getProjectTriggers: () => triggers.map(t => ({ getHandlerFunction: () => t.fn, getEventType: () => t.type, _t: t })),
       deleteTrigger: t => out.deleted.push(t._t.fn + "/" + t._t.type),
       newTrigger: fn => { const rec = { fn }; const b = {
-        timeBased: () => b, everyDays: n => { rec.every = n; return b; }, onWeekDay: d => { rec.day = d; return b; }, atHour: h => { rec.hour = h; return b; }, nearMinute: m => { rec.near = m; return b; },
+        timeBased: () => b, everyDays: n => { rec.every = n; return b; }, everyMinutes: n => { rec.minutes = n; return b; }, onWeekDay: d => { rec.day = d; return b; }, atHour: h => { rec.hour = h; return b; }, nearMinute: m => { rec.near = m; return b; },
         create: () => {
           // 실제 Apps Script 한도: 사용자·스크립트당 트리거 20개. 넘으면 예외(운영에서 '스크립트에 트리거가 너무 많습니다'로 실패한 적 있음)
           if (triggers.length - out.deleted.length + out.created.length >= 20) throw new Error("스크립트에 트리거가 너무 많습니다.");
           out.created.push(rec); return {}; } }; return b; } },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = v; out.propSets.push(k); }, deleteProperty: k => { delete store[k]; out.propSets.push("-" + k); } }) },
-    MailApp: { sendEmail: (to, subj, body) => out.mails.push(subj) }, Session: { getEffectiveUser: () => ({ getEmail: () => "owner@test" }) },
+    MailApp: { sendEmail: (to, subj, body) => { out.mails.push(subj); out.mailTo = to; } }, Session: { getEffectiveUser: () => ({ getEmail: () => "owner@test" }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({
       getSheetByName: n => (n in tabsData ? mkSheet(n) : (!sheetName ? defaultSheet : null)),
       insertSheet: n => { out.insertedSheets.push(n); return mkSheet(n); }, getActiveSheet: () => defaultSheet }) },
@@ -82,7 +83,7 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       return { getResponseCode: () => 200, getContentText: () => '<meta property="og:image" content="http://img/x.jpg">' };
     } } });
   vm.runInContext(fs.readFileSync(path.join(SRC, file), "utf8") + "\n" + extra, ctx);
-  try { vm.runInContext(fn + "()", ctx); } catch (e) { out.logs.push("THROW " + e.message); }
+  try { const ret = vm.runInContext(fn + "()", ctx); if (ret && ret.text) out.returned = JSON.parse(ret.text); } catch (e) { out.logs.push("THROW " + e.message); }
   return out;
 }
 
@@ -113,6 +114,30 @@ function SAC(url) {
 }
 const SAC_BLOCKED = () => ({ getResponseCode: () => 403, getContentText: () => "<html>Just a moment...</html>" });
 const BOJ_DONE5 = [1, 2, 3, 4, 5].map(i => [String(i), "t", "브론즈 5", 1, 1, "완료"]);
+
+function watchdogScenarios() {
+  const NOW = "2026-11-21T03:00:00Z", T = new RealDate(NOW).getTime(), min = m => String(T - m * 60e3);
+  const W = { file: "watchdog.gs", now: NOW };
+  const post = body => `function ping_() { return doPost({ postData: { contents: ${JSON.stringify(JSON.stringify(body))} } }); }`;
+  const TOK = { HEARTBEAT_TOKEN: "tok" };
+  return {
+    wd_beat_ok: run({ ...W, props: { ...TOK, problemSince: min(30) }, extra: post({ token: "tok", ollama: true, slack: true, model: "qwen3:1.7b" }), fn: "ping_" }),
+    wd_beat_bad_token: run({ ...W, props: TOK, extra: post({ token: "wrong" }), fn: "ping_" }),
+    wd_beat_no_token_set: run({ ...W, props: {}, extra: post({ token: "" }), fn: "ping_" }),
+    wd_beat_ollama_down: run({ ...W, props: TOK, extra: post({ token: "tok", ollama: false, slack: true }), fn: "ping_" }),
+    wd_never_beat: run({ ...W, props: TOK, fn: "checkBot" }),
+    wd_fresh: run({ ...W, props: { ...TOK, lastBeat: min(5) }, fn: "checkBot" }),
+    wd_stale: run({ ...W, props: { ...TOK, lastBeat: min(25), ALERT_EMAIL: "me@test" }, fn: "checkBot" }),
+    wd_stale_already_alerted: run({ ...W, props: { ...TOK, lastBeat: min(60), alertedAt: min(30) }, fn: "checkBot" }),
+    wd_stale_remind: run({ ...W, props: { ...TOK, lastBeat: min(800), alertedAt: min(13 * 60) }, fn: "checkBot" }),
+    wd_problem_short: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: min(10), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
+    wd_problem_long: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: min(30), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
+    wd_recovered: run({ ...W, props: { ...TOK, lastBeat: min(3), alertedAt: min(40) }, fn: "checkBot" }),
+    wd_setup: run({ ...W, props: {}, fn: "setupWatchdog", triggers: [{ fn: "checkBot", type: "CLOCK" }, { fn: "other", type: "CLOCK" }] }),
+    wd_setup_keeps_token: run({ ...W, props: TOK, fn: "setupWatchdog" }),
+    wd_test_mail: run({ ...W, props: {}, fn: "testWatchdogMail" }),
+  };
+}
 
 const res = {
   contest_normal: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1" }),
@@ -205,5 +230,7 @@ const res = {
   news_default: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow_second_run: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: { ...PROD, sentArticleKeys: JSON.stringify(Array.from({ length: 14 }, (_, k) => "kr" + (101 + k))) }, sheetName: "전송기록", rssCount: 14 }),
+  // 봇 감시(watchdog.gs): 신호 받기 · 멈춤/문제/복구 메일 · 트리거 설정
+  ...watchdogScenarios(),
 };
 console.log(JSON.stringify(res));

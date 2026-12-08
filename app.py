@@ -208,8 +208,12 @@ def main() -> int:
         threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()
     else:
         log.info("정기 소식 게시는 꺼져 있습니다 (켜려면 .env에 DIGEST_ENABLED=true)")
+    handler = SocketModeHandler(app, config.env("SLACK_APP_TOKEN"))
+    if config.HEARTBEAT_URL and config.HEARTBEAT_TOKEN and not TEST_MODE:    # 테스트로 켠 봇이 운영 봇의 멈춤을 가리지 않게
+        from src import heartbeat
+        threading.Thread(target=heartbeat.loop, args=(lambda: handler.client.is_connected(),), daemon=True, name="heartbeat").start()
     log.info("봇 시작 (모델 %s)", config.GEN_MODEL)
-    SocketModeHandler(app, config.env("SLACK_APP_TOKEN")).start()
+    handler.start()
     return 0
 
 

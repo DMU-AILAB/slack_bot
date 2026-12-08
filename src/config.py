@@ -89,6 +89,12 @@ NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 �
 FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "true") or "true").lower() == "true"
 FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 
+# --- 봇 멈춤 메일 알림 (src/heartbeat.py, app_script/watchdog.gs) ---
+# 봇이 주기마다 Apps Script 웹 앱에 '살아 있음' 신호를 보내고, 신호가 끊기면 Apps Script가 메일을 보낸다. 주소가 없으면 꺼짐(테스트 모드에서도 꺼짐)
+HEARTBEAT_URL = env("HEARTBEAT_URL", "") or ""
+HEARTBEAT_TOKEN = env("HEARTBEAT_TOKEN", "") or ""
+HEARTBEAT_INTERVAL_SEC = env_int("HEARTBEAT_INTERVAL_SEC", 300)
+
 # --- 정기 소식 게시 (평일 아침 한 번 정리) ---
 # 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"

@@ -143,13 +143,14 @@ cp .env.example .env && chmod 600 .env
 
 ## 4. 수집 스크립트(Apps Script) 운영
 
-### 4.1 프로젝트 3개
+### 4.1 프로젝트 4개
 
 | 프로젝트 폴더(`app_script/projects/`) | 연결된 시트 | 코드 파일 | 진입 함수 | 일정 |
 |---|---|---|---|---|
 | `contest` | `2-공모전` | `contest_linkareer.gs` | `fetchAndSendContestToSlack` | 트리거 기반(수집 기록상 매일 12:40경). **편집기에서 확인** |
 | `coding` | 코딩테스트 스프레드시트 한 파일(탭: `Programmers`·`SWEA`·`Baekjoon`) | `coding_notice.gs` | `sendCodingProblem` | 매일 9시대에 실행, **평일(월~금)**마다 세 플랫폼 문제를 하나씩 **한 메시지**로 발송(`SEND_DAYS`) |
 | `news` | 뉴스 스프레드시트 한 파일(탭: `인공지능신문`·`AI TIMES`·`GeekNews`) | `news_aitimes_rss.gs` | `collectNews` | **매일 09·13·18시**(아래 4.4) |
+| `watchdog` | 없음(단독 프로젝트, 웹 앱) | `watchdog.gs` | `doPost`(봇 신호 받기), `checkBot` | 10분마다 점검, 봇 신호가 20분 넘게 끊기면 메일(아래 4.8) |
 
 - 뉴스는 **프로젝트 하나·스프레드시트 한 파일**이고, 매체마다 자기 **탭**에 기록합니다(`인공지능신문`·`AI TIMES`·`GeekNews`, 없으면 스크립트가 만듭니다). 예전에는 인공지능신문용·AI타임스용 파일과 프로젝트가 따로였습니다(`aitimes_kr`, `aitimes_com`). 봇은 `.env`에서 **탭마다의 CSV 주소**(`SHEET_CSV_NEWS_INAI`, `SHEET_CSV_NEWS_AITIMES`, 선택 `SHEET_CSV_NEWS_GEEKNEWS`, 탭마다 gid가 다릅니다)를 읽습니다. 'AI TIMES' 탭이 아직 없고 예전 탭 이름 `전송기록`이 있으면 그 탭을 AI TIMES 탭으로 씁니다.
 - 코딩테스트도 **프로젝트 하나·스프레드시트 한 파일**입니다. 따로였던 두 파일에서 옮길 때(기존 `programmers` 파일·프로젝트를 남깁니다):
@@ -179,7 +180,7 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 # Apps Script API 사용 설정: https://script.google.com/home/usersettings 에서 켜기
 ```
 1. 프로젝트별 **스크립트 ID**를 편집기의 *프로젝트 설정 → 스크립트 ID*에서 복사해 `app_script/projects/<이름>/.clasp.json`에 `{"scriptId":"…","rootDir":"."}` 형식으로 만듭니다(**`.gitignore`로 제외되어 저장소에 없음**, 3개 모두 필요).
-2. 배포: `cd app_script && ./deploy.sh [프로젝트…]` (인자를 생략하면 3개 전체). `DRY=1 ./deploy.sh`는 올리지 않고 파일만 준비합니다.
+2. 배포: `cd app_script && ./deploy.sh [프로젝트…]` (인자를 생략하면 `.clasp.json`이 있는 프로젝트 전체). `DRY=1 ./deploy.sh`는 올리지 않고 파일만 준비합니다.
 3. **배포 전 점검(권장)**: 프로젝트 폴더에서 `clasp pull`로 편집기 코드를 받아 마지막 배포본과 비교하세요. 편집기에서 직접 고친 내용이 있으면 덮어쓰게 됩니다.
 4. 스크립트 속성은 코드와 별개라 배포해도 유지됩니다.
 5. `clasp run`은 GCP 프로젝트 연결이 필요해서 쓰지 않았습니다. 실행 확인은 편집기에서 함수를 실행하고 **실행 로그**를 봅니다.
@@ -220,6 +221,17 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 | 프로그래머스 문제 페이지 | HTML 구조(`.guide-section-description .markdown`) | 봇이 "문제 본문을 찾지 못했습니다"로 답함 |
 
 ---
+
+### 4.8 봇 멈춤 메일 알림 (`watchdog`)
+봇이 꺼지거나 NAS 전원·네트워크가 끊기면 봇이 스스로 알릴 수 없으므로 구글 서버에서 지켜봅니다.
+- 봇(`src/heartbeat.py`)이 5분마다 감시 웹 앱에 신호를 보냅니다(Ollama 연결·슬랙 연결 상태 포함). 감시 스크립트는 10분마다 점검해 **신호가 20분 넘게 없거나**, 봇이 알린 Ollama·슬랙 문제가 20분 넘게 이어지면 메일을 보냅니다. 같은 멈춤은 한 번만 알리고(이어지면 12시간마다 다시), 회복하면 '다시 동작합니다' 메일을 보냅니다. 봇 프로세스가 죽은 경우는 systemd(`Restart=always`)가 먼저 다시 띄우므로, 메일이 오면 재시작으로도 안 되는 상황입니다.
+- 설치(한 번):
+  1. `cd app_script && clasp create --type standalone --title "슬랙 봇 감시" --rootDir projects/watchdog` → clasp가 덮어쓴 설정을 저장소 것으로 되돌리고(`git checkout projects/watchdog/appsscript.json`, 웹 앱 설정 포함) `./deploy.sh watchdog`.
+  2. 편집기에서 `setupWatchdog()` 실행 → 로그의 토큰을 봇 `.env`의 `HEARTBEAT_TOKEN`에. 받는 주소를 바꾸려면 스크립트 속성 `ALERT_EMAIL`(기본은 소유자 메일).
+  3. 배포 → 새 배포 → 유형 '웹 앱', 실행 '나', 액세스 '모든 사용자' → 나온 `…/exec` 주소를 `.env`의 `HEARTBEAT_URL`에. 처음 배포할 때 메일 보내기 권한을 승인합니다.
+  4. `testWatchdogMail()`로 메일이 오는지 확인하고 봇을 다시 시작합니다. 로그(`checkBot` 실행 기록)에 `정상(마지막 신호 …)`이 나오면 연결된 것입니다.
+- 코드를 고쳐 올린 뒤에는 **배포 관리 → 수정 → 새 버전**으로 바꿔야 `doPost` 변경이 반영됩니다(새 배포를 만들면 주소가 바뀝니다).
+- `--test`로 켠 봇과, `HEARTBEAT_URL`이 없는 봇은 신호를 보내지 않습니다. 운영 봇 한 곳에만 설정하세요. 점검·업데이트로 20분 넘게 끌 때는 메일이 오는 것이 정상입니다.
 
 ## 5. 봇 운영
 

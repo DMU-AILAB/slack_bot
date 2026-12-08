@@ -350,3 +350,38 @@ def test_contest_bot_test_mode_and_fallbacks(r):
     assert any("SLACK_CHANNEL_ID" in l for l in r["contest_bot_no_channel"]["logs"])
     f = r["contest_bot_fail"]                                                               # 봇 게시 실패(ok:false)는 기록하지 않아 다음에 재시도
     assert f["posts"] and f["appended"] == [] and any("not_in_channel" in l for l in f["logs"])
+
+
+# ---------------------------------------------------------------- 봇 감시(watchdog.gs)
+def test_watchdog_accepts_heartbeat_only_with_the_right_token(r):
+    ok = r["wd_beat_ok"]
+    assert ok["returned"] == {"ok": True}
+    assert "lastBeat" in ok["propSets"] and "-problemSince" in ok["propSets"]          # 정상 신호는 이어지던 문제를 지운다
+    for k in ("wd_beat_bad_token", "wd_beat_no_token_set"):                           # 토큰이 틀리거나 아직 설정 전이면 기록하지 않는다
+        assert r[k]["returned"]["ok"] is False and r[k]["propSets"] == []
+    down = r["wd_beat_ollama_down"]
+    assert "problemSince" in down["propSets"] and "lastBeat" in down["propSets"]
+
+
+def test_watchdog_mails_when_heartbeat_stops_and_when_it_recovers(r):
+    assert r["wd_never_beat"]["mails"] == [] and r["wd_fresh"]["mails"] == []           # 설치 전·정상이면 조용
+    stale = r["wd_stale"]
+    assert stale["mails"] == ["[슬랙 봇] 봇이 멈췄습니다"] and stale["mailTo"] == "me@test" and "alertedAt" in stale["propSets"]
+    assert r["wd_stale_already_alerted"]["mails"] == []                                   # 같은 멈춤은 한 번만
+    assert r["wd_stale_remind"]["mails"] == ["[슬랙 봇] (계속) 봇이 멈췄습니다"]            # 오래 이어지면 다시
+    rec = r["wd_recovered"]
+    assert rec["mails"] == ["[슬랙 봇] 다시 동작합니다"] and "-alertedAt" in rec["propSets"]
+
+
+def test_watchdog_reported_problem_mails_only_after_it_lasts(r):
+    assert r["wd_problem_short"]["mails"] == []                                           # 잠깐(10분)은 넘긴다
+    assert r["wd_problem_long"]["mails"] == ["[슬랙 봇] 봇이 멈췄습니다"]
+    assert any("Ollama" in l for l in r["wd_problem_long"]["logs"])
+
+
+def test_watchdog_setup_makes_token_once_and_replaces_only_its_trigger(r):
+    s = r["wd_setup"]
+    assert "HEARTBEAT_TOKEN" in s["propSets"] and s["deleted"] == ["checkBot/CLOCK"]
+    assert [(c["fn"], c["minutes"]) for c in s["created"]] == [("checkBot", 10)]
+    assert "HEARTBEAT_TOKEN" not in r["wd_setup_keeps_token"]["propSets"]
+    assert r["wd_test_mail"]["mails"] == ["[슬랙 봇] 감시 메일 시험"] and r["wd_test_mail"]["mailTo"] == "owner@test"
