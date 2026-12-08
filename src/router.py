@@ -11,7 +11,8 @@ ALIASES = {
     "contest": ["2-공모전", "공모전"],
     "news": ["인공지능-소식", "인공지능 소식", "인공지능소식", "ai 소식", "ai-소식", "ai소식"],
 }
-# 코딩테스트 기능은 2026-12-08 제거했다. 코딩 질문은 다른 채널로 잘못 보내지 않고 '지원하지 않음'으로 바로 답한다.
+# 코딩테스트 채널은 봇이 지원하지 않는다(2026-12-08 봇에서 코딩 기능 제거). 코딩 질문은 다른 채널로 잘못 보내지 않고
+# 다른 지원 외 채널과 같은 '지원하지 않습니다' 안내로 답한다.
 RETIRED_ALIASES = ["2026-코딩테스트", "코딩테스트", "코딩-테스트", "코테"]
 RETIRED_KEYWORDS = ["코딩테스트", "코딩 테스트", "코테", "오늘의 문제", "프로그래머스", "programmers", "swea", "swexpert",
                     "풀이", "해설", "힌트"]
@@ -39,7 +40,7 @@ class Parsed:
     candidates: list[str] = field(default_factory=list)
     unsupported: str | None = None
     chat: bool = False             # 인사·도움말: 검색 없이 바로 답한다
-    retired: bool = False          # 없앤 기능(코딩테스트)에 대한 질문: 안내만 한다
+    retired: bool = False          # 지원하지 않는 코딩테스트 채널에 대한 질문: 지원 채널 안내만 한다
 
 
 def _to_hash_form(text: str) -> str:
@@ -131,8 +132,7 @@ def unsupported_text(name: str) -> str:
 
 
 def retired_text() -> str:
-    return ("코딩테스트 문제 풀이·힌트는 더 이상 봇이 답하지 않습니다. 문제는 `#2026-코딩테스트` 채널 알림에서 확인해 주세요.\n"
-            "봇에게는 공모전과 인공지능 소식을 물어볼 수 있습니다.")
+    return unsupported_text("2026-코딩테스트")
 
 
 def chat_text() -> str:

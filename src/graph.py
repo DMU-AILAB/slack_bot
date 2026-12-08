@@ -101,7 +101,7 @@ def parse(s: BotState) -> dict:
         out.update(channel="contest", candidates=[])           # '선봄 박람회 어디서 해?'처럼 '공모전'이라는 말 없이 공고 이름만 말해도 공모전으로 본다
     if p.unsupported:
         out["answer"] = router.unsupported_text(p.unsupported)
-    elif p.retired:                                # 코딩테스트(제거한 기능) 질문
+    elif p.retired:                                # 코딩테스트 채널 질문: 지원하지 않는 채널 안내
         out["answer"] = router.retired_text()
     elif p.chat:                                   # 인사·도움말: 자료를 검색하지 않고 바로 답한다
         out["answer"] = router.chat_text()

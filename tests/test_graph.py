@@ -78,4 +78,4 @@ def test_a_new_question_during_the_channel_menu_is_re_parsed_not_taken_as_a_choi
 
 def test_coding_question_gets_retired_notice_without_search(graph):
     out = graph.invoke({"question": "181936번 힌트 줘", "today": "2026-11-14"}, cfg("retired"))
-    assert "더 이상" in out["answer"] and "__interrupt__" not in out
+    assert "채널은 지원하지 않습니다" in out["answer"] and "__interrupt__" not in out

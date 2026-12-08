@@ -19,12 +19,12 @@ def test_keyword_inference_single_channel():
 
 
 def test_coding_questions_get_retired_notice():
-    """코딩테스트 기능은 2026-12-08 제거: 코딩 질문은 다른 채널로 보내지 않고 안내만 한다."""
+    """코딩테스트 채널은 지원하지 않음: 코딩 질문은 다른 채널로 보내지 않고 지원 채널 안내만 한다."""
     for q in ("181936번 풀이", "답은 말고 힌트만 줘", "오늘의 문제 알려줘", "#2026-코딩테스트 문제", "프로그래머스 문제 추천"):
         p = router.parse(q)
         assert p.retired and p.channel is None, q
     assert not router.parse("공모전 힌트").retired                      # 다른 채널 키워드가 있으면 그 채널로
-    assert "더 이상" in router.retired_text()
+    assert router.retired_text().startswith("`#2026-코딩테스트` 채널은 지원하지 않습니다") and "더 이상" not in router.retired_text()
 
 
 def test_ambiguous_asks_back():
