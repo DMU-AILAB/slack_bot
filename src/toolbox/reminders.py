@@ -42,15 +42,34 @@ def _save(st: dict) -> None:
     os.replace(tmp, p)
 
 
+def check(deadline: str | None, days_before: int, today: date) -> str | None:
+    """알림을 만들 수 있으면 None, 없으면 사람에게 보일 사유. 말로 만든 알림·버튼 알림이 같은 규칙을 쓴다.
+    남은 날보다 긴 '며칠 전'은 허용한다(그날이 이미 지났으므로 다음 발송 때 바로 보낸다)."""
+    if not deadline:
+        return "마감일 정보가 없어 알림을 만들 수 없습니다."
+    if (date.fromisoformat(deadline) - today).days < 0:
+        return "이미 마감된 공고입니다."
+    if not 0 <= days_before <= MAX_DAYS_BEFORE:
+        return f"알림은 마감 당일부터 {MAX_DAYS_BEFORE}일 전 사이로 정해 주세요."
+    return None
+
+
 def add(user_hash: str, channel: str, thread_ts: str, info: dict, days_before: int, today: date, user_id: str = "") -> dict:
-    """user_id가 있으면(버튼으로 만든 알림) channel·thread 대신 그 사람에게 DM으로 보낸다."""
-    days_before = max(0, min(days_before, MAX_DAYS_BEFORE))
+    """user_id가 있으면(버튼으로 만든 알림) channel·thread 대신 그 사람에게 DM으로 보낸다.
+    같은 공고를 다시 등록하면 날짜와 받는 곳(스레드/DM)을 마지막 등록대로 바꾼다."""
+    reason = check(info.get("deadline"), days_before, today)
+    if reason:
+        return {"ok": False, "reason": reason}
     with _lock:
         st = _load()
         mine = [i for i in st["items"] if i["user_hash"] == user_hash and not i.get("sent")]
         same = next((i for i in mine if i["activity_id"] == info["id"]), None)
         if same:                                            # 같은 공고는 한 건만: 날짜만 바꾼다
-            same.update(days_before=days_before, channel=channel, thread_ts=thread_ts, **({"user_id": user_id} if user_id else {}))
+            same.update(days_before=days_before, channel=channel, thread_ts=thread_ts)
+            if user_id:
+                same["user_id"] = user_id
+            else:
+                same.pop("user_id", None)                   # 말로 다시 등록하면 그 스레드로 보낸다(안내 문구와 맞춤)
             _save(st)
             return {"ok": True, "updated": True, **_view(same)}
         if len(mine) >= MAX_PER_USER:

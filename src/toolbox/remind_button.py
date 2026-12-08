@@ -77,19 +77,16 @@ def custom_modal(info: dict, today: date, meta: dict) -> dict:
 
 
 def register_reminder(info: dict, days: int, user_id: str, today: date) -> tuple[bool, str]:
-    """알림 저장 후 (성공 여부, 누른 사람에게 보일 문구)."""
+    """알림 저장 후 (성공 여부, 누른 사람에게 보일 문구). 규칙 검사는 reminders.check(말로 만든 알림과 같은 규칙)."""
     dl = date.fromisoformat(info["deadline"])
-    left = (dl - today).days
-    if left <= 0:
-        return False, "이미 마감됐거나 오늘 마감이라 알림을 만들 수 없습니다."
-    if not 1 <= days <= min(left, reminders.MAX_DAYS_BEFORE):
-        return False, f"1~{min(left, reminders.MAX_DAYS_BEFORE)}일 전 사이로 골라 주세요."
     res = reminders.add(user_hash(user_id), "", "", info, days, today, user_id=user_id)
     if not res.get("ok"):
         return False, res.get("reason", "알림을 저장하지 못했습니다.")
     when = dl - timedelta(days=days)
+    at = (f"마감 {days}일 전인 {_day(when)} 오전 {config.REMINDER_HOUR}시쯤" if when > today
+          else f"오늘 오전 {config.REMINDER_HOUR}시 이후(이미 지났으면 곧)")                  # 남은 날보다 길게 고르면 그날이 이미 지났다
     msg = (f"✅ *{escape_slack(info['title'])}* 알림을 {'바꿨' if res.get('updated') else '등록했'}습니다. "
-           f"마감 {days}일 전인 {_day(when)} 오전 {config.REMINDER_HOUR}시쯤 DM으로 알려 드릴게요.\n"
+           f"{at} DM으로 알려 드릴게요.\n"
            "_목록·취소는 봇에게 `내 알림 목록`, `알림 취소`라고 말해 주세요._")
     if not config.REMINDER_ENABLED:
         msg += "\n_(지금은 알림 발송이 꺼져 있어 저장만 됩니다. 관리자에게 알려 주세요.)_"
@@ -116,7 +113,7 @@ def register(app) -> None:
         ack()
         raw = body["actions"][0].get("value", "")
         info = parse_value(raw)
-        days = int(json.loads(raw).get("n", 0)) if info else 0
+        days = int(json.loads(raw).get("n", -1)) if info else -1
         ok, msg = register_reminder(info, days, body["user"]["id"], kst_today()) if info else (False, "공고 정보를 읽지 못했습니다.")
         respond(replace_original=True, text=msg)
 
@@ -134,7 +131,7 @@ def register(app) -> None:
         meta = json.loads(body["view"].get("private_metadata") or "{}")
         info = parse_value(meta.get("v", ""))
         raw = ((body["view"]["state"]["values"].get("days") or {}).get("n") or {}).get("value") or ""
-        days = int(raw) if raw.isdigit() else 0
+        days = int(raw) if raw.isdigit() else -1
         user = body["user"]["id"]
         ok, msg = register_reminder(info, days, user, kst_today()) if info else (False, "공고 정보를 읽지 못했습니다.")
         if not ok:

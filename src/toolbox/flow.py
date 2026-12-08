@@ -6,7 +6,7 @@ from langgraph.types import interrupt
 
 from src.common.text import dday, escape_slack, fmt_day, kst_today
 from src.contest.query import find_title
-from src.toolbox import client, route
+from src.toolbox import client, reminders, route
 from src.toolbox.impl import DANGEROUS
 
 log = logging.getLogger(__name__)
@@ -125,9 +125,8 @@ def run(s) -> dict:
         out["last_channel"] = "contest"
         return out
     out.update(last_channel="contest", last_results=[{"id": info["id"], "title": info["title"], "url": info["url"]}])
-    if not info["deadline"]:
-        out["answer"] = (f"{_link(info)}\n마감일 정보가 없어 {'남은 일수를 계산' if kind == 'days_left' else '알림을 설정'}할 수 없습니다. "
-                         f"상세 페이지에서 확인해 주세요.\n{_footer(log_)}")
+    if not info["deadline"] and kind == "days_left":
+        out["answer"] = f"{_link(info)}\n마감일 정보가 없어 남은 일수를 계산할 수 없습니다. 상세 페이지에서 확인해 주세요.\n{_footer(log_)}"
         return out
     left = info["days_left"]
     if kind == "days_left":
@@ -136,10 +135,11 @@ def run(s) -> dict:
         head = f"{icon} *{dday(left)}*  ·  {fmt_day(d, today)} 마감" if left >= 0 else f"{icon} *마감됨*  ·  {fmt_day(d, today)} 마감 ({-left}일 지남)"
         out["answer"] = f"{head}\n{_link(info)}\n{_footer(log_)}"
         return out
-    if left < 0:
-        out["answer"] = f"{_link(info)}\n이미 마감된 공고라 알림을 설정할 수 없습니다.\n{_footer(log_)}"
+    days = tc["days"]
+    reason = reminders.check(info["deadline"], days, today)          # 버튼 알림과 같은 규칙
+    if reason:
+        out["answer"] = f"{_link(info)}\n{reason}\n{_footer(log_)}"
         return out
-    days = min(tc["days"], 30)
     out["pending"] = {"name": "add_reminder", "args": {"activity_id": info["id"], "days_before": days}, "title": info["title"],
                       "deadline": info["deadline"]}
     out["confirm_text"] = ("⏸ *승인이 필요합니다* — 마감 알림 설정\n"

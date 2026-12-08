@@ -44,11 +44,28 @@ def test_register_saves_user_id_and_updates_same_contest():
     assert len(items) == 1 and items[0]["user_id"] == "U123" and items[0]["days_before"] == 5
 
 
-def test_register_rejects_out_of_range_days():
+def test_register_uses_the_same_rules_as_chat_reminders():
+    """규칙은 reminders.check 한 곳: 0~30일 전, 마감 지난 공고 불가. 남은 날보다 길면 곧 보낸다고 안내."""
     info = rb.parse_value(VALUE)                                                    # D-13
-    assert rb.register_reminder(info, 0, "U1", TODAY)[0] is False
-    assert rb.register_reminder(info, 14, "U1", TODAY) == (False, "1~13일 전 사이로 골라 주세요.")
-    assert rb.register_reminder({**info, "deadline": "2026-12-08"}, 1, "U1", TODAY)[0] is False
+    assert rb.register_reminder(info, 31, "U1", TODAY) == (False, "알림은 마감 당일부터 30일 전 사이로 정해 주세요.")
+    assert rb.register_reminder(info, -1, "U1", TODAY)[0] is False
+    assert rb.register_reminder({**info, "deadline": "2026-12-07"}, 1, "U1", TODAY) == (False, "이미 마감된 공고입니다.")
+    ok, msg = rb.register_reminder(info, 20, "U2", TODAY)
+    assert ok and "이미 지났으면 곧" in msg
+    assert reminders.check(None, 3, TODAY) == "마감일 정보가 없어 알림을 만들 수 없습니다."
+
+
+def test_re_registering_follows_the_latest_way():
+    """버튼(DM)으로 만든 뒤 말로 다시 등록하면 그 스레드로, 다시 버튼이면 DM으로(안내 문구와 받는 곳이 어긋나지 않게)."""
+    from src.common.logging_setup import user_hash
+    info = rb.parse_value(VALUE)
+    rb.register_reminder(info, 3, "U7", TODAY)
+    reminders.add(user_hash("U7"), "C1", "9.9", info, 2, TODAY)                    # 말로 다시 등록
+    item = json.loads((config.DATA_DIR / "reminders.json").read_text(encoding="utf-8"))["items"][0]
+    assert "user_id" not in item and (item["channel"], item["thread_ts"], item["days_before"]) == ("C1", "9.9", 2)
+    rb.register_reminder(info, 1, "U7", TODAY)
+    item = json.loads((config.DATA_DIR / "reminders.json").read_text(encoding="utf-8"))["items"][0]
+    assert item["user_id"] == "U7" and item["days_before"] == 1
 
 
 def test_custom_modal_limits_to_days_left():

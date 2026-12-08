@@ -67,11 +67,7 @@ def add_reminder(activity_id: str, days_before: int, user_hash: str, channel: st
     info = days_left(activity_id, today)
     if not info.get("found"):
         return {"ok": False, "reason": "공고를 찾지 못했습니다."}
-    if not info.get("deadline"):
-        return {"ok": False, "reason": "마감일 정보가 없어 알림을 만들 수 없습니다."}
-    if info["days_left"] < 0:
-        return {"ok": False, "reason": "이미 마감된 공고입니다."}
-    return reminders.add(user_hash, channel, thread_ts, info, int(days_before), today)
+    return reminders.add(user_hash, channel, thread_ts, info, int(days_before), today)       # 규칙 검사는 reminders.check 한 곳에서
 
 
 def list_reminders(user_hash: str) -> list[dict]:
