@@ -81,31 +81,27 @@ def test_coding_sends_three_platforms_in_one_message_on_weekdays(r):
         n = r[key]
         assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 1, key
         t = n["posts"][0]["text"]
-        assert "오늘의 코딩테스트 문제" in t and "181937번" in t and "contestProbId=AV5def" in t and "acmicpc.net/problem/1000" in t, key
-        assert "프로그래머스 [레벨 1]" in t and "SWEA [레벨 2]" in t and "백준 [브론즈 5]" in t, key
+        assert "오늘의 코딩테스트 문제" in t and "181937번" in t and "contestProbId=AV5def" in t and "acmicpc.net/problem/2438" in t, key
+        assert "프로그래머스 [레벨 1]" in t and "SWEA [레벨 2]" in t and "백준 [새싹] 2438번 : 별 찍기 - 1" in t, key
         b = n["posts"][0]["blocks"]
         secs = [k for k in b if k["type"] == "section"]
         assert [k["text"]["text"].split("*")[1] for k in secs] == ["프로그래머스", "SWEA", "백준"], key
         assert all(k["accessory"]["text"]["text"] == "풀러 가기" for k in secs), key
-        assert n["setValues"] == [[3, 6, "완료"], [3, 6, "완료"]], key                 # 프로그래머스·SWEA 3행
-        assert n["byTab"]["Baekjoon"] == [[1000, "A+B", "브론즈 5", 300000, 2.56, "완료"]], key   # solved.ac에서 고른 문제를 탭에 기록
-    assert any("*b5 lang:ko s#1000.." in u for u in r["coding_tue_normal"]["sacUrls"])
+        assert n["setValues"] == [[3, 6, "완료"], [3, 6, "완료"], [3, 6, "완료"]], key   # 세 탭 모두 보낸 행(3행)에 완료
+        assert n["appended"] == [], key                                             # 행을 새로 붙이지 않는다
+    blk = [k for k in r["coding_tue_normal"]["posts"][0]["blocks"] if k["type"] == "section"][2]["text"]["text"]
+    assert "분류: 구현 · 맞힌 사람 214,946명" in blk
 
 
-def test_coding_baekjoon_queue_skip_and_tier_progression(r):
-    q = r["coding_boj_queued"]                                                      # 번호만 적힌 행: 빈 칸을 채우고 완료 표시
-    assert "acmicpc.net/problem/2557" in q["posts"][0]["text"] and "Hello World" in q["posts"][0]["text"]
-    assert [2, 2, [["Hello World", "브론즈 5", 250000, 2.1]]] in q["rangeSets"] and [2, 6, "완료"] in q["setValues"]
-    assert "Baekjoon" not in q["byTab"]
-    assert "acmicpc.net/problem/2557" in r["coding_boj_skip_seen"]["posts"][0]["text"]       # 이미 보낸 1000번은 건너뜀
-    assert any("*b4 " in u for u in r["coding_boj_next_tier"]["sacUrls"])                    # 5문제를 보냈으면 브론즈 4
+def test_coding_baekjoon_goes_through_the_tab_in_order(r):
+    b = r["coding_boj_bronze"]                                                      # 새싹을 다 보냈으면 다음 행(브론즈 5)
+    assert "백준 [브론즈 5] 1271번 : 엄청난 부자2" in b["posts"][0]["text"] and [4, 6, "완료"] in b["setValues"]
 
 
-def test_coding_solved_ac_blocked_still_sends_other_two(r):
-    x = r["coding_sac_blocked"]
+def test_coding_baekjoon_exhausted_still_sends_other_two(r):
+    x = r["coding_boj_done"]
     t = x["posts"][0]["text"]
     assert "181937번" in t and "AV5def" in t and "acmicpc" not in t and "백준: 오늘은 보낼 문제가 없습니다." in t
-    assert any("solved.ac 응답 오류: HTTP 403" in l for l in x["logs"])
     e = r["coding_all_empty"]                                                       # 셋 다 없으면 시트에 추가하라는 안내만
     assert len(e["posts"]) == 1 and "보낼 코딩 문제가 없습니다" in e["posts"][0]["text"] and e["setValues"] == []
 
@@ -115,7 +111,7 @@ def test_coding_test_mode_sends_without_marking(r):
     assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 1 and t["setValues"] == [] and t["appended"] == []
     assert "[TEST]" in t["posts"][0]["text"]
     p = r["coding_boj_probe"]                                                       # testBaekjoon: 로그만, 전송·시트 변경 없음
-    assert p["posts"] == [] and p["rangeSets"] == [] and any("다음 백준 문제: 2557번 Hello World" in l for l in p["logs"])
+    assert p["posts"] == [] and p["rangeSets"] == [] and any("다음 백준 문제: 2438번 별 찍기 - 1 [새싹] (3행)" in l for l in p["logs"])
 
 
 def test_start_coding_notices_replaces_old_trigger(r):

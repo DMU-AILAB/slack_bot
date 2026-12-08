@@ -4,10 +4,10 @@
 // 스프레드시트 한 파일의 플랫폼별 탭을 읽는다.
 //   'Programmers' 탭: A 문제번호 | B 제목 | C 티어 | D 참여 인원 | E 정답률 | F 완료여부
 //   'SWEA' 탭       : A 문제번호 | B 제목 | C 티어(D1~D8) | D 참여 인원 | E 정답률 | F 완료여부 | G 해시코드
-//   'Baekjoon' 탭   : A 문제번호 | B 제목 | C 티어 | D 맞힌 사람 | E 평균 시도 | F 완료여부
-// 백준은 탭을 채우지 않아도 된다. 완료가 아닌 행이 있으면 그 문제를 먼저 보내고(번호만 적어도 됨),
-// 없으면 solved.ac에서 브론즈 5부터 쉬운 순으로 골라(같은 티어 안에서는 맞힌 사람이 많은 순) 탭에 기록한다.
-// 레벨 표기: 프로그래머스 "Lv. N" → "레벨 N", SWEA D(N) → "레벨 N-1" (D1 → 레벨 0), 백준은 solved.ac 티어(예: 실버 3)
+//   'Baekjoon' 탭   : A 문제번호 | B 제목 | C 티어(sprout, B5, S3 …) | D 태그 | E 맞힌 사람 | F 완료여부
+// 세 탭 모두 완료여부가 '완료'가 아닌 첫 행을 보낸다. 백준 탭은 새싹 → 브론즈(B5→B1) → 실버(S5→S1) 순으로 채워 두었다
+// (예전 '코딩-테스트 (사용X)'의 새싹·브론즈·실버 탭을 합친 것. solved.ac API는 구글 서버에서 403으로 막혀 있다).
+// 레벨 표기: 프로그래머스 "Lv. N" → "레벨 N", SWEA D(N) → "레벨 N-1" (D1 → 레벨 0), 백준 B5 → "브론즈 5", sprout → "새싹
 //
 // 스크립트 속성: SLACK_WEBHOOK_URL (코드에 직접 쓰지 않는다)
 // 테스트 모드: 스크립트 속성 TEST_MODE=true, SLACK_WEBHOOK_URL_TEST (아래 '테스트 모드' 참고)
@@ -18,13 +18,9 @@
 //   stopCodingNotices      발송 중단: 시간 트리거를 모두 지움
 //   sendCodingProblem      오늘이 발송 요일이면 세 플랫폼의 다음 문제를 한 메시지로 보냄(트리거가 부르는 본체)
 //   testSendCodingProblems 테스트 웹훅으로 1회(요일 무관, 시트 변경 없음)
-//   testBaekjoon           solved.ac에서 다음 백준 문제를 가져올 수 있는지 로그로만 확인(전송·시트 변경 없음)
+//   testBaekjoon           다음에 보낼 백준 문제를 로그로만 확인(전송·시트 변경 없음)
 
 var SEND_DAYS = [1, 2, 3, 4, 5];        // 0:일 1:월 … 6:토 — 평일
-var BOJ_PER_TIER = 5;                   // 백준: 한 티어에서 이만큼 보낸 뒤 다음 티어로(브론즈 5 → 브론즈 4 → …)
-var BOJ_MAX_LEVEL = 15;                 // 백준: 이 티어까지만 올라간다(15 = 골드 1). 그 뒤로는 이 티어에서 계속
-var BOJ_MIN_SOLVED = 1000;              // 백준: 맞힌 사람이 이보다 적은 문제는 고르지 않는다(검증된 문제 위주)
-var SOLVED_AC = "https://solved.ac/api/v3";
 
 var PLATFORMS = [
   { key: "programmers", label: "프로그래머스", sheet: "Programmers", cols: 6,
@@ -44,11 +40,11 @@ var PLATFORMS = [
     stats: function (p) { return "참여 " + Number(p.d).toLocaleString() + "명 · 정답률 " + percent_(p.e); } },
   { key: "baekjoon", label: "백준", sheet: "Baekjoon", cols: 6,
     url: function (p) { return "https://www.acmicpc.net/problem/" + p.probNum; },
-    tier: function (tier) { return String(tier).trim(); },
+    tier: function (tier) { return bojTier_(tier); },
     stats: function (p) {
       var s = [];
-      if (p.d !== "" && p.d !== null && p.d !== undefined) s.push("맞힌 사람 " + Number(p.d).toLocaleString() + "명");
-      if (p.e) s.push("평균 시도 " + Number(p.e).toFixed(2) + "회");
+      if (p.d) s.push("분류: " + p.d);
+      if (p.e !== "" && p.e !== null && p.e !== undefined) s.push("맞힌 사람 " + Number(p.e).toLocaleString() + "명");
       return s.join(" · ");
     } }
 ];
@@ -70,10 +66,8 @@ function sendAll_() {
 
     var picks = [], empty = [];
     PLATFORMS.forEach(function (pf) {
-      var sheet = book.getSheetByName(pf.sheet);
-      if (!sheet) { Logger.log("❌ 시트 '" + pf.sheet + "'를 찾을 수 없습니다."); empty.push(pf.label); return; }
-      var next = pf.key === "baekjoon" ? nextBaekjoon_(sheet) : getNextProblem_(sheet, pf.cols);
-      if (next) picks.push({ pf: pf, p: next, sheet: sheet });
+      var found = nextFromTab_(book, pf.sheet, pf.cols);
+      if (found) picks.push({ pf: pf, p: found.p, sheet: found.sheet });
       else { Logger.log("⚠ " + pf.label + ": 보낼 문제가 없습니다."); empty.push(pf.label); }
     });
     if (!picks.length) {
@@ -86,8 +80,7 @@ function sendAll_() {
     if (!ok) return;                    // 실패하면 완료 표시를 하지 않아 다음 실행에서 같은 문제를 다시 보낸다
     if (testMode) { Logger.log("🧪 테스트 전송 완료(시트 변경 없음)"); return; }
     picks.forEach(function (x) {
-      if (x.p.row) x.sheet.getRange(x.p.row, 6).setValue("완료");
-      else x.sheet.appendRow([x.p.probNum, x.p.title, x.p.tier, x.p.d, x.p.e, "완료"]);   // solved.ac에서 새로 고른 백준 문제
+      x.sheet.getRange(x.p.row, 6).setValue("완료");
       Logger.log("✅ " + x.pf.label + " 전송 완료: " + x.p.probNum + " " + x.p.title);
     });
   } catch (e) {
@@ -131,82 +124,22 @@ function getNextProblem_(sheet, cols) {
   return null;
 }
 
-// ===================== 백준 (solved.ac) =====================
-// 1) 탭에 완료가 아닌 행이 있으면 그 문제(빈 칸은 solved.ac로 채워 보냄)
-// 2) 없으면 solved.ac에서 지금 티어의 문제 중 탭에 없는 것을 맞힌 사람이 많은 순으로 하나 고른다
-function nextBaekjoon_(sheet) {
-  var queued = getNextProblem_(sheet, 6);
-  if (queued) {
-    if (!queued.title) {
-      var info = solvedShow_(queued.probNum);
-      if (info) {
-        var vals = [info.title, info.tier, info.d, info.e];
-        queued.title = vals[0]; queued.tier = vals[1]; queued.d = vals[2]; queued.e = vals[3];
-        if (!isTestMode_()) sheet.getRange(queued.row, 2, 1, 4).setValues([vals]);
-      } else {
-        queued.title = "백준 " + queued.probNum + "번";
-      }
-    }
-    return queued;
-  }
-  var seen = {}, sent = 0;
-  if (sheet.getLastRow() >= 2) {
-    sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues().forEach(function (r) {
-      if (r[0] !== "" && r[0] !== null) seen[String(r[0])] = true;
-      if (r[5] === "완료") sent++;
-    });
-  }
-  var level = Math.min(1 + Math.floor(sent / BOJ_PER_TIER), BOJ_MAX_LEVEL);
-  for (var lv = level; lv <= BOJ_MAX_LEVEL; lv++) {     // 이 티어에 남은 문제가 없으면 다음 티어
-    var p = solvedSearch_(lv, seen);
-    if (p === null) return null;                        // solved.ac 응답 오류: 오늘은 백준 없이 보낸다
-    if (p) return p;
-  }
-  return null;
+// 탭 이름으로 다음 문제를 찾는다. 탭이 없으면 로그를 남기고 null.
+function nextFromTab_(book, name, cols) {
+  var sheet = book.getSheetByName(name);
+  if (!sheet) { Logger.log("❌ 시트 '" + name + "'를 찾을 수 없습니다."); return null; }
+  var p = getNextProblem_(sheet, cols);
+  return p ? { p: p, sheet: sheet } : null;
 }
 
-function solvedSearch_(level, seen) {
-  var q = "*" + tierCode_(level) + " lang:ko s#" + BOJ_MIN_SOLVED + "..";
-  for (var page = 1; page <= 3; page++) {
-    var res = solvedGet_("/search/problem?query=" + encodeURIComponent(q) + "&sort=solved&direction=desc&page=" + page);
-    if (!res) return null;
-    var items = res.items || [];
-    for (var i = 0; i < items.length; i++) {
-      if (!seen[String(items[i].problemId)]) return fromSolved_(items[i]);
-    }
-    if (items.length < 50) break;
-  }
-  return false;                                         // 이 티어는 다 보냄
-}
-
-function solvedShow_(id) {
-  var res = solvedGet_("/problem/show?problemId=" + encodeURIComponent(String(id)));
-  return res && res.problemId ? fromSolved_(res) : null;
-}
-
-function fromSolved_(it) {
-  return { row: null, probNum: it.problemId, title: it.titleKo || ("백준 " + it.problemId + "번"), tier: tierLabel_(it.level),
-           d: it.acceptedUserCount, e: it.averageTries ? Math.round(it.averageTries * 100) / 100 : "" };
-}
-
-// solved.ac API를 부른다. 200이 아니거나 JSON이 아니면(자동 요청 확인 페이지 등) 로그를 남기고 null.
-function solvedGet_(path) {
-  try {
-    var r = UrlFetchApp.fetch(SOLVED_AC + path, { "headers": { "Accept": "application/json" }, "muteHttpExceptions": true });
-    if (r.getResponseCode() !== 200) { Logger.log("❌ solved.ac 응답 오류: HTTP " + r.getResponseCode() + " (" + path.split("?")[0] + ")"); return null; }
-    return JSON.parse(r.getContentText());
-  } catch (e) {
-    Logger.log("❌ solved.ac 요청 실패: " + e.toString());
-    return null;
-  }
-}
-
-// solved.ac 레벨(1~30) ↔ 티어. 1 = 브론즈 5, 5 = 브론즈 1, 6 = 실버 5, … 30 = 루비 1
-var TIERS_ = [["b", "브론즈"], ["s", "실버"], ["g", "골드"], ["p", "플래티넘"], ["d", "다이아몬드"], ["r", "루비"]];
-function tierCode_(level) { return TIERS_[Math.floor((level - 1) / 5)][0] + (5 - (level - 1) % 5); }
-function tierLabel_(level) {
-  if (!level) return "티어 없음";
-  return TIERS_[Math.floor((level - 1) / 5)][1] + " " + (5 - (level - 1) % 5);
+// ===================== 백준 =====================
+// sprout → 새싹, B5 → 브론즈 5, S3 → 실버 3, G1 → 골드 1. 그 밖의 값은 그대로.
+function bojTier_(tier) {
+  var t = String(tier).trim();
+  if (t.toLowerCase() === "sprout") return "새싹";
+  var m = t.match(/^([BSGPDR])\s*(\d)$/i);
+  var names = { B: "브론즈", S: "실버", G: "골드", P: "플래티넘", D: "다이아몬드", R: "루비" };
+  return m ? names[m[1].toUpperCase()] + " " + m[2] : t;
 }
 
 // ===================== 표시 도우미 =====================
@@ -279,12 +212,10 @@ function testSendCodingProblems() {
   sendAll_();
 }
 
-// solved.ac 연결 확인: 다음에 보낼 백준 문제를 로그로만 보여 준다(전송·시트 변경 없음).
+// 다음에 보낼 백준 문제를 로그로만 보여 준다(전송·시트 변경 없음).
 function testBaekjoon() {
   FORCE_TEST_ = true;
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Baekjoon");
-  if (!sheet) { Logger.log("❌ 'Baekjoon' 탭이 없습니다."); return; }
-  var p = nextBaekjoon_(sheet);
-  Logger.log(p ? "✅ 다음 백준 문제: " + p.probNum + "번 " + p.title + " [" + p.tier + "] 맞힌 사람 " + p.d + "명"
-               : "❌ 백준 문제를 고르지 못했습니다(위 로그 확인). 탭 A열에 문제 번호를 직접 적어 두면 그 문제를 보냅니다.");
+  var found = nextFromTab_(SpreadsheetApp.getActiveSpreadsheet(), "Baekjoon", 6);
+  Logger.log(found ? "✅ 다음 백준 문제: " + found.p.probNum + "번 " + found.p.title + " [" + bojTier_(found.p.tier) + "] (" + found.p.row + "행)"
+                   : "❌ 보낼 백준 문제가 없습니다. 'Baekjoon' 탭을 확인하세요.");
 }
