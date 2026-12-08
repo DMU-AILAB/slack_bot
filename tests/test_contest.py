@@ -50,7 +50,9 @@ def test_linkareer_prize_scale_fills_missing_amount(monkeypatch):
     assert d["prize_man"] == 490 and d["sections"]["prize"] == "상장 수여"
     monkeypatch.setattr(web, "cache_get", lambda kind, key, *a, **k: d)
     it = flow._item({"activity_id": "7", "title": "춘천MBC AI영상 공모전", "url": "u"}, TODAY)
-    assert it["prize"] == "총 상금 490만 원 · 상장 수여" and flow.prize_amount(it["prize"]) == 4_900_000
+    assert it["prize"] == "상장 수여" and it["prize_won"] == 4_900_000
+    from src.contest.render import render_item
+    assert "시상: 총 상금 490만 원" in render_item({**it, "deadline": None, "host": "", "eligibility": ""}, TODAY)
 
 
 def test_split_sections_headings():
@@ -175,7 +177,8 @@ def test_prize_floor_is_read_as_a_facet_and_not_left_in_the_topic():
 
 def test_prize_floor_filters_and_explains_when_nothing_qualifies():
     from src.contest.flow import apply_facets
-    items = [{"prize": "총상금 500만 원", "title": "가", "eligibility": ""}, {"prize": "상장 수여", "title": "나", "eligibility": ""}]
+    items = [{"prize": "총상금 500만 원", "prize_won": 5_000_000, "title": "가", "eligibility": ""},
+             {"prize": "상장 수여", "prize_won": 0, "title": "나", "eligibility": ""}]
     out, note = apply_facets(items, {"prize_min": 3_000_000})
     assert [i["title"] for i in out] == ["가"] and "300만 원 이상" in note
     out, note = apply_facets(items, {"prize_min": 10_000_000})                    # 해당 없음 → 금액이 확인되는 공고만, 이유를 밝힘

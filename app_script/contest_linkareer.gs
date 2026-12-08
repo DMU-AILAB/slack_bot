@@ -70,8 +70,7 @@ function fetchAndSendContestToSlack() {
       if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
       var left = daysLeft_(dates.end);
-      var row = [null, title, link, dates.start, dates.end, host, detail.targets || "", detail.prize || "", detail.benefits || "",
-                 detail.interests || "", detail.orgType || "", detail.applyUrl || "", detail.createdAt || ""];
+      var row = [null, title, link, dates.start, dates.end, host].concat(detailCols_(detail));
 
       if (left !== null && left < MIN_DAYS_LEFT) {
         // 키워드를 넓힌 직후처럼 오래된 공고가 처음 걸리면 마감 직전에 알림이 가는 것을 막는다. 봇 검색에는 쓰이도록 시트에는 남긴다.
@@ -80,7 +79,7 @@ function fetchAndSendContestToSlack() {
         continue;
       }
 
-      var ok = postSlack_(target, buildMessage_(c, (testMode ? "🧪 [TEST] " : "") + title, link, dates.end, host, detail, !!target.token));
+      var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, { test: testMode, canRemind: !!target.token }));
       if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
 
       if (!testMode) {
@@ -316,13 +315,18 @@ function backfillDetails() {
     if (!d.targets && !d.start) continue;      // 지워진 공고 등: 건너뜀
     var rowNo = i + 2;
     if (!r[3] && d.start) sheet.getRange(rowNo, 4).setValue(d.start);
-    sheet.getRange(rowNo, 7, 1, 7).setValues([[d.targets || "", d.prize || "", d.benefits || "", d.interests || "", d.orgType || "", d.applyUrl || "", d.createdAt || ""]]);
+    sheet.getRange(rowNo, 7, 1, HEADERS.length - 6).setValues([detailCols_(d)]);
     done++;
   }
   Logger.log("■ 상세 보완 " + done + "건" + (left ? ", 남은 행 " + left + "건(다시 실행)" : ""));
 }
 
 // 1행 머리글 중 빈 칸만 채운다(기존 A~F 이름은 그대로). 모두 있으면 쓰지 않는다.
+// 상세 값 → 시트 G~M열(HEADERS 순서). 새 공고 기록과 기존 행 채우기가 함께 쓴다
+function detailCols_(d) {
+  return [d.targets || "", d.prize || "", d.benefits || "", d.interests || "", d.orgType || "", d.applyUrl || "", d.createdAt || ""];
+}
+
 function ensureHeaders_(sheet) {
   var cur = (sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0]) || [];
   var missing = HEADERS.some(function (h, i) { return !cur[i]; });
@@ -334,8 +338,10 @@ function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-d
 
 // ===================== 슬랙 메시지 =====================
 // 제목 → 포스터(크게) → 마감·대상 / 시상·주최(이름표를 굵게 한 2열 칸, 줄마다 섹션) → 버튼. 값이 없는 칸은 뺀다.
-function buildMessage_(c, title, link, end, host, d, canRemind) {
-  var t = displayTitle_(title);
+// opts.test: 제목 앞에 테스트 표시 / opts.canRemind: 알람 등록 버튼(봇 계정으로 올릴 때만)
+function buildMessage_(c, title, link, end, host, d, opts) {
+  opts = opts || {};
+  var t = (opts.test ? "🧪 [TEST] " : "") + displayTitle_(title);
   var left = daysLeft_(end);
   var info = [];   // [이름, 값]
   if (end) info.push(["마감", dayLabel_(end) + (left === null ? "" : left > 3 ? " · D-" + left : left > 0 ? " · *D-" + left + " 마감 임박*" : left === 0 ? " · *오늘 마감*" : " · 마감됨")]);
@@ -354,8 +360,8 @@ function buildMessage_(c, title, link, end, host, d, canRemind) {
   var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
   if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
   // 알람 등록: 봇 계정으로 올릴 때만(웹훅 메시지의 클릭은 봇에게 오지 않는다). 값의 ID·마감일·제목으로 봇이 바로 알림을 만든다
-  if (canRemind && end && (left === null || left > 0)) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "알람 등록" }, "action_id": "contest_remind",
-    "value": JSON.stringify({ "id": String(c.id), "dl": end, "t": displayTitle_(title).replace(/^🧪 \[TEST\] /, "").substring(0, 150) }) });
+  if (opts.canRemind && end && (left === null || left > 0)) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "알람 등록" }, "action_id": "contest_remind",
+    "value": JSON.stringify({ "id": String(c.id), "dl": end, "t": displayTitle_(title).substring(0, 150) }) });
   blocks.push({ "type": "actions", "elements": buttons });
   return {
     // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
@@ -367,9 +373,8 @@ function buildMessage_(c, title, link, end, host, d, canRemind) {
 // 표시용 제목: 끝의 (~M/D)와 『』「」 괄호, 맨 앞 [주최] 꼬리표를 뗀다. 시트에는 원래 제목을 그대로 기록한다.
 function displayTitle_(t) {
   var s = String(t).replace(/\s*\(~\s*\d{1,2}\/\d{1,2}\)\s*$/, "").replace(/[『』「」]/g, "");
-  var lead = s.match(/^(🧪 \[TEST\] )?/)[0];
-  var body = s.substring(lead.length).replace(/^\s*(\[[^\]]{1,30}\]\s*)+/, "");
-  return lead + (body.length >= 6 ? body : s.substring(lead.length)).replace(/\s+/g, " ").trim();
+  var body = s.replace(/^\s*(\[[^\]]{1,30}\]\s*)+/, "");
+  return (body.length >= 6 ? body : s).replace(/\s+/g, " ").trim();
 }
 
 function targetLabel_(t) {

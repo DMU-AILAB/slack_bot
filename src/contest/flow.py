@@ -42,12 +42,12 @@ def _item(meta: dict, today: date) -> dict:
     sec = d.get("sections") or {}
     deadline = int_to_date(meta.get("deadline_ts", 0)) if meta.get("has_deadline") else None
     prize = sec.get("prize", "")
-    if not prize_amount(prize) and int(d.get("prize_man") or 0) > 0:     # 본문에 금액이 없으면 링커리어 '시상 규모'(만원)로
-        prize = f"총 상금 {fmt_won(int(d['prize_man']) * 10000)}" + (f" · {prize}" if prize else "")
     return {
         "id": meta["activity_id"], "title": meta["title"], "url": meta["url"], "deadline": deadline,
         "start": int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
         "eligibility": sec.get("eligibility", ""), "prize": prize,
+        # 상금(원): 본문 시상 항목의 금액, 없으면 링커리어 '시상 규모'(만원). 정렬·'N원 이상' 조건·목록 표시가 이 숫자를 쓴다
+        "prize_won": prize_amount(prize) or int(d.get("prize_man") or 0) * 10000,
         "collected_ts": meta.get("collected_ts", 0),
     }
 
@@ -73,13 +73,13 @@ def apply_facets(items: list[dict], facets: dict) -> tuple[list[dict], str]:
         out = [i for i in out if re.search(r"팀|단체|\d\s*인|인\s*이내|동아리", f"{i['title']} {i['eligibility']}")]
         tags.append("팀 참가")
     if floor := facets.get("prize_min"):
-        out = [i for i in out if prize_amount(i["prize"]) >= floor]       # 금액을 확인할 수 없는 공고(상장·미정)는 '이상'을 증명할 수 없으므로 뺀다
+        out = [i for i in out if i["prize_won"] >= floor]       # 금액을 확인할 수 없는 공고(상장·미정)는 '이상'을 증명할 수 없으므로 뺀다
         tags.append(f"상금 {fmt_won(floor)} 이상")
     if not tags:
         return items, ""
     label = " · ".join(tags)
     if not out and (floor := facets.get("prize_min")) and len(tags) == 1:       # 하한만 걸었고 해당 공고가 없으면, 금액이 확인되는 공고 중 큰 순서로 알려 준다
-        known = sorted((i for i in items if prize_amount(i["prize"])), key=lambda i: -prize_amount(i["prize"]))[:3]
+        known = sorted((i for i in items if i["prize_won"]), key=lambda i: -i["prize_won"])[:3]
         if known:
             return known, f"모집 중인 공고 중 상금 {fmt_won(floor)} 이상으로 확인되는 공고는 없습니다. 금액이 확인되는 공고 중 큰 순서로 보여 드립니다."
     if not out:
@@ -180,7 +180,7 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
     pool, note = apply_facets([_item(m, today) for m, _ in uniq], cq.facets)
     by_prize = bool(cq.facets.get("prize_sort"))
     if by_prize:
-        pool.sort(key=lambda i: (-prize_amount(i["prize"]), i["deadline"] or date.max))
+        pool.sort(key=lambda i: (-i["prize_won"], i["deadline"] or date.max))
     elif cq.include_closed:                          # 지난 공고를 물었으면 최근에 마감된 것부터 채운다
         past = sorted((i for i in pool if i["deadline"] and i["deadline"] < today), key=lambda i: i["deadline"], reverse=True)
         pool = past + [i for i in pool if i not in past]
@@ -191,7 +191,7 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
     elif uniq and cq.topic and uniq[0][1] > LOW_RELEVANCE_DISTANCE and not cq.facets:
         note = "정확히 맞는 공고는 자료에서 찾지 못했습니다. 가장 가까운 공고를 아래에 보여 드립니다."
     if by_prize:
-        n_amt = sum(1 for i in items if prize_amount(i["prize"]))
+        n_amt = sum(1 for i in items if i["prize_won"])
         extra = ("상금 금액이 확인되는 공고가 없어 마감 임박순으로 보여 드립니다." if not n_amt else
                  f"상금 금액이 확인되는 공고는 {n_amt}건이고, 나머지는 상장·미정이라 뒤에 두었습니다." if n_amt < len(items) else "")
         note = "\n".join(x for x in (note, extra) if x)

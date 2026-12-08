@@ -75,10 +75,12 @@ def test_host_from_sheet_and_period_without_start():
     assert "접수 기간: 마감 2026-12-14" in meta["period"][1] and "?" not in meta["period"][1]
 
 
+from src.contest.render import prize_amount  # noqa: E402
+
 # ---------------------------------------------------------------- 표시·조건 거르기(수정분)
 def _it(title, elig="", prize="", host=""):
     return {"id": title, "title": title, "url": "https://x/1", "deadline": date(2026, 12, 14), "start": None,
-            "host": host, "eligibility": elig, "prize": prize, "collected_ts": 0}
+            "host": host, "eligibility": elig, "prize": prize, "prize_won": prize_amount(prize), "collected_ts": 0}
 
 
 def test_clip_does_not_cut_mid_parenthesis_or_segment():

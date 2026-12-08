@@ -57,8 +57,6 @@ def think_off(model: str) -> bool:
     """이 모델을 부를 때 생각 모드를 끌지. 요약 모델과 같은 사건 확인 모델이 다를 수 있어 모델마다 따진다."""
     return GEN_THINK == "off" or (GEN_THINK == "auto" and (model or "").lower().startswith("qwen3"))
 
-
-GEN_THINK_OFF = think_off(GEN_MODEL)
 NUM_CTX = env_int("NUM_CTX", 4096)               # 느린 CPU(라즈베리파이)에서는 2048~3072로 줄이면 빨라짐
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)

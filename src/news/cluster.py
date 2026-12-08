@@ -15,6 +15,7 @@ class Cluster:
     newest_epoch: int
     score: float = 0.0
     central: list[int] = field(default_factory=list)     # 묶음 중심에 가까운 순서의 기사(있으면 대표 기사·링크를 이 순서로 고른다)
+    earlier: int = 0            # 정기 게시: 앞선 정리에서 이미 다룬 같은 이야기 기사 수
 
 
 def cluster_embeddings(emb: np.ndarray, threshold: float = config.CLUSTER_DISTANCE_THRESHOLD) -> list[int]:
@@ -29,12 +30,10 @@ def cluster_embeddings(emb: np.ndarray, threshold: float = config.CLUSTER_DISTAN
 
 def rank_clusters(labels: list[int], metas: list[dict], now_epoch: float, top_n: int) -> list[Cluster]:
     """점수 = 0.5*기사 수 + 0.3*매체 수 + 0.2*최신성. GeekNews가 수로 독식하지 않도록 기사 수는 로그로 완만하게."""
-    groups: dict[int, list[int]] = {}
-    for i, lb in enumerate(labels):
-        groups.setdefault(lb, []).append(i)
-    max_n = max((len(v) for v in groups.values()), default=1)
+    grouped = groups(labels)
+    max_n = max((len(v) for v in grouped), default=1)
     out = []
-    for members in groups.values():
+    for members in grouped:
         sources = {metas[i].get("source_name", "") for i in members}
         newest = max(int(metas[i].get("published_epoch", 0)) for i in members)
         days = max(0.0, (now_epoch - newest) / 86400)
@@ -46,7 +45,8 @@ def rank_clusters(labels: list[int], metas: list[dict], now_epoch: float, top_n:
     return out[:top_n]
 
 
-def _groups(labels) -> list[list[int]]:
+def groups(labels) -> list[list[int]]:
+    """군집 번호 목록 → 번호별 입력 인덱스 묶음."""
     out: dict[int, list[int]] = {}
     for i, lb in enumerate(labels):
         out.setdefault(lb, []).append(i)
@@ -56,10 +56,10 @@ def _groups(labels) -> list[list[int]]:
 def split_events(members: list[int], emb: np.ndarray, threshold: float = config.CLUSTER_CORE_THRESHOLD) -> list[list[int]]:
     """이야기 단위(0.35) 묶음을 사건 단위(0.25)로 다시 나눈 갈래들. 갈래마다 따로 이슈 후보가 된다.
     0.35 묶음에는 '모델 보안 수준 보고서'와 'AI가 찾은 암호 약점'처럼 주제만 같은 다른 사건이 함께 붙곤 해서,
-    매체 수·요약·링크를 갈래 기준으로 정한다. (모델이 '같은 사건인가'를 확인하는 단계를 넣는다면 여기에)"""
+    매체 수·요약·링크를 갈래 기준으로 정한다. 거리로 잘못 갈라진 같은 사건은 merge_same_events가 다시 합친다."""
     if len(members) < 2:
         return [list(members)]
-    return [[members[j] for j in g] for g in _groups(cluster_embeddings(np.asarray(emb)[members], threshold))]
+    return [[members[j] for j in g] for g in groups(cluster_embeddings(np.asarray(emb)[members], threshold))]
 
 
 def merge_same_events(parts: list[list[int]], metas: list[dict], emb: np.ndarray, judge, min_sources: int,

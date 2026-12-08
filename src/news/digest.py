@@ -115,28 +115,20 @@ def title_date(day, since_epoch: float | None) -> str:
     return f"{sd.month}월 {sd.day}일({WEEKDAY_KO[sd.weekday()]})~{end}"
 
 
-def _group(labels) -> list[list[int]]:
-    groups: dict[int, list[int]] = {}
-    for i, lb in enumerate(labels):
-        groups.setdefault(lb, []).append(i)
-    return list(groups.values())
-
-
 def period_message(context: list[dict], emb, new_urls: set[str], day,
                    since_epoch: float | None = None) -> tuple[str | None, list[str]]:
     """그 시간대의 새 기사를 정리한다. (본문, 소화한 URL들).
 
     context: 오늘 기사 전체(새 기사 + 앞선 시간대 기사). 같은 사건이 시간대를 걸쳐도 한 이슈로 묶기 위해 함께 군집화한다.
-    정렬은 점수가 아니라 센 값(기사 수 → 매체 수 → 최신)만 쓴다.
+    정렬은 점수가 아니라 센 값(매체 수 → 기사 수 → 최신)만 쓴다.
     """
     if not new_urls:
         return None, []
     emb = np.array(emb)
-    groups = _group(cl.cluster_embeddings(emb))
-    clusters, earlier_of, used = [], {}, []
-    event_calls_left = [config.DIGEST_EVENT_CHECK_MAX_CALLS]
+    clusters, used = [], []
+    calls_left = config.DIGEST_EVENT_CHECK_MAX_CALLS
     src_n = lambda ms: len({context[i].get("source_name", "") for i in ms})
-    for members in groups:
+    for members in cl.groups(cl.cluster_embeddings(emb)):
         new_members = [i for i in members if context[i]["url"] in new_urls]
         if not new_members:
             continue                                    # 새 기사가 없는 이슈는 이미 앞서 다룸
@@ -145,15 +137,14 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 3곳 미만 묶음은 어차피 뜨거운 감자가 아니라 나누지 않는다
         parts = cl.split_events(new_members, emb) if src_n(new_members) >= MIN_SOURCES else [new_members]
         if config.DIGEST_EVENT_CHECK and len(parts) > 1:      # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
-            parts, n = cl.merge_same_events(parts, context, emb, flow.same_event, MIN_SOURCES, event_calls_left[0])
-            event_calls_left[0] -= n
+            parts, n = cl.merge_same_events(parts, context, emb, flow.same_event, MIN_SOURCES, calls_left)
+            calls_left -= n
         parts.sort(key=lambda g: (-src_n(g), -len(g)))
         for k, part in enumerate(parts):
-            c = cl.Cluster(members=part, n_articles=len(part), n_sources=src_n(part),
-                           newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in part),
-                           central=cl.by_centrality(part, emb))
-            earlier_of[id(c)] = (len(members) - len(new_members)) if k == 0 else 0     # 앞선 시간대의 같은 이야기 기사 수(가장 큰 갈래에만 표시)
-            clusters.append(c)
+            clusters.append(cl.Cluster(members=part, n_articles=len(part), n_sources=src_n(part),
+                                       newest_epoch=max(int(context[i].get("published_epoch", 0)) for i in part),
+                                       central=cl.by_centrality(part, emb),
+                                       earlier=(len(members) - len(new_members)) if k == 0 else 0))   # 앞선 정리의 같은 이야기 기사 수(가장 큰 갈래에만)
     clusters.sort(key=lambda c: (-c.n_sources, -c.n_articles, -c.newest_epoch))      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
         return any(context[i].get("ai_related", True) for i in c.members)
@@ -167,8 +158,8 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
                                    budget_sec=config.DIGEST_FETCH_BUDGET_SEC, show_meta=False, link_style="inline",
                                    max_model=config.DIGEST_MODEL_ISSUES)
     for k, c in enumerate(hot):
-        if earlier_of[id(c)]:
-            blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {earlier_of[id(c)]}건 있음_"
+        if c.earlier:
+            blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {c.earlier}건 있음_"
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]

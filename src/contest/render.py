@@ -157,7 +157,10 @@ def render_item(it: dict, today: date) -> str:
         lines.append("마감: 확인 필요")
     if label := eligibility_label(it["eligibility"]):
         lines.append(f"대상: {escape_slack(label)}")
-    if prize_text_ok(it["prize"]) and (pz := amount_phrase(it["prize"])):
+    pz = amount_phrase(it["prize"]) if prize_text_ok(it["prize"]) else ""
+    if not pz and it.get("prize_won"):                  # 본문에 금액이 없고 링커리어 '시상 규모'만 있는 공고
+        pz = f"총 상금 {fmt_won(it['prize_won'])}"
+    if pz:
         lines.append(f"시상: {escape_slack(pz)}")
     if it["host"]:
         lines.append(f"주최: {escape_slack(clip(it['host'], 30))}")
