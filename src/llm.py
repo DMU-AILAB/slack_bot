@@ -24,11 +24,12 @@ class LLMUnavailable(RuntimeError):
 @lru_cache(maxsize=8)
 def _chat(temperature: float, num_predict: int, json_mode: bool, model: str = ""):
     from langchain_ollama import ChatOllama
-    kw = dict(model=model or config.GEN_MODEL, base_url=config.OLLAMA_HOST, temperature=temperature,
+    model = model or config.GEN_MODEL
+    kw = dict(model=model, base_url=config.OLLAMA_HOST, temperature=temperature,
               num_ctx=config.NUM_CTX, num_predict=num_predict, client_kwargs={"timeout": config.LLM_TIMEOUT_SEC})
     if json_mode:
         kw["format"] = "json"
-    if config.GEN_THINK_OFF:
+    if config.think_off(model):
         kw["reasoning"] = False          # qwen3: 생각 토큰이 시간과 출력 한도를 먹지 않게
     return ChatOllama(**kw)
 

@@ -53,7 +53,12 @@ OLLAMA_HOST = env("OLLAMA_HOST", "http://localhost:11434")
 # 생각(추론) 모드: qwen3 같은 모델은 답하기 전에 길게 생각해 같은 질문이 6배(23초 vs 3.7초) 걸린다.
 # auto = 모델 이름이 qwen3로 시작하면 끔 / off = 항상 끔 / on = 건드리지 않음(생각 모드가 없는 모델에 off를 주면 오류가 날 수 있음)
 GEN_THINK = (env("GEN_THINK", "auto") or "auto").lower()
-GEN_THINK_OFF = GEN_THINK == "off" or (GEN_THINK == "auto" and (GEN_MODEL or "").lower().startswith("qwen3"))
+def think_off(model: str) -> bool:
+    """이 모델을 부를 때 생각 모드를 끌지. 요약 모델과 같은 사건 확인 모델이 다를 수 있어 모델마다 따진다."""
+    return GEN_THINK == "off" or (GEN_THINK == "auto" and (model or "").lower().startswith("qwen3"))
+
+
+GEN_THINK_OFF = think_off(GEN_MODEL)
 NUM_CTX = env_int("NUM_CTX", 4096)               # 느린 CPU(라즈베리파이)에서는 2048~3072로 줄이면 빨라짐
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)

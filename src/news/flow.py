@@ -309,7 +309,7 @@ def same_event(a: dict, b: dict) -> bool | None:
     except Exception as e:                                    # 모델이 꺼져 있어도 정기 게시는 거리 기준만으로 계속한다
         log.warning("같은 사건 확인 실패: %s", type(e).__name__)
         return None
-    out = re.sub(r"^\s*(?:답\s*[:：])?[\s*_`\"']*", "", out)          # 채팅 모델이 '답: **같음**'처럼 꾸며 답하는 경우
+    out = re.sub(r"^[\s*_`\"'#]*(?:답\s*[:：])?[\s*_`\"']*", "", out)   # 채팅 모델이 '답: **같음**', '**답: 같음**'처럼 꾸며 답하는 경우
     if out.startswith("다") or "다름" in out:
         return False
     return True if out.startswith("같") else None

@@ -378,7 +378,7 @@ def test_model_check_is_skipped_when_merge_cannot_reach_the_threshold_and_respec
 
 
 def test_same_event_answer_parsing(monkeypatch):
-    for out, want in [("같음", True), (" 같음\n", True), ("답: **같음**", True), ("답: 다름", False), ("다름", False), ("같지 않다, 다름", False), ("네", None), ("모르겠다", None)]:
+    for out, want in [("같음", True), (" 같음\n", True), ("답: **같음**", True), ("**답: 같음**\n\n**이", True), ("## 답: 다름", False), ("답: 다름", False), ("다름", False), ("같지 않다, 다름", False), ("네", None), ("모르겠다", None)]:
         monkeypatch.setattr(flow.llm, "generate", lambda *a, **k: out)
         assert flow.same_event({"title": "a"}, {"title": "b"}) is want
     def down(*a, **k):
