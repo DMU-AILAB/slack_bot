@@ -295,8 +295,8 @@ def test_contest_saves_detail_columns_and_new_layout(r):
     assert t.splitlines()[:5] == ["LangChain Agent Hackathon", "마감 12/21(월) · D-30", "대상 누구나",
                                   "시상 총 100만 원 · 인턴/정규직채용, 기술 세미나 발표", "주최 인공지능팩토리"]
     b = x["posts"][0]["blocks"]
-    assert [k["type"] for k in b] == ["section", "image", "section", "actions"]           # 제목 → 포스터(크게) → 정보 칸 → 버튼
-    assert [f["text"].split("\n")[0] for f in b[2]["fields"]] == ["*마감*", "*대상*", "*시상*", "*주최*"]
+    assert [k["type"] for k in b] == ["section", "image", "section", "section", "actions"]   # 제목 → 포스터(크게) → 정보 두 줄(줄마다 섹션) → 버튼
+    assert [[f["text"].split("\n")[0] for f in k["fields"]] for k in b[2:4]] == [["*마감*", "*대상*"], ["*시상*", "*주최*"]]
 
 
 def test_contest_backfill_fills_existing_rows(r):

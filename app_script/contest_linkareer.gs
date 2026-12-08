@@ -317,7 +317,7 @@ function ensureHeaders_(sheet) {
 function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm"); }
 
 // ===================== 슬랙 메시지 =====================
-// 제목 → 포스터(크게) → 마감·대상·시상·주최(이름표를 굵게 한 2열 칸) → 버튼. 값이 없는 칸은 뺀다.
+// 제목 → 포스터(크게) → 마감·대상 / 시상·주최(이름표를 굵게 한 2열 칸, 줄마다 섹션) → 버튼. 값이 없는 칸은 뺀다.
 function buildMessage_(c, title, link, end, host, d) {
   var t = displayTitle_(title);
   var left = daysLeft_(end);
@@ -331,7 +331,10 @@ function buildMessage_(c, title, link, end, host, d) {
 
   var blocks = [{ "type": "section", "text": { "type": "mrkdwn", "text": "*" + t + "*" } }];
   if (c.thumbnailImage && c.thumbnailImage.url) blocks.push({ "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" });
-  if (info.length) blocks.push({ "type": "section", "fields": info.map(function (x) { return { "type": "mrkdwn", "text": "*" + x[0] + "*\n" + x[1] }; }) });
+  // 두 칸씩 따로 섹션으로: 한 섹션의 fields 줄 사이는 간격이 없어 붙어 보이고, 섹션 사이에는 슬랙이 간격을 둔다
+  for (var i = 0; i < info.length; i += 2) {
+    blocks.push({ "type": "section", "fields": info.slice(i, i + 2).map(function (x) { return { "type": "mrkdwn", "text": "*" + x[0] + "*\n" + x[1] }; }) });
+  }
   var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
   if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
   blocks.push({ "type": "actions", "elements": buttons });
