@@ -1,4 +1,3 @@
-import math
 from datetime import date
 
 import numpy as np
@@ -153,7 +152,6 @@ def test_topic_match_needs_the_word_in_the_article_when_the_meaning_is_only_loos
     for k, v in (("NEWS_TOPIC_MAX_DISTANCE", 0.56), ("NEWS_TOPIC_STRICT", 0.47), ("NEWS_TOPIC_LOOSE", 0.64)):
         monkeypatch.setattr(config, k, v)
     art = {"title": "EU, 클라우드에 빅테크 규제 적용 추진", "summary": "유럽연합이 규제를 확대한다"}
-    other = {"title": "secp256k1을 펜 플로터로 그렸다", "summary": "비트코인 타원곡선"}
     assert flow._topic_match("엔비디아", art, 0.40)                       # 가까우면 낱말이 없어도 의미로 인정
     assert flow._topic_match("규제", art, 0.58)                           # 멀어도(추상적인 짧은 낱말) 기사에 낱말이 있으면 인정
     assert not flow._topic_match("비트코인", {"title": "다른 글", "summary": "무관"}, 0.54)    # 애매한 거리에 낱말도 없으면 탈락

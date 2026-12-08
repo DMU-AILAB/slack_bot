@@ -93,7 +93,7 @@ def main():
     cur = config.EMBED_MODEL
     c = get_store("contest").get(include=["documents", "metadatas", "embeddings"])
     n = get_store("news").get(include=["documents", "metadatas", "embeddings"])
-    cm, cd, cids = c["metadatas"], c["documents"], c["ids"]
+    cm, cd = c["metadatas"], c["documents"]
     nm, nd = n["metadatas"], n["documents"]
     print(f"문서: 공모전 청크 {len(cd)}개, 소식 {len(nd)}개 | 현재 모델 {cur}")
 

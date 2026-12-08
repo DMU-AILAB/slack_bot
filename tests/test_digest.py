@@ -163,7 +163,7 @@ def test_digest_opens_all_needed_article_bodies_but_chat_keeps_its_limit(monkeyp
     monkeypatch.setattr(flow, "article_excerpt", lambda url, limit=600: opened.append(url) or "본문")
     monkeypatch.setattr(sm, "summarize_cluster", lambda items: ("제목", "요약"))
     # 5개 이슈 × 4건 = 20건, 설명(요약)이 없는 기사들
-    metas, labels = [], []
+    metas = []
     for k in range(5):
         for j in range(4):
             metas.append({"title": f"t{k}-{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES" if j % 2 else "인공지능신문", "published_epoch": 100 + k * 10 + j, "summary": ""})

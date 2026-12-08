@@ -78,7 +78,7 @@ def worker(model: str, n_news: int) -> dict:
         t0 = time.monotonic()
         try:
             raw = llm.generate(detail.summary_prompt(c["key"], c["body"]), run_name="cmp-contest")
-        except Exception as e:
+        except Exception:
             raw = ""
         dt = time.monotonic() - t0
         nums = re.findall(r"\d[\d,.]*", raw)
