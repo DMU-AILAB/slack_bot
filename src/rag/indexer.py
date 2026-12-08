@@ -1,10 +1,8 @@
 """수집·분할·저장 (상세구현명세서 6장). 실패해도 기존 인덱스를 그대로 쓴다."""
-import json
 import logging
 import re
 import threading
 import time
-from dataclasses import asdict
 from datetime import timedelta
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -17,7 +15,6 @@ from src.sources import feeds, sheets, slack_history, web
 
 log = logging.getLogger(__name__)
 _splitter = RecursiveCharacterTextSplitter(chunk_size=config.CHUNK_SIZE, chunk_overlap=config.CHUNK_OVERLAP)
-CODING_INDEX = config.CACHE_DIR / "coding_index.json"
 
 AI_KEYWORDS = re.compile(
     r"\bAI\b|인공지능|LLM|GPT|딥러닝|머신러닝|생성형|에이전트|챗봇|오픈AI|OpenAI|Anthropic|Claude|Gemini|제미나이|"
@@ -195,43 +192,8 @@ def index_news() -> str:
     return f"소식 {len(recs)}건(슬랙 {slack_n}건, RSS로 추가 {feed_n}건), 문서 {total}개 중 {changed}개 갱신"
 
 
-# ---------------------------------------------------------------- 코딩테스트
-def load_coding_index() -> dict:
-    try:
-        return json.loads(CODING_INDEX.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"problems": {"programmers": [], "swea": []}, "notices": []}
-
-
-def index_coding() -> str:
-    idx = load_coding_index()
-    for platform, key in (("programmers", "coding_programmers"), ("swea", "coding_swea")):
-        u = config.sheet_url(key)
-        if not u:
-            continue
-        try:
-            rows = sheets.parse_coding_rows(sheets.fetch_csv(u), platform)
-            idx["problems"][platform] = [asdict(r) for r in rows]
-        except Exception as e:
-            log.warning("코딩 시트 %s 읽기 실패: %s", key, type(e).__name__)
-    cid, n = channel_id("coding"), 0
-    if cid:
-        notices, last = slack_history.collect_notices(slack_client(), cid, _oldest("coding", 365))
-        seen = {(x["platform"], x["problem_id"], x["sent_date"]) for x in idx["notices"]}
-        for nt in notices:
-            d = {**asdict(nt), "sent_date": nt.sent_date.isoformat() if nt.sent_date else ""}
-            if (d["platform"], d["problem_id"], d["sent_date"]) not in seen:
-                idx["notices"].append(d)
-                n += 1
-        state.set_slack_last_ts("coding", last)
-    # 슬랙이 없을 때를 대비해 시트의 '완료' 행도 알림 후보로 쓰지는 않는다(날짜를 알 수 없음)
-    CODING_INDEX.parent.mkdir(parents=True, exist_ok=True)
-    CODING_INDEX.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
-    return f"코딩 문제 {sum(len(v) for v in idx['problems'].values())}건, 알림 {len(idx['notices'])}건(신규 {n})"
-
-
 # ---------------------------------------------------------------- 진입점
-CHANNELS = {"contest": index_contest, "news": index_news, "coding": index_coding}
+CHANNELS = {"contest": index_contest, "news": index_news}
 
 
 _model_lock = threading.Lock()
@@ -281,4 +243,4 @@ def refresh_if_stale(name: str) -> bool:
 def rebuild() -> None:
     reset_all()
     config.STATE_FILE.unlink(missing_ok=True)
-    CODING_INDEX.unlink(missing_ok=True)
+    (config.CACHE_DIR / "coding_index.json").unlink(missing_ok=True)       # 2026-12-08 없앤 코딩 기능의 예전 캐시

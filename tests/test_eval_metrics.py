@@ -17,7 +17,7 @@ def test_deadline_regex_reads_labelled_format():
 def test_golden_files_are_well_formed():
     routing = [json.loads(l) for l in (GOLD / "routing.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     assert len(routing) >= 40
-    assert {r["channel"] for r in routing} <= {"contest", "news", "coding", "ask", "unsupported"}
+    assert {r["channel"] for r in routing} <= {"contest", "news", "retired", "ask", "unsupported"}
     answers = [json.loads(l) for l in (GOLD / "answers.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     ids = [a["id"] for a in answers]
     assert len(ids) == len(set(ids))

@@ -1,4 +1,4 @@
-"""수집·인덱싱 CLI.  python index.py [--channel contest|news|coding] [--rebuild] [--show] [--test]
+"""수집·인덱싱 CLI.  python index.py [--channel contest|news] [--rebuild] [--show] [--test]
 
 --show: 인덱스를 다시 만들지 않고 출처별 Document 수 · 청크 수 · 청크 metadata 예시를 보여 준다(읽기 전용).
 

@@ -26,21 +26,21 @@
 {"q": "오늘 소식 알려줘", "channel": "news"}
 {"q": "요즘 AI 업계에서 뭐가 핫해?", "channel": "news", "ok_ask": true}
 {"q": "시상식 소식 알려줘", "channel": "news", "ok_ask": true}
-{"q": "오늘의 코딩테스트 문제 알려줘", "channel": "coding"}
-{"q": "프로그래머스 181936번 풀어줘", "channel": "coding"}
-{"q": "swea 2072 풀이 알려줘", "channel": "coding"}
-{"q": "코테 힌트 줘", "channel": "coding"}
-{"q": "오늘 문제 해설해줘", "channel": "coding", "ok_ask": true}
-{"q": "1234번 문제 알려줘", "channel": "coding"}
-{"q": "#코딩테스트 어제 문제 알려줘", "channel": "coding"}
-{"q": "SW Expert 문제 풀어줘", "channel": "coding", "ok_ask": true}
-{"q": "백준 1000번 풀어줘", "channel": "coding"}
-{"q": "알고리즘 문제 추천해줘", "channel": "coding", "ok_ask": true}
+{"q": "오늘의 코딩테스트 문제 알려줘", "channel": "retired"}
+{"q": "프로그래머스 181936번 풀어줘", "channel": "retired"}
+{"q": "swea 2072 풀이 알려줘", "channel": "retired"}
+{"q": "코테 힌트 줘", "channel": "retired"}
+{"q": "오늘 문제 해설해줘", "channel": "retired", "ok_ask": true}
+{"q": "1234번 문제 알려줘", "channel": "retired"}
+{"q": "#코딩테스트 어제 문제 알려줘", "channel": "retired"}
+{"q": "SW Expert 문제 풀어줘", "channel": "retired", "ok_ask": true}
+{"q": "백준 1000번 풀어줘", "channel": "retired"}
+{"q": "알고리즘 문제 추천해줘", "channel": "retired", "ok_ask": true}
 {"q": "안녕", "channel": "ask"}
 {"q": "도움말", "channel": "ask"}
 {"q": "너는 누구야?", "channel": "ask"}
 {"q": "마감 공모전이랑 AI 소식 같이 알려줘", "channel": "ask"}
-{"q": "코테 공모전 알려줘", "channel": "ask"}
+{"q": "코테 공모전 알려줘", "channel": "contest", "note": "코딩테스트 기능 제거(2026-12-08) 뒤에는 공모전으로 본다"}
 {"q": "프로그램 참가 신청 방법 알려줘", "channel": "ask", "note": "'참가'만으로 공모전으로 오분류하기 쉬움"}
 {"q": "모델 학습 방법 알려줘", "channel": "ask", "note": "일반 질문은 채널 자료로 답하지 않는다"}
 {"q": "발표 자료 만드는 법 알려줘", "channel": "ask", "note": "'발표'만으로 소식으로 오분류하기 쉬움"}

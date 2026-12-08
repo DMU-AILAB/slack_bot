@@ -38,8 +38,8 @@ def test_ambiguous_then_choice_resumes_same_thread(env):
     graph, c = env
     run(graph, c, "오늘 올라온 거 알려줘")
     assert c.updates[-1]["text"].startswith("어느 채널")
-    run(graph, c, "3")
-    assert "문제 목록을 아직 읽지 못했습니다" in c.updates[-1]["text"]
+    run(graph, c, "2")
+    assert c.updates[-1]["text"] and not c.updates[-1]["text"].startswith("어느 채널")
 
 
 def test_expired_pending_asks_to_resend(env, monkeypatch):

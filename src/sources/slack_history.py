@@ -6,9 +6,8 @@ import html
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date
 
-from src.common.text import epoch_to_kst, norm_text, norm_url
+from src.common.text import norm_text, norm_url
 
 log = logging.getLogger(__name__)
 
@@ -112,53 +111,6 @@ def parse_news_message(msg: dict) -> SlackArticle | None:
     return parse_geeknews(text, ts) or parse_aitimes(text, ts)
 
 
-# ---------------------------------------------------------------- 코딩테스트 알림
-@dataclass
-class Notice:
-    platform: str
-    problem_id: str
-    title: str
-    url: str
-    level: str
-    participants: int
-    rate: float
-    sent_date: date | None
-    count: int = 0
-    ts: str = ""                # 알림 메시지의 슬랙 ts(스레드를 다는 기준)
-
-
-_N_LINK = re.compile(r"<(?P<url>https?://[^|>]+)\|(?P<id>\d+)번 : (?P<title>[^>]+)>")
-_N_LEVEL = re.compile(r"레벨 (?P<level>\d+)")
-_N_PART = re.compile(r"참여 인원 : \*(?P<n>[\d,]+)명\*")
-_N_RATE = re.compile(r"정답률 : \*(?P<rate>[\d.]+)%\*")
-_N_DATE = re.compile(r"전송일 : \*(?P<yy>\d\d)/(?P<mm>\d\d)/(?P<dd>\d\d)\*")
-_N_COUNT = re.compile(r"문제\s*-\s*(\d+)")
-
-
-def parse_notice(text: str) -> Notice | None:
-    text = html.unescape(text or "")
-    link = _N_LINK.search(text)
-    if not link:  # 소진 알림 등 시스템 메시지는 여기서 걸러짐
-        return None
-    url = html.unescape(link["url"])
-    platform = "programmers" if "programmers" in url else ("swea" if "swexpertacademy" in url else "")
-    if not platform:
-        return None
-    lv, pt, rt, dt, ct = (_N_LEVEL.search(text), _N_PART.search(text), _N_RATE.search(text),
-                          _N_DATE.search(text), _N_COUNT.search(text))
-    sent = None
-    if dt:
-        try:
-            sent = date(2000 + int(dt["yy"]), int(dt["mm"]), int(dt["dd"]))
-        except ValueError:
-            pass
-    return Notice(
-        platform=platform, problem_id=link["id"], title=norm_text(link["title"]), url=url,
-        level=lv["level"] if lv else "", participants=int(pt["n"].replace(",", "")) if pt else 0,
-        rate=float(rt["rate"]) if rt else 0.0, sent_date=sent, count=int(ct[1]) if ct else 0,
-    )
-
-
 # ---------------------------------------------------------------- 공모전 메시지 (선택)
 def parse_contest_message(msg: dict) -> dict | None:
     text, urls, images = flatten_blocks(msg.get("blocks"))
@@ -208,17 +160,3 @@ def collect_news(client, channel_id: str, oldest: str | float) -> tuple[list[Sla
     if skipped:
         log.info("소식 채널: 형식을 읽지 못해 건너뛴 메시지 %d건", skipped)
     return arts, last_ts
-
-
-def collect_notices(client, channel_id: str, oldest: str | float) -> tuple[list[Notice], str]:
-    out, last_ts = [], str(oldest)
-    for msg in fetch_history(client, channel_id, oldest):
-        if float(msg.get("ts", 0)) > float(last_ts):
-            last_ts = msg["ts"]
-        n = parse_notice(message_text(msg))
-        if n:
-            if n.sent_date is None:
-                n.sent_date = epoch_to_kst(msg["ts"]).date()
-            n.ts = msg.get("ts", "")
-            out.append(n)
-    return out, last_ts

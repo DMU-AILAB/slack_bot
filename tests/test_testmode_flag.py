@@ -29,7 +29,7 @@ def run(args, env_extra=None):
 def test_without_flag_nothing_changes():
     r = run(["--channel", "news"])
     assert r["applied"] is False and r["argv"] == ["--channel", "news"]
-    assert r["channels"] == {"contest": "2-공모전", "news": "인공지능-소식", "coding": "2026-코딩테스트"} and r["data"] == "data"
+    assert r["channels"] == {"contest": "2-공모전", "news": "인공지능-소식"} and r["data"] == "data"
 
 
 def test_flag_switches_channels_and_data_dir_and_is_removed_from_argv():

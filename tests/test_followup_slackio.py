@@ -11,12 +11,6 @@ def test_contest_followup_by_ordinal():
     assert followup.resolve("두 번째 공고", None, LAST) is None             # 이전 결과 없음
 
 
-def test_coding_followup_that_problem():
-    last = [{"id": "181936", "platform": "programmers", "title": "공배수", "url": "u"}]
-    ch, q = followup.resolve("그 문제 힌트만 줘", "coding", last)
-    assert ch == "coding" and "181936번" in q and "힌트" in q
-
-
 def test_split_message_keeps_code_fences_balanced():
     text = "머리\n\n" + "```python\n" + "\n".join(f"x{i} = {i}" for i in range(400)) + "\n```\n\n끝"
     parts = slack_io.split_message(text, 500)

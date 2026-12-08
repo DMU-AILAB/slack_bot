@@ -24,16 +24,16 @@ def test_ambiguous_interrupts_then_resumes_with_choice(graph):
     out = graph.invoke({"question": "오늘 올라온 거 알려줘", "today": "2026-11-14"}, c)
     assert out["__interrupt__"][0].value["text"].startswith("어느 채널")
     assert graph.get_state(c).next == ("ask",)
-    done = graph.invoke(Command(resume="3"), c)      # 코딩테스트 선택 → 문제 목록이 비어 있어 안내 문구
-    assert "문제 목록을 아직 읽지 못했습니다" in done["answer"]
-    assert done["channel"] == "coding" and not graph.get_state(c).next
+    done = graph.invoke(Command(resume="2"), c)      # 인공지능-소식 선택 → 같은 스레드에서 이어서 답한다
+    assert done["answer"] and not done["answer"].startswith("어느 채널")
+    assert done["channel"] == "news" and not graph.get_state(c).next
 
 
 def test_bad_reply_asks_again_then_gives_up(graph):
     c = cfg("bad")
     graph.invoke({"question": "오늘 올라온 거 알려줘", "today": "2026-11-14"}, c)
     again = graph.invoke(Command(resume="글쎄"), c)
-    assert "번호(1~3)" in again["__interrupt__"][0].value["text"]
+    assert "번호(1~2)" in again["__interrupt__"][0].value["text"]
     done = graph.invoke(Command(resume="음"), c)
     assert "취소" in done["answer"]
 
@@ -74,3 +74,8 @@ def test_a_new_question_during_the_channel_menu_is_re_parsed_not_taken_as_a_choi
     monkeypatch.setattr(G, "interrupt", lambda payload: "이번 주 마감 공모전 알려줘")
     out = G.ask({"candidates": [], "question": "점심 뭐 먹지"})
     assert out == {"question": "이번 주 마감 공모전 알려줘", "restart": True} and G.after_ask({**out, "channel": None}) == "parse"
+
+
+def test_coding_question_gets_retired_notice_without_search(graph):
+    out = graph.invoke({"question": "181936번 힌트 줘", "today": "2026-11-14"}, cfg("retired"))
+    assert "더 이상" in out["answer"] and "__interrupt__" not in out

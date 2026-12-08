@@ -1,10 +1,9 @@
 #!/usr/bin/env python
-"""봇 품질 평가. 골든셋으로 라우팅·검색·답변·코딩을 채점하고 결과를 JSON으로 남긴다.
+"""봇 품질 평가. 골든셋으로 라우팅·검색·답변을 채점하고 결과를 JSON으로 남긴다.
 
   python evals/run_eval.py                       # routing + retrieval (모델 없이 빠름, 1분 이내)
   python evals/run_eval.py --suite answers       # 실제 답변(LLM 사용)
   python evals/run_eval.py --suite all --model gemma3:4b
-  python evals/run_eval.py --suite coding --coding-n 3
   python evals/run_eval.py --compare evals/results/a.json evals/results/b.json
 
 기본은 LangSmith 추적을 끄고(평가 호출이 운영 추적에 섞이지 않게) 지정한 --data-dir 의 인덱스를 읽기만 한다.
@@ -28,13 +27,12 @@ RESULTS = ROOT / "evals" / "results"
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--suite", default="fast", choices=["fast", "routing", "retrieval", "answers", "coding", "all"],
+    ap.add_argument("--suite", default="fast", choices=["fast", "routing", "retrieval", "answers", "all"],
                     help="fast = routing+retrieval (기본)")
     ap.add_argument("--model", help="생성 모델 (GEN_MODEL 덮어쓰기). 예: gemma3:4b")
     ap.add_argument("--data-dir", default=os.environ.get("BOT_DATA_DIR") or "data-test",
                     help="읽을 인덱스 폴더 (기본 data-test; 운영 데이터는 data)")
     ap.add_argument("--trace", action="store_true", help="LangSmith로 추적 전송 (프로젝트 ailab-slack-bot-eval)")
-    ap.add_argument("--coding-n", type=int, default=3, help="코딩 평가 문제 수")
     ap.add_argument("--only", help="answers 스위트에서 id 접두어로 일부만 실행 (예: c0, n)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--n-retrieval", type=int, default=40, help="검색 평가 표본 수")
@@ -157,7 +155,7 @@ def suite_retrieval(args) -> dict:
     return {"metrics": metrics, "failures": fails[:30]}
 
 
-# ---------------------------------------------------------------- answers / coding (그래프 실행)
+# ---------------------------------------------------------------- answers (그래프 실행)
 def _graph():
     from langgraph.checkpoint.memory import MemorySaver
     from src import graph as G
@@ -277,44 +275,6 @@ def suite_answers(args, today) -> dict:
     }
 
 
-def suite_coding(args, today) -> dict:
-    from evals import metrics as M
-    from src.rag import indexer
-    probs = [p for p in indexer.load_coding_index()["problems"]["programmers"] if p.get("problem_id")]
-    probs.sort(key=lambda p: (-p.get("rate", 0), p["problem_id"]))      # 정답률 높은(쉬운) 문제부터
-    graph, rows, picked = _graph(), [], []
-    from src.coding import problems as P
-    for p in probs:                                                      # SQL·읽기 실패 문제는 건너뛴다
-        if len(picked) >= args.coding_n:
-            break
-        pr = P.load_problem("programmers", p["problem_id"], p.get("title", ""), p["url"])
-        if pr.kind == "function" and not pr.error and pr.examples:
-            picked.append(p)
-    for p in picked:
-        q = f"프로그래머스 {p['problem_id']}번 풀어줘"
-        try:
-            ans, dt, st = _run_graph(graph, q, today)
-        except Exception as e:
-            ans, dt, st = f"[예외] {type(e).__name__}", 0.0, {}
-        v = st.get("verified")
-        rows.append({"id": p["problem_id"], "title": p.get("title", ""), "verified": v, "attempts": st.get("attempt", 0),
-                     "latency": dt, "last_failure": (st.get("last_failure") or "")[:300],
-                     "stderr": [r.get("stderr", "")[:200] for r in (st.get("results") or []) if r.get("stderr")][:2],
-                     "code": (st.get("code") or "")[:500]})
-        print(f"  {v or '-':>5} {p['problem_id']} 시도 {st.get('attempt', 0)} {dt:5.0f}s  {p.get('title', '')[:30]}", flush=True)
-    n = len(rows)
-    lat = [r["latency"] for r in rows]
-    return {
-        "metrics": {
-            "n": n,
-            "verified_pass_pct": M.pct(sum(r["verified"] == "pass" for r in rows), n),
-            "first_try_pass_pct": M.pct(sum(r["verified"] == "pass" and r["attempts"] == 1 for r in rows), n),
-            "latency_p50_s": M.percentile(lat, 0.5), "latency_p90_s": M.percentile(lat, 0.9),
-        },
-        "failures": [r for r in rows if r["verified"] != "pass"],
-    }
-
-
 # ---------------------------------------------------------------- main
 def main() -> int:
     args = parse_args()
@@ -335,7 +295,7 @@ def main() -> int:
     from src import config
     from src.common.text import kst_today
     today = kst_today()
-    suites = {"fast": ["routing", "retrieval"], "all": ["routing", "retrieval", "answers", "coding"]}.get(args.suite, [args.suite])
+    suites = {"fast": ["routing", "retrieval"], "all": ["routing", "retrieval", "answers"]}.get(args.suite, [args.suite])
 
     print(f"평가 시작: 모델={config.GEN_MODEL} 임베딩={config.EMBED_MODEL} 데이터={config.DATA_DIR.name} 기준일={today}")
     result = {"meta": {"model": config.GEN_MODEL, "embed": config.EMBED_MODEL, "data": config.DATA_DIR.name,
@@ -348,10 +308,8 @@ def main() -> int:
                 body = suite_routing(today)
             elif name == "retrieval":
                 body = suite_retrieval(args)
-            elif name == "answers":
-                body = suite_answers(args, today)
             else:
-                body = suite_coding(args, today)
+                body = suite_answers(args, today)
         except Exception as e:
             body = {"metrics": {}, "failures": [], "error": f"{type(e).__name__}: {e}"[:200]}
         body["seconds"] = round(time.time() - t0, 1)

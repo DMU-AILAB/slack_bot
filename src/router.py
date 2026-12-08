@@ -5,20 +5,21 @@ from dataclasses import dataclass, field
 
 from src.common.text import norm_text
 
-CHANNEL_LABEL = {"contest": "공모전", "news": "인공지능-소식", "coding": "코딩테스트"}
+CHANNEL_LABEL = {"contest": "공모전", "news": "인공지능-소식"}
 
 ALIASES = {
     "contest": ["2-공모전", "공모전"],
     "news": ["인공지능-소식", "인공지능 소식", "인공지능소식", "ai 소식", "ai-소식", "ai소식"],
-    "coding": ["2026-코딩테스트", "코딩테스트", "코딩-테스트", "코테"],
 }
+# 코딩테스트 기능은 2026-12-08 제거했다. 코딩 질문은 다른 채널로 잘못 보내지 않고 '지원하지 않음'으로 바로 답한다.
+RETIRED_ALIASES = ["2026-코딩테스트", "코딩테스트", "코딩-테스트", "코테"]
+RETIRED_KEYWORDS = ["코딩테스트", "코딩 테스트", "코테", "오늘의 문제", "프로그래머스", "programmers", "swea", "swexpert",
+                    "풀이", "해설", "힌트"]
 
 KEYWORDS = {
     "contest": ["공모전", "대회", "해커톤", "경진대회", "마감", "접수", "시상", "수상", "우수작", "상금", "심사 기준", "심사기준", "참가 자격", "참가자격",
                 "contest", "competition", "hackathon", "deadline"],
     "news": ["소식", "뉴스", "이슈", "기사", "동향", "news", "headline", "article", "트렌드", "핫해", "핫한", "화제", "geeknews", "긱뉴스", "aitimes", "ai times", "ai타임스", "인공지능신문"],
-    "coding": ["코딩테스트", "코딩 테스트", "코테", "오늘의 문제", "프로그래머스", "programmers", "swea", "swexpert",
-               "풀이", "해설", "힌트"],
 }
 # 일상어로도 자주 쓰이는 단어. 강한 키워드가 하나도 없을 때는 채널을 단정하지 않고 되묻기 후보로만 쓴다.
 WEAK_KEYWORDS = {"contest": ["참가"], "news": ["발표", "출시", "나왔"]}
@@ -38,6 +39,7 @@ class Parsed:
     candidates: list[str] = field(default_factory=list)
     unsupported: str | None = None
     chat: bool = False             # 인사·도움말: 검색 없이 바로 답한다
+    retired: bool = False          # 없앤 기능(코딩테스트)에 대한 질문: 안내만 한다
 
 
 def _to_hash_form(text: str) -> str:
@@ -53,8 +55,8 @@ def _alias_channel(name: str) -> str | None:
     return None
 
 
-# 오타('공모젼', '해커톤' 의 '해커통', '코딩테스드') 보정: 세 글자 이상 핵심어와 한 글자(음절)만 다른 낱말은 그 핵심어로 본다.
-_FUZZY = {"contest": ["공모전", "해커톤", "경진대회"], "coding": ["코딩테스트", "프로그래머스"], "news": ["인공지능"]}
+# 오타('공모젼', '해커톤' 의 '해커통') 보정: 세 글자 이상 핵심어와 한 글자(음절)만 다른 낱말은 그 핵심어로 본다.
+_FUZZY = {"contest": ["공모전", "해커톤", "경진대회"], "news": ["인공지능"]}
 
 
 def _edit1(a: str, b: str) -> bool:
@@ -81,14 +83,16 @@ def parse(text: str) -> Parsed:
         rest = norm_text(t.replace(m[0], " ", 1))
         if ch:
             return Parsed(ch, rest)
+        if any(norm_text(m[1]).lower() == a or a in norm_text(m[1]).lower() for a in RETIRED_ALIASES):
+            return Parsed(None, rest, retired=True)
         return Parsed(None, rest, unsupported=m[1])
     # 2) 키워드 추정
     low = t.lower()
     hits = [ch for ch, kws in KEYWORDS.items() if any(k in low for k in kws)]
     if not hits:
         hits = _fuzzy_hits(t)
-    if "coding" not in hits and _NUM_PROBLEM.search(t):
-        hits.append("coding")
+    if not hits and (any(k in low for k in RETIRED_KEYWORDS) or _NUM_PROBLEM.search(t)):
+        return Parsed(None, t, retired=True)
     if len(hits) == 1:
         return Parsed(hits[0], t)
     if not hits and len(t) <= _CHAT_MAX_CHARS and _CHAT.search(t):
@@ -105,8 +109,8 @@ def choice_from_reply(text: str, candidates: list[str]) -> str | None:
     """되묻기 답변(번호 또는 채널 이름)을 채널 키로."""
     t = norm_text(text)
     m = re.fullmatch(r"(\d)\s*[.번]?", t)
-    order = list(CHANNEL_LABEL)  # 1.공모전 2.인공지능-소식 3.코딩테스트
-    if m and 1 <= int(m[1]) <= 3:
+    order = list(CHANNEL_LABEL)  # 1.공모전 2.인공지능-소식
+    if m and 1 <= int(m[1]) <= len(order):
         return order[int(m[1]) - 1]
     name = t.lstrip("#")
     if len(name) > CHOICE_MAX_CHARS:                 # 긴 문장은 채널 선택이 아니라 새 질문이다('이번 주 마감 공모전 알려줘'에 '공모전'이 들었다고 선택으로 보지 않는다)
@@ -117,13 +121,18 @@ def choice_from_reply(text: str, candidates: list[str]) -> str | None:
 def ask_text(candidates: list[str]) -> str:
     lines = ["어느 채널 자료로 답할까요? 번호나 채널 이름으로 답해 주세요."]
     for i, ch in enumerate(CHANNEL_LABEL, 1):
-        lines.append(f"{i}. {CHANNEL_LABEL[ch]}" + (" (추정)" if ch in candidates and len(candidates) < 3 else ""))
+        lines.append(f"{i}. {CHANNEL_LABEL[ch]}" + (" (추정)" if ch in candidates and len(candidates) < len(CHANNEL_LABEL) else ""))
     return "\n".join(lines)
 
 
 def unsupported_text(name: str) -> str:
-    return (f"`#{name}` 채널은 지원하지 않습니다. 지원 채널은 아래 3개입니다.\n"
-            "1. 공모전 (`#2-공모전`)\n2. 인공지능-소식 (`#인공지능-소식`)\n3. 코딩테스트 (`#2026-코딩테스트`)")
+    return (f"`#{name}` 채널은 지원하지 않습니다. 지원 채널은 아래 2개입니다.\n"
+            "1. 공모전 (`#2-공모전`)\n2. 인공지능-소식 (`#인공지능-소식`)")
+
+
+def retired_text() -> str:
+    return ("코딩테스트 문제 풀이·힌트는 더 이상 봇이 답하지 않습니다. 문제는 `#2026-코딩테스트` 채널 알림에서 확인해 주세요.\n"
+            "봇에게는 공모전과 인공지능 소식을 물어볼 수 있습니다.")
 
 
 def chat_text() -> str:
@@ -131,6 +140,5 @@ def chat_text() -> str:
     return ("안녕하세요! 동아리 채널 자료로 답하는 도우미입니다. 이런 걸 물어보세요.\n"
             "• 공모전: `다음 주에 마감되는 공모전`, `대학생이 참가할 수 있는 영상 공모전`, `OO 공모전 시상 내역`\n"
             "• 인공지능 소식: `최근 3일 중요한 이슈 3가지`, `엔비디아 관련 소식`\n"
-            "• 코딩테스트: `오늘의 문제 힌트`\n"
             "• 도구: `OO 공모전 마감 며칠 남았어?`, `그 공고 마감 3일 전에 알려줘`(승인 필요)\n"
             "_이 답은 자료를 검색하지 않고 바로 드렸습니다(📚 근거 없음)._")

@@ -103,21 +103,6 @@ DIGEST_BODY_FETCH_MAX = DIGEST_MODEL_ISSUES * SUMMARY_ARTICLES_PER_CLUSTER
 DIGEST_FETCH_BUDGET_SEC = 300      # 정기 게시에서 기사 본문 읽기에 쓰는 최대 시간
 DIGEST_LATE_MIN = 120             # 봇이 늦게 켜져도 예정 시각 이후 이 시간 안이면 게시
 
-# --- 코딩 ---
-MAX_REGEN = 3
-RUN_TIMEOUT_SEC = 5
-RUN_MEM_LIMIT_MB = 256
-SANDBOX = env("SANDBOX", "docker")  # docker | local
-SANDBOX_IMAGE = "python:3.12-slim"
-
-# --- 매일 코딩 문제 (src/coding/daily.py): 새 알림이 오면 직전 문제를 채점·정답 공개하고 새 문제 본문+힌트를 올린다 ---
-# 채널에 직접 게시하므로 기본은 꺼짐(상시 운영하는 한 곳에서만 CODING_DAILY_ENABLED=true)
-CODING_DAILY_ENABLED = (env("CODING_DAILY_ENABLED", "false") or "false").lower() == "true"
-CODING_DAILY_PLATFORMS = ("programmers",)
-CODING_POLL_MIN = env_int("CODING_POLL_MIN", 5)                  # 새 알림이 왔는지 채널 기록을 확인하는 간격
-CODING_PRIVATE_ATTEMPTS = env_int("CODING_PRIVATE_ATTEMPTS", 5)  # 올리기 전에 비공개로 풀이를 검증하는 최대 시도(기다리는 사람이 없어 넉넉히)
-CODING_MAX_CODE_CHARS = 20000                                    # 제출 코드 길이 상한
-
 # --- 공모전 ---
 ENRICH_UNKNOWN_DEADLINE = (env("ENRICH_UNKNOWN_DEADLINE", "true") or "true").lower() == "true"
 ENRICH_RECENT_DAYS = 45          # 마감일 미상 공고를 '모집 중일 수 있음'으로 보는 기간(검색 필터가 쓴다. 바꾸면 안 됨)
@@ -151,9 +136,9 @@ CHECKPOINT_TTL_DAYS = 7
 PROGRESS_MIN_INTERVAL_SEC = 1.0
 
 # 내부 키 → 슬랙 채널 이름. 테스트 때는 환경변수로 바꾼다.
-#   CHANNEL_NAME_ALL=봇-테스트            세 채널 모두 한 채널로 (파서는 형식이 맞는 메시지만 읽음)
-#   CHANNEL_NAME_CONTEST / _NEWS / _CODING  채널별로 따로 지정
-DEFAULT_CHANNEL_NAMES = {"contest": "2-공모전", "news": "인공지능-소식", "coding": "2026-코딩테스트"}
+#   CHANNEL_NAME_ALL=봇-테스트            두 채널 모두 한 채널로 (파서는 형식이 맞는 메시지만 읽음)
+#   CHANNEL_NAME_CONTEST / _NEWS           채널별로 따로 지정  (코딩테스트 기능은 2026-12-08 제거)
+DEFAULT_CHANNEL_NAMES = {"contest": "2-공모전", "news": "인공지능-소식"}
 CHANNEL_NAMES = {
     k: env(f"CHANNEL_NAME_{k.upper()}") or env("CHANNEL_NAME_ALL") or v for k, v in DEFAULT_CHANNEL_NAMES.items()
 }
@@ -163,8 +148,6 @@ SHEET_URL_VARS = {
     "contest": "SHEET_CSV_CONTEST",
     "news_inai": "SHEET_CSV_NEWS_INAI",             # 뉴스 시트 한 파일의 '인공지능신문' 탭
     "news_aitimes": "SHEET_CSV_NEWS_AITIMES",       # 같은 파일의 'AI TIMES' 탭
-    "coding_programmers": "SHEET_CSV_CODING_PROGRAMMERS",
-    "coding_swea": "SHEET_CSV_CODING_SWEA",
     "news_geeknews": "SHEET_CSV_NEWS_GEEKNEWS",     # 선택: 있으면 GeekNews를 시트에서도 읽음(수집 스크립트 'GeekNews' 탭)
 }
 OPTIONAL_SHEETS = {"news_geeknews"}
@@ -181,11 +164,11 @@ def missing_env(names: list[str]) -> list[str]:
 
 APP_REQUIRED = [
     "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LANGSMITH_API_KEY", "LANGSMITH_TRACING",
-    "GEN_MODEL", "EMBED_MODEL", *[v for k, v in SHEET_URL_VARS.items() if k not in OPTIONAL_SHEETS], "SWEA_ID", "SWEA_PW",
+    "GEN_MODEL", "EMBED_MODEL", *[v for k, v in SHEET_URL_VARS.items() if k not in OPTIONAL_SHEETS],
 ]
 
 
 def ensure_dirs() -> None:
-    for d in (DATA_DIR, CACHE_DIR, CHROMA_DIR, LOG_DIR, CACHE_DIR / "problems",
+    for d in (DATA_DIR, CACHE_DIR, CHROMA_DIR, LOG_DIR,
               CACHE_DIR / "articles", CACHE_DIR / "contests", CACHE_DIR / "search"):
         d.mkdir(parents=True, exist_ok=True)

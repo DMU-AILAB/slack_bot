@@ -15,19 +15,27 @@ def test_unsupported_channel():
 def test_keyword_inference_single_channel():
     assert router.parse("의학 데이터분석 공모전 나가고 싶은데 모집중인 것 있어?").channel == "contest"
     assert router.parse("RAG 관련 최근 소식").channel == "news"
-    assert router.parse("181936번 풀이").channel == "coding"
-    assert router.parse("답은 말고 힌트만 줘").channel == "coding"
+
+
+
+def test_coding_questions_get_retired_notice():
+    """코딩테스트 기능은 2026-12-08 제거: 코딩 질문은 다른 채널로 보내지 않고 안내만 한다."""
+    for q in ("181936번 풀이", "답은 말고 힌트만 줘", "오늘의 문제 알려줘", "#2026-코딩테스트 문제", "프로그래머스 문제 추천"):
+        p = router.parse(q)
+        assert p.retired and p.channel is None, q
+    assert not router.parse("공모전 힌트").retired                      # 다른 채널 키워드가 있으면 그 채널로
+    assert "더 이상" in router.retired_text()
 
 
 def test_ambiguous_asks_back():
     p = router.parse("오늘 올라온 거 알려줘")
-    assert p.channel is None and len(p.candidates) == 3
+    assert p.channel is None and len(p.candidates) == 2
     p2 = router.parse("공모전 소식 알려줘")   # 공모전 + 소식
     assert p2.channel is None and set(p2.candidates) == {"contest", "news"}
 
 
 def test_choice_from_reply():
-    assert router.choice_from_reply("3", []) == "coding"
+    assert router.choice_from_reply("2", []) == "news" and router.choice_from_reply("3", []) is None
     assert router.choice_from_reply("공모전", []) == "contest"
     assert router.choice_from_reply("#인공지능-소식", []) == "news"
     assert router.choice_from_reply("글쎄", []) is None
@@ -36,6 +44,6 @@ def test_choice_from_reply():
 def test_weak_keywords_alone_do_not_decide_channel():
     for q in ("프로그램 참가 신청 방법 알려줘", "발표 자료 만드는 법 알려줘", "신제품 출시 일정"):
         p = router.parse(q)
-        assert p.channel is None and p.candidates and len(p.candidates) < 3
+        assert p.channel is None and p.candidates and len(p.candidates) < 2
     assert router.parse("공모전 참가 자격 알려줘").channel == "contest"
     assert router.parse("AI 소식 중 오픈AI 발표 내용").channel == "news"

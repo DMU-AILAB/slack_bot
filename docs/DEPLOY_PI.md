@@ -1,6 +1,6 @@
 # 라즈베리파이 4 배포 가이드 (RAM 4GB 기준, 8GB도 가능)
 
-NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 13, aarch64)에서 봇을 **CPU만으로** 상시 실행하는 방법입니다. 모델 서버(Ollama), 봇, 코딩 샌드박스(Docker)가 모두 파이 한 대에서 돕니다.
+NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 13, aarch64)에서 봇을 **CPU만으로** 상시 실행하는 방법입니다. 모델 서버(Ollama)와 봇이 모두 파이 한 대에서 돕니다. (코딩테스트 기능은 2026-12-08 제거해 Docker가 필요 없습니다.)
 
 > **상태**: 파일은 준비됐지만 **파이에서 실제로 돌려 보지는 못했습니다.** 현재 연결된 파이는 RAM 2GB 모델이라, 4GB 모델로 교체한 뒤 아래 순서대로 진행합니다. 속도 수치는 설치 후 `check_pi.sh`와 평가(`evals`)로 직접 재서 이 문서에 적으세요.
 
@@ -9,9 +9,8 @@ NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 
 |---|---|
 | 메모리 | `gemma3:1b` 약 1GB + `bge-m3` 약 1.2~1.5GB + 봇·Chroma·OS 1~1.5GB → **약 3.5~4GB로 추정, 4GB에서는 여유가 거의 없음**. 설치 스크립트가 zram(RAM의 50%)을 켜고 봇 `MemoryMax=1500M`으로 맞춤. `NUM_CTX`는 `gemma3:1b`에서는 4096으로 둬도 메모리가 거의 늘지 않음(실측). 실제로는 `free -m`, `ollama ps`로 재서 조정. 부족하면 임베딩을 `qwen3-embedding:0.6b`(639MB)로 바꾸는 비교 평가(`--suite retrieval`)를 먼저 하고, 그래도 부족하면 8GB 모델 권장 |
 | 저장소 | 512GB라 모델·인덱스·로그에 충분(전체 1% 미만) |
-| 답변 속도 | 목록형(공모전·코딩)은 LLM 없이 1초 안팎. 소식 요약·상세 설명은 수십 초 예상 → `LLM_TIMEOUT_SEC=300` |
+| 답변 속도 | 목록형(공모전)은 LLM 없이 1초 안팎. 소식 요약·상세 설명은 수십 초 예상 → `LLM_TIMEOUT_SEC=300` |
 | 첫 인덱싱 | 임베딩 수천 건이 CPU에서 느림 → **노트북에서 먼저 만들어 복사** 권장 (아래 4) |
-| 코딩 풀이 | 파이 CPU에서 1b 모델이 느림. 쓰지 않으려면 코딩 질문은 안내만 (`SANDBOX`와 무관, 기능 끄기는 후속 작업) |
 
 ## 0. 사전 준비
 - 파이를 8GB 모델로 교체하고 같은 SD 카드/SSD로 부팅. IP `192.168.0.59` 유지(공유기 DHCP 예약 권장).
@@ -30,7 +29,7 @@ ssh visionguide@192.168.0.59
 cd /srv/nas/ailab-bot/app
 bash deploy/install_pi.sh
 ```
-패키지, 파이썬 환경, Ollama(+모델), Docker(+샌드박스 이미지), systemd 서비스를 설치합니다. 파이썬 3.13에서 `chromadb`, `scikit-learn` 등이 aarch64 휠로 설치되는지는 **이번에 처음 확인**하게 됩니다. 실패하면 오류 메시지를 알려 주세요.
+패키지, 파이썬 환경, Ollama(+모델), systemd 서비스를 설치합니다. 파이썬 3.13에서 `chromadb`, `scikit-learn` 등이 aarch64 휠로 설치되는지는 **이번에 처음 확인**하게 됩니다. 실패하면 오류 메시지를 알려 주세요.
 
 ## 3. .env 복사 (노트북에서, 비밀값이라 따로)
 ```bash
@@ -49,7 +48,7 @@ ssh visionguide@192.168.0.59 'chmod 600 /srv/nas/ailab-bot/app/.env && cat /srv/
 
 ## 5. 점검과 시작
 ```bash
-bash deploy/check_pi.sh                    # 모델·Docker·테스트·속도 점검 (비밀값 출력 없음)
+bash deploy/check_pi.sh                    # 모델·테스트·속도 점검 (비밀값 출력 없음)
 sudo systemctl start ailab-bot
 journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 ```
@@ -63,14 +62,13 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 로그 | `journalctl -u ailab-bot -n 100 --no-pager` |
 | 코드 갱신 | 노트북에서 `sync_to_pi.sh` → 파이에서 `sudo systemctl restart ailab-bot` |
 | 메모리 | `free -m`, `ollama ps` |
-| 재부팅 후 | 서비스가 자동 시작됨(`enable`). Ollama·Docker도 자동 |
+| 재부팅 후 | 서비스가 자동 시작됨(`enable`). Ollama도 자동 |
 
 ## 7. 문제 해결
 | 증상 | 확인 |
 |---|---|
 | 답이 매우 느리거나 시간 초과 | `LLM_TIMEOUT_SEC` 늘리기, `NUM_CTX=2048`, `ollama ps`로 모델이 올라와 있는지 |
 | 메모리 부족으로 서비스 종료 | `dmesg \| grep -i oom`, `MemoryMax` 조정, 스왑/zram 확인 |
-| 코딩 풀이가 "샌드박스를 쓸 수 없음" | `docker info`, 로그아웃 후 재로그인(`docker` 그룹 적용) |
 | 슬랙에서 `not_in_channel` | 채널에서 `/invite @inso_bot` |
 | 답변 끝에 "자료를 갱신하지 못했습니다" | 파이의 인터넷 연결, 시트 공유 설정, 봇 채널 멤버십 |
 

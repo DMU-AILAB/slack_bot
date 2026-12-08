@@ -1,6 +1,6 @@
 """LangGraph 구성 (상세구현명세서 7.3).
 
-START → parse → (unsupported/ambiguous → ask(interrupt) | channel) → contest | news | coding | winners | tool → format → END
+START → parse → (unsupported/ambiguous → ask(interrupt) | channel) → contest | news | winners | tool → format → END
 tool: tool_run → (쓰기 도구면 tool_confirm: 승인 interrupt 후 실행) → format
 
 - 되묻기는 interrupt로 일시 정지하고, 같은 thread_id로 resume한다. 상태는 체크포인터에 저장된다.
@@ -15,7 +15,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from src import router
-from src.coding import flow as coding
 from src.common.text import kst_today, norm_text
 from src.contest import flow as contest_flow
 from src.contest import winners
@@ -44,18 +43,6 @@ class BotState(TypedDict, total=False):
     restart: bool          # 되묻기 중 사용자가 새 질문을 보내 처음부터 다시 해석할 때
     last_channel: str | None
     last_results: list[dict]
-    # 코딩
-    hint_only: bool
-    target: dict | None
-    problem: dict
-    attempt: int
-    approach: str
-    code: str
-    results: list[dict]
-    verified: str | None
-    last_failure: str | None
-    hint_text: str
-    message: str | None
     # 수상작 분석
     topic: str
     queries: list[str]
@@ -78,8 +65,7 @@ class BotState(TypedDict, total=False):
 # 요청마다 초기화할 휘발성 키 (같은 thread_id의 이전 실행 값이 남지 않게)
 VOLATILE = {
     "channel": None, "q": "", "intent": None, "candidates": [], "unsupported": None, "answer": None, "stale": False,
-    "hint_only": False, "target": None, "problem": {}, "attempt": 0, "approach": "", "code": "", "results": [],
-    "verified": None, "last_failure": None, "hint_text": "", "message": None, "topic": "", "queries": [],
+    "topic": "", "queries": [],
     "search_round": 0, "unavailable": False, "to_read": [], "pages": [], "entries": [], "extracted_urls": [], "features": [],
     "tool": None, "pending": None, "confirm_text": "", "tool_calls": [], "restart": False,
 }
@@ -115,6 +101,8 @@ def parse(s: BotState) -> dict:
         out.update(channel="contest", candidates=[])           # '선봄 박람회 어디서 해?'처럼 '공모전'이라는 말 없이 공고 이름만 말해도 공모전으로 본다
     if p.unsupported:
         out["answer"] = router.unsupported_text(p.unsupported)
+    elif p.retired:                                # 코딩테스트(제거한 기능) 질문
+        out["answer"] = router.retired_text()
     elif p.chat:                                   # 인사·도움말: 자료를 검색하지 않고 바로 답한다
         out["answer"] = router.chat_text()
     return out
@@ -130,7 +118,7 @@ def ask(s: BotState) -> dict:
             return {"channel": ch}
         if len(norm_text(str(reply))) > router.CHOICE_MAX_CHARS:     # 번호·채널 이름이 아니라 새 질문이면 처음부터 다시 해석한다
             return {"question": str(reply), "restart": True}
-        text = "번호(1~3)나 채널 이름으로 답해 주세요.\n" + router.ask_text(s.get("candidates", []))
+        text = f"번호(1~{len(router.CHANNEL_LABEL)})나 채널 이름으로 답해 주세요.\n" + router.ask_text(s.get("candidates", []))
     return {"answer": "채널을 정하지 못해 질문을 취소했습니다. 질문을 다시 보내 주세요."}
 
 
@@ -148,30 +136,6 @@ def news_answer(s: BotState) -> dict:
     ok = indexer.refresh_if_stale("news")
     text, last = news_flow.answer(s["q"], _today(s))
     return {"answer": text, "last_results": last, "last_channel": "news", "stale": not ok, "intent": "news"}
-
-
-# --- 코딩
-def c_resolve(s: BotState) -> dict:
-    ok = indexer.refresh_if_stale("coding")
-    return {**coding.step_resolve({"question": s["q"], "today": s["today"]}), "stale": not ok, "intent": "coding"}
-
-
-def c_fetch(s: BotState) -> dict:
-    return coding.step_fetch(s)
-
-
-def c_generate(s: BotState) -> dict:
-    return coding.step_generate(s)
-
-
-def c_run(s: BotState) -> dict:
-    return coding.step_run(s)
-
-
-def c_compose(s: BotState) -> dict:
-    t = s.get("target")
-    last = [{"id": t["problem_id"], "platform": t["platform"], "title": t["title"], "url": t["url"]}] if t else []
-    return {"answer": coding.compose(s), "last_results": last, "last_channel": "coding"}
 
 
 # --- 수상작 분석
@@ -247,22 +211,6 @@ def after_contest_prepare(s: BotState) -> str:
     return "w_queries" if s.get("intent") == "winners" else "contest_answer"
 
 
-def after_c_resolve(s: BotState) -> str:
-    return "c_fetch" if s.get("target") else "c_compose"
-
-
-def after_c_fetch(s: BotState) -> str:
-    return "c_generate" if coding.can_solve(s) else "c_compose"
-
-
-def after_c_generate(s: BotState) -> str:
-    return "c_compose" if s.get("hint_only") else "c_run"
-
-
-def after_c_run(s: BotState) -> str:
-    return "c_generate" if coding.should_retry(s) else "c_compose"
-
-
 def after_w_search(s: BotState) -> str:
     return "w_compose" if s.get("unavailable") else "w_select"
 
@@ -277,26 +225,20 @@ def after_w_extract(s: BotState) -> str:
 def build_graph(checkpointer=None):
     g = StateGraph(BotState)
     for name, fn in [("parse", parse), ("ask", ask), ("contest_prepare", contest_prepare), ("contest_answer", contest_answer),
-                     ("news_answer", news_answer), ("c_resolve", c_resolve), ("c_fetch", c_fetch), ("c_generate", c_generate),
-                     ("c_run", c_run), ("c_compose", c_compose), ("w_queries", w_queries), ("w_search", w_search),
+                     ("news_answer", news_answer), ("w_queries", w_queries), ("w_search", w_search),
                      ("w_select", w_select), ("w_read", w_read), ("w_extract", w_extract), ("w_synth", w_synth),
                      ("w_compose", w_compose), ("tool_run", tool_run), ("tool_confirm", tool_confirm), ("format", format_answer)]:
         g.add_node(name, fn)
     g.add_edge(START, "parse")
     g.add_conditional_edges("parse", after_parse, {"format": "format", "ask": "ask", "contest": "contest_prepare",
-                                                    "news": "news_answer", "coding": "c_resolve", "tool": "tool_run"})
+                                                    "news": "news_answer", "tool": "tool_run"})
     g.add_conditional_edges("tool_run", after_tool_run, {"tool_confirm": "tool_confirm", "format": "format"})
     g.add_edge("tool_confirm", "format")
     g.add_conditional_edges("ask", after_ask, {"format": "format", "contest": "contest_prepare",
-                                                "news": "news_answer", "coding": "c_resolve", "parse": "parse"})
+                                                "news": "news_answer", "parse": "parse"})
     g.add_conditional_edges("contest_prepare", after_contest_prepare, {"w_queries": "w_queries", "contest_answer": "contest_answer"})
     g.add_edge("contest_answer", "format")
     g.add_edge("news_answer", "format")
-    g.add_conditional_edges("c_resolve", after_c_resolve, {"c_fetch": "c_fetch", "c_compose": "c_compose"})
-    g.add_conditional_edges("c_fetch", after_c_fetch, {"c_generate": "c_generate", "c_compose": "c_compose"})
-    g.add_conditional_edges("c_generate", after_c_generate, {"c_run": "c_run", "c_compose": "c_compose"})
-    g.add_conditional_edges("c_run", after_c_run, {"c_generate": "c_generate", "c_compose": "c_compose"})
-    g.add_edge("c_compose", "format")
     g.add_edge("w_queries", "w_search")
     g.add_conditional_edges("w_search", after_w_search, {"w_compose": "w_compose", "w_select": "w_select"})
     g.add_edge("w_select", "w_read")

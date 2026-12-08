@@ -1,4 +1,5 @@
 # 품질 평가 (evals)
+> 2026-12-08: 봇의 코딩테스트 기능을 제거해 `coding` 평가 스위트도 없앴습니다. 아래 코딩 수치는 제거 전 기록입니다. 라우팅 골든셋의 코딩 질문은 `retired`(안내 응답)로 채점합니다.
 
 답변과 모델을 바꿀 때 "좋아졌는지"를 숫자로 보기 위한 골든셋과 실행기입니다. 정답 문장을 비교하지 않고 **규칙으로 채점**합니다.
 
@@ -7,7 +8,6 @@
 ```bash
 python evals/run_eval.py                          # 라우팅 + 검색 (모델 호출 없음, 1분 이내)
 python evals/run_eval.py --suite answers          # 실제 답변 (LLM 사용, 약 3분)
-python evals/run_eval.py --suite coding --coding-n 8
 python evals/run_eval.py --suite all --model <모델 이름>   # 모델 바꿔 전체 평가
 python evals/run_eval.py --compare evals/results/a.json evals/results/b.json
 ```
@@ -62,5 +62,5 @@ python evals/run_eval.py --compare evals/results/a.json evals/results/b.json
 
 ## 골든셋 늘리는 법
 `evals/golden/*.jsonl`에 한 줄씩 추가합니다. 마음에 안 들었던 실제 질문이 가장 좋은 항목입니다.
-- routing: `{"q": "...", "channel": "contest|news|coding|ask|unsupported", "intent": "...", "ok_ask": true}`
+- routing: `{"q": "...", "channel": "contest|news|retired|ask|unsupported", "intent": "...", "ok_ask": true}`
 - answers: `min_items`, `empty_ok`, `open_only`, `deadline_within_days`, `contains_any`, `not_contains`, `max_numbered`

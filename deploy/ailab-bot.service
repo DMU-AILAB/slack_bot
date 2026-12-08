@@ -1,6 +1,6 @@
 [Unit]
 Description=AILAB 슬랙 채널 도우미 봇
-After=network-online.target ollama.service docker.service
+After=network-online.target ollama.service
 Wants=network-online.target ollama.service
 
 [Service]

@@ -64,11 +64,8 @@ def test_collect_notices_and_news_through_pagination():
     seed.seed(c, "봇-테스트", TODAY)
     cid = sh.find_channel_id(c, "봇-테스트")
     assert cid == "C1" and sh.find_channel_id(c, "nope") is None
-    notices, last = sh.collect_notices(c, cid, 0)
-    assert {(n.platform, n.problem_id) for n in notices} == {("programmers", "181936"), ("swea", "6329")}
-    assert all(n.sent_date == TODAY for n in notices)                    # 시스템·기타 메시지는 무시됨
-    arts, _ = sh.collect_news(c, cid, 0)
-    assert {a.source_name for a in arts} == {"GeekNews", "AI TIMES"}
+    arts, last = sh.collect_news(c, cid, 0)
+    assert {a.source_name for a in arts} == {"GeekNews", "AI TIMES"}     # 코딩 알림·시스템·기타 메시지는 기사로 읽지 않음
     # 증분 수집: 마지막 ts 이후에는 새 메시지가 없다
     assert sh.collect_news(c, cid, last)[0] == []
 
@@ -79,7 +76,7 @@ def test_channel_name_overrides(monkeypatch):
     monkeypatch.setenv("BOT_DATA_DIR", "data-test")
     try:
         importlib.reload(config)
-        assert config.CHANNEL_NAMES == {"contest": "봇-테스트", "news": "뉴스-테스트", "coding": "봇-테스트"}
+        assert config.CHANNEL_NAMES == {"contest": "봇-테스트", "news": "뉴스-테스트"}
         assert config.DATA_DIR.name == "data-test" and config.CACHE_DIR.parent.name == "data-test"
     finally:
         monkeypatch.undo()

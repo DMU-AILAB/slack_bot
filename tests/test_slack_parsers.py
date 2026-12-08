@@ -1,4 +1,3 @@
-from datetime import date
 
 from src.sources import slack_history as sh
 
@@ -18,15 +17,8 @@ def test_aitimes_from_blocks(slack_msgs):
 
 def test_other_and_system_messages_ignored(slack_msgs):
     assert sh.parse_news_message(slack_msgs["other"]) is None
-    assert sh.parse_notice(sh.message_text(slack_msgs["exhausted"])) is None
-
-
-def test_notice_from_blocks_when_text_empty(slack_msgs):
-    n = sh.parse_notice(sh.message_text(slack_msgs["programmers"]))
-    assert (n.platform, n.problem_id, n.title, n.level) == ("programmers", "181936", "공배수", "0")
-    assert n.participants == 55278 and n.rate == 89.0 and n.sent_date == date(2026, 11, 13) and n.count == 56
-    s = sh.parse_notice(sh.message_text(slack_msgs["swea"]))
-    assert s.platform == "swea" and s.problem_id == "6329" and s.sent_date == date(2026, 11, 12)
+    for k in ("programmers", "swea", "exhausted"):                         # 코딩 문제 알림(채널을 함께 쓸 때)은 기사로 읽지 않는다
+        assert sh.parse_news_message(slack_msgs[k]) is None
 
 
 def test_contest_message_button_url_and_poster(slack_msgs):

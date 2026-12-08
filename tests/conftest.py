@@ -32,7 +32,6 @@ def tmp_data(tmp_path, monkeypatch):
         raise RuntimeError("테스트에서는 RSS 네트워크를 쓰지 않습니다")
     monkeypatch.setattr(feeds, "_fetch", _no_network)            # RSS 직접 수집도 테스트에서는 막는다(개별 테스트가 필요하면 다시 지정)
     monkeypatch.setattr(feeds, "_last_try", {})
-    monkeypatch.setattr(indexer, "CODING_INDEX", tmp_path / "cache" / "coding_index.json")
-    for sub in ("problems", "articles", "contests", "search"):
+    for sub in ("articles", "contests", "search"):
         (tmp_path / "cache" / sub).mkdir(parents=True)
     return tmp_path

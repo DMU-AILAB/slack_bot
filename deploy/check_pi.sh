@@ -7,7 +7,6 @@ free -m | awk '/Mem/{print "   RAM(MB) 총 "$2", 가용 "$7}'
 curl -fs http://127.0.0.1:11434/api/tags >/dev/null && ok "Ollama 응답" || ng "Ollama 응답 없음"
 for m in gemma3:1b bge-m3; do ollama list 2>/dev/null | grep -q "^$m" && ok "모델 $m" || ng "모델 $m 없음"; done
 [ -f "$APP_DIR/.env" ] && ok ".env 있음 (권한 $(stat -c %a "$APP_DIR/.env"))" || ng ".env 없음"
-docker info >/dev/null 2>&1 && ok "Docker 사용 가능" || ng "Docker 사용 불가(그룹 적용을 위해 재로그인 필요할 수 있음)"
 "$APP_DIR/.venv/bin/python" -c "import chromadb, langchain_ollama, slack_bolt, sklearn; print('✅ 패키지 import')" 2>&1 | tail -1
 cd "$APP_DIR" && .venv/bin/python -m pytest -q 2>&1 | tail -1
 echo "-- 임베딩·생성 속도 --"
