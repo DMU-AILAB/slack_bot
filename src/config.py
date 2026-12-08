@@ -31,7 +31,7 @@ LOG_DIR = ROOT / "logs"
 
 
 # --- 모델 ---
-GEN_MODEL = env("GEN_MODEL", "gemma3:1b")
+GEN_MODEL = env("GEN_MODEL", "qwen3:1.7b")   # 2026-12-08 gemma3:1b → qwen3:1.7b(근거 밖 표현 33%→22%, NAS에서 bge-m3와 함께 올라감)
 EMBED_MODEL = env("EMBED_MODEL", "bge-m3")
 # qwen3-embedding은 질문과 문서를 다르게 임베딩하도록 학습돼, 질문 앞에 지시문을 붙이면 항목별 찾기가 84.5% → 96%로 올랐다(docs/최종보고서.md).
 # EMBED_MODEL만 바꿔도 되도록 이 모델이면 아래 두 값의 기본을 알아서 맞춘다. 다른 모델은 지시문 없음·모델 기본 컨텍스트.
@@ -57,7 +57,7 @@ def think_off(model: str) -> bool:
     """이 모델을 부를 때 생각 모드를 끌지. 요약 모델과 같은 사건 확인 모델이 다를 수 있어 모델마다 따진다."""
     return GEN_THINK == "off" or (GEN_THINK == "auto" and (model or "").lower().startswith("qwen3"))
 
-NUM_CTX = env_int("NUM_CTX", 4096)               # 느린 CPU(라즈베리파이)에서는 2048~3072로 줄이면 빨라짐
+NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 450~750토큰이라 2048로 충분(NAS 메모리 여유 확보)
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)
 GEN_NUM_PREDICT_CODE = env_int("GEN_NUM_PREDICT_CODE", 900)
