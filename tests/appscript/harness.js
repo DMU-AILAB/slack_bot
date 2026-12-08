@@ -119,19 +119,20 @@ function watchdogScenarios() {
   const NOW = "2026-11-21T03:00:00Z", T = new RealDate(NOW).getTime(), min = m => String(T - m * 60e3);
   const W = { file: "watchdog.gs", now: NOW };
   const post = body => `function ping_() { return doPost({ postData: { contents: ${JSON.stringify(JSON.stringify(body))} } }); }`;
-  const TOK = { HEARTBEAT_TOKEN: "tok" };
+  const TK = "t".repeat(32), TOK = { HEARTBEAT_TOKEN: TK }, H = h => String(T - h * 3600e3);
   return {
-    wd_beat_ok: run({ ...W, props: { ...TOK, problemSince: min(30) }, extra: post({ token: "tok", ollama: true, slack: true, model: "qwen3:1.7b" }), fn: "ping_" }),
+    wd_beat_ok: run({ ...W, props: { ...TOK, problemSince: min(30) }, extra: post({ token: TK, ollama: true, slack: true, model: "qwen3:1.7b" }), fn: "ping_" }),
     wd_beat_bad_token: run({ ...W, props: TOK, extra: post({ token: "wrong" }), fn: "ping_" }),
-    wd_beat_no_token_set: run({ ...W, props: {}, extra: post({ token: "" }), fn: "ping_" }),
-    wd_beat_ollama_down: run({ ...W, props: TOK, extra: post({ token: "tok", ollama: false, slack: true }), fn: "ping_" }),
+    wd_beat_no_token_set: run({ ...W, props: {}, extra: post({ token: "short" }), fn: "ping_" }),
+    wd_beat_claims_token: run({ ...W, props: {}, extra: post({ token: TK, ollama: true, slack: true }), fn: "ping_" }),
+    wd_beat_ollama_down: run({ ...W, props: TOK, extra: post({ token: TK, ollama: false, slack: true }), fn: "ping_" }),
     wd_never_beat: run({ ...W, props: TOK, fn: "checkBot" }),
-    wd_fresh: run({ ...W, props: { ...TOK, lastBeat: min(5) }, fn: "checkBot" }),
-    wd_stale: run({ ...W, props: { ...TOK, lastBeat: min(25), ALERT_EMAIL: "me@test" }, fn: "checkBot" }),
-    wd_stale_already_alerted: run({ ...W, props: { ...TOK, lastBeat: min(60), alertedAt: min(30) }, fn: "checkBot" }),
-    wd_stale_remind: run({ ...W, props: { ...TOK, lastBeat: min(800), alertedAt: min(13 * 60) }, fn: "checkBot" }),
-    wd_problem_short: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: min(10), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
-    wd_problem_long: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: min(30), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
+    wd_fresh: run({ ...W, props: { ...TOK, lastBeat: H(11) }, fn: "checkBot" }),
+    wd_stale: run({ ...W, props: { ...TOK, lastBeat: H(13), ALERT_EMAIL: "me@test" }, fn: "checkBot" }),
+    wd_stale_already_alerted: run({ ...W, props: { ...TOK, lastBeat: H(20), alertedAt: H(7) }, fn: "checkBot" }),
+    wd_stale_remind: run({ ...W, props: { ...TOK, lastBeat: H(40), alertedAt: H(25) }, fn: "checkBot" }),
+    wd_problem_short: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: H(3), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
+    wd_problem_long: run({ ...W, props: { ...TOK, lastBeat: min(2), problemSince: H(13), lastProblem: "Ollama(모델 서버)에 연결할 수 없습니다" }, fn: "checkBot" }),
     wd_recovered: run({ ...W, props: { ...TOK, lastBeat: min(3), alertedAt: min(40) }, fn: "checkBot" }),
     wd_setup: run({ ...W, props: {}, fn: "setupWatchdog", triggers: [{ fn: "checkBot", type: "CLOCK" }, { fn: "other", type: "CLOCK" }] }),
     wd_setup_keeps_token: run({ ...W, props: TOK, fn: "setupWatchdog" }),

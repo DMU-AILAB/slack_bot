@@ -34,6 +34,8 @@ def loop(slack_ok, interval_sec: int | None = None, first_delay_sec: int = 60) -
     """slack_ok: 슬랙 소켓 연결 여부를 돌려주는 함수. 첫 신호는 슬랙에 연결될 시간을 두고 보낸다."""
     interval = interval_sec or config.HEARTBEAT_INTERVAL_SEC
     log.info("감시 신호 시작(%d초마다)", interval)
+    if len(config.HEARTBEAT_TOKEN) < 32:
+        log.warning("HEARTBEAT_TOKEN이 32자보다 짧아 감시 스크립트가 받아들이지 않습니다.")
     time.sleep(first_delay_sec)
     while True:
         beat(slack_ok)

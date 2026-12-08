@@ -3,19 +3,22 @@
  *
  * 봇이 꺼지거나 NAS 전원·네트워크가 끊기면 봇이 스스로 알릴 수 없으므로, 바깥(구글 서버)에서 지켜본다.
  *  1) 봇이 5분마다 이 스크립트의 웹 앱 주소로 '살아 있음' 신호를 보낸다(doPost). Ollama·슬랙 연결 상태도 함께 보낸다.
- *  2) 10분마다 도는 트리거(checkBot)가 신호가 STALE_MIN분 넘게 끊겼거나, 봇이 알린 문제가 그만큼 이어지면 메일을 보낸다.
+ *  2) 30분마다 도는 트리거(checkBot)가 신호가 STALE_HOURS시간 넘게 끊겼거나, 봇이 알린 문제가 그만큼 이어지면 메일을 보낸다.
  *  3) 다시 정상이 되면 '복구' 메일을 한 번 보낸다. 계속 멈춰 있으면 REMIND_HOURS마다 다시 알린다.
  *
  * 설정(한 번만):
- *  - setupWatchdog() 실행 → 토큰(HEARTBEAT_TOKEN)을 만들고 10분 트리거를 건다. 로그에 나온 토큰을 봇 .env의 HEARTBEAT_TOKEN에 넣는다.
- *  - 배포 > 새 배포 > 웹 앱(실행: 나, 액세스: 모든 사용자) → 나온 주소를 봇 .env의 HEARTBEAT_URL에 넣는다.
- *    코드를 고친 뒤에는 '배포 관리 > 수정 > 새 버전'으로 올려야 주소가 바뀌지 않는다.
+ *  - 웹 앱으로 배포(clasp deploy, 실행: 나, 액세스: 모든 사용자)하고 그 주소를 봇 .env의 HEARTBEAT_URL에 넣는다.
+ *    코드를 고친 뒤에는 같은 배포 ID로 다시 배포해야(clasp deploy -i <ID>) 주소가 바뀌지 않는다.
+ *  - 편집기에서 setupWatchdog()를 한 번 실행 → 권한(메일·트리거)을 승인하고 30분 점검 트리거를 건다.
+ *  - 토큰: 봇 .env의 HEARTBEAT_TOKEN(32자 이상)을, 아직 등록된 토큰이 없을 때 처음 들어온 신호가 등록한다.
+ *    바꾸려면 스크립트 속성 HEARTBEAT_TOKEN을 지우고 봇을 다시 시작한다.
  *  - 받는 주소: 스크립트 속성 ALERT_EMAIL(없으면 이 스크립트 소유자 메일).
  *  - testWatchdogMail()로 메일이 오는지 확인할 수 있다.
  */
-var STALE_MIN = 20;        // 신호가 이만큼 끊기면 멈춘 것으로 본다(봇 신호 주기 5분 × 4: 잠깐의 네트워크 끊김은 넘긴다)
-var REMIND_HOURS = 12;     // 계속 멈춰 있으면 이 간격으로 다시 알린다
-var CHECK_EVERY_MIN = 10;  // 점검 트리거 주기
+var STALE_HOURS = 12;      // 신호가 이만큼 끊기면 멈춘 것으로 본다(짧은 점검·재시작·네트워크 끊김으로는 메일이 오지 않게)
+var REMIND_HOURS = 24;     // 계속 멈춰 있으면 이 간격으로 다시 알린다
+var CHECK_EVERY_MIN = 30;  // 점검 트리거 주기
+var MIN_TOKEN_LEN = 32;
 
 function props_() { return PropertiesService.getScriptProperties(); }
 
@@ -27,6 +30,10 @@ function out_(o) {
 function doPost(e) {
   var p = props_(), token = p.getProperty('HEARTBEAT_TOKEN'), body = {};
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) { body = {}; }
+  if (!token && typeof body.token === 'string' && body.token.length >= MIN_TOKEN_LEN) {   // 처음 들어온 신호의 토큰을 등록
+    token = body.token;
+    p.setProperty('HEARTBEAT_TOKEN', token);
+  }
   if (!token || body.token !== token) return out_({ ok: false, error: 'bad token' });
   var now = Date.now(), problems = [];
   if (body.ollama === false) problems.push('Ollama(모델 서버)에 연결할 수 없습니다');
@@ -45,9 +52,9 @@ function fmt_(ms) { return Utilities.formatDate(new Date(ms), 'Asia/Seoul', 'MM/
 function currentProblem_(p, now) {
   var last = Number(p.getProperty('lastBeat') || 0);
   if (!last) return '';
-  if (now - last > STALE_MIN * 60e3) return '봇의 신호가 ' + Math.round((now - last) / 60e3) + '분째 없습니다(마지막 신호 ' + fmt_(last) + '). 봇 프로그램이나 NAS가 멈췄을 수 있습니다.';
+  if (now - last > STALE_HOURS * 3600e3) return '봇의 신호가 ' + Math.floor((now - last) / 3600e3) + '시간째 없습니다(마지막 신호 ' + fmt_(last) + '). 봇 프로그램이나 NAS가 멈췄을 수 있습니다.';
   var since = Number(p.getProperty('problemSince') || 0);
-  if (since && now - since > STALE_MIN * 60e3) return (p.getProperty('lastProblem') || '봇이 문제를 알렸습니다') + ' (' + fmt_(since) + '부터)';
+  if (since && now - since > STALE_HOURS * 3600e3) return (p.getProperty('lastProblem') || '봇이 문제를 알렸습니다') + ' (' + fmt_(since) + '부터)';
   return '';
 }
 
@@ -77,15 +84,14 @@ function checkBot() {
   }
 }
 
-/** 한 번 실행: 토큰을 만들고(이미 있으면 그대로) 점검 트리거를 다시 건다. */
+/** 한 번 실행: 권한을 승인하고 점검 트리거를 다시 건다(재실행해도 트리거는 하나). */
 function setupWatchdog() {
   var p = props_();
-  if (!p.getProperty('HEARTBEAT_TOKEN')) p.setProperty('HEARTBEAT_TOKEN', Utilities.getUuid());
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'checkBot') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('checkBot').timeBased().everyMinutes(CHECK_EVERY_MIN).create();
-  Logger.log('점검 트리거를 걸었습니다(' + CHECK_EVERY_MIN + '분마다). 봇 .env에 넣을 HEARTBEAT_TOKEN: ' + p.getProperty('HEARTBEAT_TOKEN'));
+  Logger.log('점검 트리거를 걸었습니다(' + CHECK_EVERY_MIN + '분마다). 토큰 ' + (p.getProperty('HEARTBEAT_TOKEN') ? '등록됨' : '아직 없음(봇의 첫 신호가 등록)'));
   Logger.log('알림 받을 주소: ' + mailTo_());
 }
 

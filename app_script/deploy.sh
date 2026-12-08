@@ -14,7 +14,7 @@ declare -A SRC=(
   [watchdog]="watchdog.gs"
 )
 # 뉴스는 프로젝트 하나(시트 한 곳)가 인공지능신문·AI타임스·GeekNews를 모두 수집한다.
-# watchdog(봇 멈춤 메일 알림)은 웹 앱이라 push 뒤 편집기에서 '배포 관리 > 수정 > 새 버전'을 해야 doPost 변경이 반영된다.
+# watchdog(봇 멈춤 메일 알림)은 웹 앱이라 push 뒤 projects/watchdog에서 clasp redeploy <배포 ID>를 해야 doPost 변경이 반영된다(주소 유지).
 
 targets=("$@")
 if [ ${#targets[@]} -eq 0 ]; then

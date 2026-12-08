@@ -224,14 +224,12 @@ clasp login                 # 동아리 계정으로 로그인(브라우저 승�
 
 ### 4.8 봇 멈춤 메일 알림 (`watchdog`)
 봇이 꺼지거나 NAS 전원·네트워크가 끊기면 봇이 스스로 알릴 수 없으므로 구글 서버에서 지켜봅니다.
-- 봇(`src/heartbeat.py`)이 5분마다 감시 웹 앱에 신호를 보냅니다(Ollama 연결·슬랙 연결 상태 포함). 감시 스크립트는 10분마다 점검해 **신호가 20분 넘게 없거나**, 봇이 알린 Ollama·슬랙 문제가 20분 넘게 이어지면 메일을 보냅니다. 같은 멈춤은 한 번만 알리고(이어지면 12시간마다 다시), 회복하면 '다시 동작합니다' 메일을 보냅니다. 봇 프로세스가 죽은 경우는 systemd(`Restart=always`)가 먼저 다시 띄우므로, 메일이 오면 재시작으로도 안 되는 상황입니다.
-- 설치(한 번):
-  1. `cd app_script && clasp create --type standalone --title "슬랙 봇 감시" --rootDir projects/watchdog` → clasp가 덮어쓴 설정을 저장소 것으로 되돌리고(`git checkout projects/watchdog/appsscript.json`, 웹 앱 설정 포함) `./deploy.sh watchdog`.
-  2. 편집기에서 `setupWatchdog()` 실행 → 로그의 토큰을 봇 `.env`의 `HEARTBEAT_TOKEN`에. 받는 주소를 바꾸려면 스크립트 속성 `ALERT_EMAIL`(기본은 소유자 메일).
-  3. 배포 → 새 배포 → 유형 '웹 앱', 실행 '나', 액세스 '모든 사용자' → 나온 `…/exec` 주소를 `.env`의 `HEARTBEAT_URL`에. 처음 배포할 때 메일 보내기 권한을 승인합니다.
-  4. `testWatchdogMail()`로 메일이 오는지 확인하고 봇을 다시 시작합니다. 로그(`checkBot` 실행 기록)에 `정상(마지막 신호 …)`이 나오면 연결된 것입니다.
-- 코드를 고쳐 올린 뒤에는 **배포 관리 → 수정 → 새 버전**으로 바꿔야 `doPost` 변경이 반영됩니다(새 배포를 만들면 주소가 바뀝니다).
-- `--test`로 켠 봇과, `HEARTBEAT_URL`이 없는 봇은 신호를 보내지 않습니다. 운영 봇 한 곳에만 설정하세요. 점검·업데이트로 20분 넘게 끌 때는 메일이 오는 것이 정상입니다.
+- 봇(`src/heartbeat.py`)이 5분마다 감시 웹 앱에 신호를 보냅니다(Ollama 연결·슬랙 연결 상태 포함). 감시 스크립트는 30분마다 점검해 **신호가 12시간 넘게 없거나**, 봇이 알린 Ollama·슬랙 문제가 12시간 넘게 이어지면 메일을 보냅니다. 같은 멈춤은 한 번만 알리고(이어지면 24시간마다 다시), 회복하면 '다시 동작합니다' 메일을 보냅니다. 봇 프로세스가 죽은 경우는 systemd(`Restart=always`)가 먼저 다시 띄웁니다.
+- 프로젝트 `슬랙 봇 감시`(단독 Apps Script, `app_script/projects/watchdog/.clasp.json`)는 2026-12-09에 clasp로 만들고 웹 앱으로 배포해 두었습니다(실행: 나, 액세스: 모든 사용자 — `appsscript.json`의 `webapp`). 노트북 `.env`에 `HEARTBEAT_URL`(배포 주소)과 `HEARTBEAT_TOKEN`(임의 48자)이 들어 있습니다. NAS로 옮길 때 이 두 값을 그대로 옮기세요.
+- **처음 한 번(소유자)**: 편집기에서 `setupWatchdog()`를 실행해 권한(메일·트리거)을 승인하고 30분 점검 트리거를 겁니다. 승인 전에는 웹 앱이 신호에 403으로 답합니다. `testWatchdogMail()`로 메일이 오는지 확인합니다. 받는 주소를 바꾸려면 스크립트 속성 `ALERT_EMAIL`(기본은 소유자 메일).
+- 토큰은 봇의 첫 신호가 등록합니다(등록된 토큰이 없을 때만, 32자 이상). 토큰을 바꾸려면 스크립트 속성 `HEARTBEAT_TOKEN`을 지우고 봇을 다시 시작합니다.
+- 코드를 고친 뒤: `./deploy.sh watchdog` 후 `cd projects/watchdog && clasp deployments`로 웹 앱 배포 ID를 확인하고 `clasp redeploy <배포 ID>`로 같은 주소에 새 버전을 올립니다(`clasp deploy`로 새로 만들면 주소가 바뀝니다).
+- `--test`로 켠 봇과 `HEARTBEAT_URL`이 없는 봇은 신호를 보내지 않습니다. 운영 봇 한 곳에만 설정하세요.
 
 ## 5. 봇 운영
 

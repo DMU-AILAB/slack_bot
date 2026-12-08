@@ -357,8 +357,10 @@ def test_watchdog_accepts_heartbeat_only_with_the_right_token(r):
     ok = r["wd_beat_ok"]
     assert ok["returned"] == {"ok": True}
     assert "lastBeat" in ok["propSets"] and "-problemSince" in ok["propSets"]          # 정상 신호는 이어지던 문제를 지운다
-    for k in ("wd_beat_bad_token", "wd_beat_no_token_set"):                           # 토큰이 틀리거나 아직 설정 전이면 기록하지 않는다
+    for k in ("wd_beat_bad_token", "wd_beat_no_token_set"):                           # 토큰이 틀리거나 너무 짧으면 기록하지 않는다
         assert r[k]["returned"]["ok"] is False and r[k]["propSets"] == []
+    claim = r["wd_beat_claims_token"]                                                 # 등록된 토큰이 없으면 첫 신호의 토큰을 등록
+    assert claim["returned"] == {"ok": True} and claim["propSets"][:2] == ["HEARTBEAT_TOKEN", "lastBeat"]
     down = r["wd_beat_ollama_down"]
     assert "problemSince" in down["propSets"] and "lastBeat" in down["propSets"]
 
@@ -374,14 +376,14 @@ def test_watchdog_mails_when_heartbeat_stops_and_when_it_recovers(r):
 
 
 def test_watchdog_reported_problem_mails_only_after_it_lasts(r):
-    assert r["wd_problem_short"]["mails"] == []                                           # 잠깐(10분)은 넘긴다
+    assert r["wd_problem_short"]["mails"] == []                                           # 12시간 안쪽은 넘긴다
     assert r["wd_problem_long"]["mails"] == ["[슬랙 봇] 봇이 멈췄습니다"]
     assert any("Ollama" in l for l in r["wd_problem_long"]["logs"])
 
 
-def test_watchdog_setup_makes_token_once_and_replaces_only_its_trigger(r):
+def test_watchdog_setup_replaces_only_its_trigger_and_leaves_token_alone(r):
     s = r["wd_setup"]
-    assert "HEARTBEAT_TOKEN" in s["propSets"] and s["deleted"] == ["checkBot/CLOCK"]
-    assert [(c["fn"], c["minutes"]) for c in s["created"]] == [("checkBot", 10)]
-    assert "HEARTBEAT_TOKEN" not in r["wd_setup_keeps_token"]["propSets"]
+    assert s["propSets"] == [] and s["deleted"] == ["checkBot/CLOCK"]
+    assert [(c["fn"], c["minutes"]) for c in s["created"]] == [("checkBot", 30)]
+    assert r["wd_setup_keeps_token"]["propSets"] == []
     assert r["wd_test_mail"]["mails"] == ["[슬랙 봇] 감시 메일 시험"] and r["wd_test_mail"]["mailTo"] == "owner@test"
