@@ -6,7 +6,11 @@
 // 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
-//   SLACK_WEBHOOK_URL : 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
+//   SLACK_BOT_TOKEN   : (권장) 봇 토큰(xoxb-…). 있으면 웹훅 대신 봇 계정으로 게시하고 '알람 등록' 버튼을 붙인다
+//                       (버튼 클릭은 메시지를 올린 앱에게 가므로 봇이 받으려면 봇 계정으로 올려야 한다)
+//   SLACK_CHANNEL_ID  : 봇 토큰으로 게시할 채널 ID (공모전 채널)
+//   SLACK_CHANNEL_ID_TEST : (테스트 모드용) 봇 토큰으로 게시할 테스트 채널 ID
+//   SLACK_WEBHOOK_URL : 봇 토큰이 없을 때 쓰는 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
 //   TEST_MODE              : (선택) "true"이면 테스트 모드. 아래 '테스트 모드' 참고
 //   SLACK_WEBHOOK_URL_TEST : (테스트 모드용) 테스트 채널 웹훅 주소
 //   SLACK_WEBHOOK_URL_ALERT: (선택) 수집 실패 알림을 받을 웹훅 주소. 없으면 스크립트 소유자에게 메일
@@ -29,8 +33,8 @@ var LINKAREER_API_URL = "https://api.linkareer.com/graphql?operationName=Activit
 function fetchAndSendContestToSlack() {
   Logger.log("▶ 공모전 수집 시작");
   try {
-    var webhook = getWebhook_();
-    if (!webhook) return;
+    var target = getTarget_();
+    if (!target) return;
     var testMode = isTestMode_();
 
     var sheet = getSheet_();
@@ -76,7 +80,7 @@ function fetchAndSendContestToSlack() {
         continue;
       }
 
-      var ok = postSlack_(webhook, buildMessage_(c, (testMode ? "🧪 [TEST] " : "") + title, link, dates.end, host, detail));
+      var ok = postSlack_(target, buildMessage_(c, (testMode ? "🧪 [TEST] " : "") + title, link, dates.end, host, detail, !!target.token));
       if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
 
       if (!testMode) {
@@ -162,10 +166,22 @@ function existingLinks_(sheet) {
   return map;
 }
 
-function postSlack_(webhook, payload) {
+// target: 웹훅 주소(문자열) 또는 {token, channel}(봇 계정으로 chat.postMessage) 또는 {webhook}
+function postSlack_(target, payload) {
   try {
-    var r = UrlFetchApp.fetch(webhook, { "method": "post", "contentType": "application/json", "payload": JSON.stringify(payload), "muteHttpExceptions": true });
-    if (r.getResponseCode() !== 200) { Logger.log("❌ 슬랙 전송 실패: HTTP " + r.getResponseCode()); return false; }
+    if (target && target.token) {
+      var body = JSON.parse(JSON.stringify(payload));
+      body.channel = target.channel; body.unfurl_links = false; body.unfurl_media = false;
+      var r = UrlFetchApp.fetch("https://slack.com/api/chat.postMessage", { "method": "post", "contentType": "application/json; charset=utf-8",
+        "headers": { "Authorization": "Bearer " + target.token }, "payload": JSON.stringify(body), "muteHttpExceptions": true });
+      var res = {};
+      try { res = JSON.parse(r.getContentText()); } catch (e) { }
+      if (r.getResponseCode() !== 200 || !res.ok) { Logger.log("❌ 슬랙 전송 실패(봇): HTTP " + r.getResponseCode() + " " + (res.error || "")); return false; }
+      return true;
+    }
+    var url = typeof target === "string" ? target : target.webhook;
+    var w = UrlFetchApp.fetch(url, { "method": "post", "contentType": "application/json", "payload": JSON.stringify(payload), "muteHttpExceptions": true });
+    if (w.getResponseCode() !== 200) { Logger.log("❌ 슬랙 전송 실패: HTTP " + w.getResponseCode()); return false; }
     return true;
   } catch (e) { Logger.log("❌ 슬랙 전송 예외: " + e.toString()); return false; }
 }
@@ -318,7 +334,7 @@ function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-d
 
 // ===================== 슬랙 메시지 =====================
 // 제목 → 포스터(크게) → 마감·대상 / 시상·주최(이름표를 굵게 한 2열 칸, 줄마다 섹션) → 버튼. 값이 없는 칸은 뺀다.
-function buildMessage_(c, title, link, end, host, d) {
+function buildMessage_(c, title, link, end, host, d, canRemind) {
   var t = displayTitle_(title);
   var left = daysLeft_(end);
   var info = [];   // [이름, 값]
@@ -337,6 +353,9 @@ function buildMessage_(c, title, link, end, host, d) {
   }
   var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
   if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
+  // 알람 등록: 봇 계정으로 올릴 때만(웹훅 메시지의 클릭은 봇에게 오지 않는다). 값의 ID·마감일·제목으로 봇이 바로 알림을 만든다
+  if (canRemind && end && (left === null || left > 0)) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "알람 등록" }, "action_id": "contest_remind",
+    "value": JSON.stringify({ "id": String(c.id), "dl": end, "t": displayTitle_(title).replace(/^🧪 \[TEST\] /, "").substring(0, 150) }) });
   blocks.push({ "type": "actions", "elements": buttons });
   return {
     // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
@@ -409,16 +428,27 @@ function isTestMode_() {
   return FORCE_TEST_ || PropertiesService.getScriptProperties().getProperty("TEST_MODE") === "true";
 }
 
-function getWebhook_() {
-  var key = isTestMode_() ? "SLACK_WEBHOOK_URL_TEST" : "SLACK_WEBHOOK_URL";
-  var url = PropertiesService.getScriptProperties().getProperty(key);
+// 보낼 곳: 봇 토큰과 채널 ID가 있으면 봇 계정({token, channel}), 없으면 웹훅({webhook}). 테스트 모드는 테스트 채널로만.
+function getTarget_() {
+  var props = PropertiesService.getScriptProperties();
+  var test = isTestMode_();
+  var token = props.getProperty("SLACK_BOT_TOKEN");
+  var chKey = test ? "SLACK_CHANNEL_ID_TEST" : "SLACK_CHANNEL_ID";
+  var channel = props.getProperty(chKey);
+  if (token && channel) {
+    if (test) Logger.log("🧪 TEST_MODE: 테스트 채널로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
+    return { token: token, channel: channel };
+  }
+  if (token) Logger.log("⚠ SLACK_BOT_TOKEN은 있지만 " + chKey + "이(가) 없어 웹훅으로 보냅니다(알람 등록 버튼 없음).");
+  var key = test ? "SLACK_WEBHOOK_URL_TEST" : "SLACK_WEBHOOK_URL";
+  var url = props.getProperty(key);
   if (!url) { Logger.log("❌ 스크립트 속성 " + key + "이(가) 설정되지 않았습니다."); return null; }
-  if (isTestMode_()) Logger.log("🧪 TEST_MODE: 테스트 웹훅으로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
-  return url;
+  if (test) Logger.log("🧪 TEST_MODE: 테스트 웹훅으로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
+  return { webhook: url };
 }
 
 // 편집기 함수 목록에서 골라 실행하는 테스트 진입점: 테스트 웹훅으로만 보내고 시트·기록·완료 표시를 바꾸지 않는다.
-// 사전 조건: 스크립트 속성 SLACK_WEBHOOK_URL_TEST
+// 사전 조건: 스크립트 속성 SLACK_CHANNEL_ID_TEST(+SLACK_BOT_TOKEN) 또는 SLACK_WEBHOOK_URL_TEST
 function testFetchAndSendContestToSlack() {
   FORCE_TEST_ = true;
   fetchAndSendContestToSlack();

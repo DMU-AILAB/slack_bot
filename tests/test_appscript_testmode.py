@@ -304,3 +304,24 @@ def test_contest_backfill_fills_existing_rows(r):
     assert x["setValues"] == [[2, 4, "2026-12-07"]]                    # 빈 시작일
     assert x["rangeSets"] == [[2, 7, [["대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표", "과학/공학/기술/IT", "중소기업",
                                      "https://aifactory.space/c/1", "2026-12-04 16:28"]]]]   # 지워진 공고(99)는 건너뜀
+
+
+def test_contest_posts_as_bot_with_remind_button(r):
+    """봇 토큰과 채널 ID가 있으면 chat.postMessage로 봇 계정 게시 + '알람 등록' 버튼(값에 ID·마감일·제목). 웹훅 메시지에는 버튼 없음."""
+    x = r["contest_bot"]
+    assert [(p["url"], p["channel"], p["auth"], p["unfurl"]) for p in x["posts"]] == [("https://slack.com/api/chat.postMessage", "CPROD", "Bearer xoxb-test", False)]
+    btn = x["posts"][0]["blocks"][-1]["elements"]
+    assert [b["text"]["text"] for b in btn] == ["상세 내용 보기", "접수 페이지", "알람 등록"]
+    assert btn[2]["action_id"] == "contest_remind"
+    assert json.loads(btn[2]["value"]) == {"id": "4", "dl": "2026-12-21", "t": "LangChain Agent Hackathon"}
+    assert len(x["appended"]) == 2
+    assert "알람 등록" not in json.dumps(r["contest_detail"]["posts"], ensure_ascii=False)       # 웹훅 게시(기존)
+
+
+def test_contest_bot_test_mode_and_fallbacks(r):
+    t = r["contest_bot_test"]
+    assert {p["channel"] for p in t["posts"]} == {"CTEST"} and t["appended"] == [] and t["propSets"] == []
+    assert hooks(r["contest_bot_no_channel"]) == {"https://hooks.test/PROD"}                  # 채널 ID가 없으면 웹훅
+    assert any("SLACK_CHANNEL_ID" in l for l in r["contest_bot_no_channel"]["logs"])
+    f = r["contest_bot_fail"]                                                               # 봇 게시 실패(ok:false)는 기록하지 않아 다음에 재시도
+    assert f["posts"] and [row[2][-1] for row in f["appended"]] == ["6"] and any("not_in_channel" in l for l in f["logs"])

@@ -1,4 +1,8 @@
-"""마감 알림 저장소(data/reminders.json)와 발송 루프. 알림은 요청한 스레드에 보내므로 사용자 ID는 저장하지 않는다(해시만)."""
+"""마감 알림 저장소(data/reminders.json)와 발송 루프.
+
+봇에게 말로 만든 알림은 요청한 스레드에 보내므로 사용자 ID를 저장하지 않는다(해시만).
+공모전 메시지의 '알람 등록' 버튼으로 만든 알림은 보낼 스레드가 없어 DM으로 보내므로 사용자 ID(user_id)도 저장한다.
+기록은 마감 뒤 KEEP_DAYS가 지나면 항목째 지운다."""
 import json
 import logging
 import os
@@ -13,6 +17,7 @@ log = logging.getLogger(__name__)
 _lock = threading.Lock()
 MAX_PER_USER = 10
 KEEP_DAYS = 14        # 마감이 지난 뒤 기록을 남겨 두는 기간
+MAX_DAYS_BEFORE = 30
 
 
 def _path():
@@ -37,14 +42,15 @@ def _save(st: dict) -> None:
     os.replace(tmp, p)
 
 
-def add(user_hash: str, channel: str, thread_ts: str, info: dict, days_before: int, today: date) -> dict:
-    days_before = max(0, min(days_before, 30))
+def add(user_hash: str, channel: str, thread_ts: str, info: dict, days_before: int, today: date, user_id: str = "") -> dict:
+    """user_id가 있으면(버튼으로 만든 알림) channel·thread 대신 그 사람에게 DM으로 보낸다."""
+    days_before = max(0, min(days_before, MAX_DAYS_BEFORE))
     with _lock:
         st = _load()
         mine = [i for i in st["items"] if i["user_hash"] == user_hash and not i.get("sent")]
         same = next((i for i in mine if i["activity_id"] == info["id"]), None)
         if same:                                            # 같은 공고는 한 건만: 날짜만 바꾼다
-            same.update(days_before=days_before, channel=channel, thread_ts=thread_ts)
+            same.update(days_before=days_before, channel=channel, thread_ts=thread_ts, **({"user_id": user_id} if user_id else {}))
             _save(st)
             return {"ok": True, "updated": True, **_view(same)}
         if len(mine) >= MAX_PER_USER:
@@ -52,6 +58,8 @@ def add(user_hash: str, channel: str, thread_ts: str, info: dict, days_before: i
         item = {"id": st["next_id"], "user_hash": user_hash, "channel": channel, "thread_ts": thread_ts,
                 "activity_id": info["id"], "title": info["title"], "url": info["url"], "deadline": info["deadline"],
                 "days_before": days_before, "created": today.isoformat(), "sent": False}
+        if user_id:
+            item["user_id"] = user_id
         st["next_id"] += 1
         st["items"].append(item)
         _save(st)
@@ -116,12 +124,16 @@ def message(i: dict, today: date) -> str:
 
 
 def send_due(client, today: date | None = None) -> int:
-    """보낼 알림을 요청한 스레드에 게시한다. 게시에 성공한 것만 보냄 표시를 한다."""
+    """보낼 알림을 요청한 스레드(버튼 알림은 DM)에 게시한다. 게시에 성공한 것만 보냄 표시를 한다."""
     today = today or kst_today()
     n = 0
     for i in due(today):
         try:
-            client.chat_postMessage(channel=i["channel"], thread_ts=i["thread_ts"], text=message(i, today), unfurl_links=False)
+            if i.get("user_id"):
+                dm = client.conversations_open(users=i["user_id"])["channel"]["id"]
+                client.chat_postMessage(channel=dm, text=message(i, today), unfurl_links=False)
+            else:
+                client.chat_postMessage(channel=i["channel"], thread_ts=i["thread_ts"], text=message(i, today), unfurl_links=False)
         except Exception as e:
             log.warning("알림 게시 실패 id=%s: %s", i["id"], type(e).__name__)
             continue

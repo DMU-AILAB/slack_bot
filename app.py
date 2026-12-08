@@ -198,6 +198,9 @@ def main() -> int:
             return
         process(event, client, strip_mention(event.get("text") or ""))
 
+    from src.toolbox import remind_button
+    remind_button.register(app)        # 공모전 메시지의 '알람 등록' 버튼(메시지를 봇 토큰으로 올렸을 때만 클릭이 이 봇에게 온다)
+
     if TEST_MODE:
         banner = testmode.banner()
         log.warning(banner)

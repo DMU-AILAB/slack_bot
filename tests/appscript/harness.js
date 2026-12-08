@@ -30,7 +30,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {} }) {
+function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true }) {
   const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
@@ -69,6 +69,9 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       insertSheet: n => { out.insertedSheets.push(n); return mkSheet(n); }, getActiveSheet: () => defaultSheet }) },
     UrlFetchApp: { fetch: (url, o) => {
       if (/^https:\/\/hooks\.test\//.test(url)) { out.posts.push({ url, text: JSON.parse(o.payload).text, blocks: JSON.parse(o.payload).blocks }); return { getResponseCode: () => 200 }; }
+      if (url === "https://slack.com/api/chat.postMessage") { const b = JSON.parse(o.payload);
+        out.posts.push({ url, channel: b.channel, auth: o.headers.Authorization, text: b.text, blocks: b.blocks, unfurl: b.unfurl_links });
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify(botOk ? { ok: true } : { ok: false, error: "not_in_channel" }) }; }
       if (/api\.linkareer\.com/.test(url)) return { getResponseCode: () => 200, getContentText: () => lk };
       if (/news\.hada\.io\/rss/.test(url)) return { getResponseCode: () => geekStatus, getContentText: () => mkAtom(geekIds) };
       if (/aitimes\.com\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => mkRss(comCount, comBase, "AT기사", "www.aitimes.com") };
@@ -121,6 +124,10 @@ const res = {
     triggers: [{ fn: "sendDailyProgrammers", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
   // 속성 TEST_MODE 없이 test… 함수만으로 테스트 모드가 켜지는지(운영 속성: 테스트 웹훅만 있음)
   contest_detail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
+  contest_bot: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CPROD" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
+  contest_bot_test: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CPROD", SLACK_CHANNEL_ID_TEST: "CTEST" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
+  contest_bot_no_channel: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
+  contest_bot_fail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CPROD" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") }, botOk: false }),
   contest_backfill: run({ file: "contest_linkareer.gs", fn: "backfillDetails", props: PROD, sheetName: "시트1", details: { "4": detailHtml("4") },
     rows: [["2026-12-05 12:40", "LangChain", "https://linkareer.com/activity/4", "", "2026-12-21", "인공지능팩토리"],
            ["2026-12-05 12:40", "지워진 공고", "https://linkareer.com/activity/99", "", "", ""]] }),
