@@ -1,6 +1,9 @@
 // ============================================================
 // 링커리어 공모전 수집 → 슬랙 전송 + 시트 기록
-// 시트 열: A 수집시간 | B 공모전 제목 | C 주소 | D 시작일(링커리어 API에 없어 비어 있음) | E 마감일 | F 주최
+// 시트 열: A 수집시간 | B 공모전 제목 | C 주소 | D 시작일 | E 마감일 | F 주최
+//         G 참가 대상 | H 시상 규모(만원) | I 혜택 | J 분야 | K 주최 유형 | L 접수 링크 | M 등록일
+// 목록 API에는 마감일·주최·포스터만 있어서, 새 공고마다 상세 페이지(__NEXT_DATA__)를 한 번 읽어 D, G~M열을 채운다.
+// 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
 //   SLACK_WEBHOOK_URL : 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
@@ -16,6 +19,9 @@ var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data",
 var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 보내는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
+var MIN_DAYS_LEFT = 2;                  // 마감까지 이 일수보다 적게 남은 공고는 채널에 보내지 않고 시트에만 기록(오늘·내일 마감)
+var BACKFILL_MAX = 40;                  // backfillDetails() 한 번에 상세를 읽을 최대 행 수
+var HEADERS = ["수집시간", "공모전 제목", "주소", "시작일", "마감일", "주최", "참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"];
 
 var LINKAREER_API_URL = "https://api.linkareer.com/graphql?operationName=ActivityList_Activities&variables=%7B%22filterBy%22%3A%7B%22status%22%3A%22OPEN%22%2C%22activityTypeID%22%3A%223%22%2C%22categoryIDs%22%3A%5B%2235%22%5D%2C%22simpleApplyFilter%22%3Anull%7D%2C%22pageSize%22%3A20%2C%22page%22%3A1%2C%22activityOrder%22%3A%7B%22field%22%3A%22CREATED_AT%22%2C%22direction%22%3A%22DESC%22%7D%7D&extensions=%7B%22persistedQuery%22%3A%7B%22version%22%3A1%2C%22sha256Hash%22%3A%222c08975fee8ab40c8a099c9a78adf8c4a9da63ce605f2cce4e49d4b26c99eba4%22%7D%7D";
 
@@ -28,6 +34,7 @@ function fetchAndSendContestToSlack() {
     var testMode = isTestMode_();
 
     var sheet = getSheet_();
+    if (!testMode) ensureHeaders_(sheet);
     var activities = fetchActivities_();
     if (activities === null) { if (!testMode) recordFailure_("링커리어 API 응답 오류(로그 확인)"); return; }
     if (!testMode) recordSuccess_();
@@ -52,26 +59,29 @@ function fetchAndSendContestToSlack() {
       var link = "https://linkareer.com/activity/" + c.id;
       if (!testMode && (sentIds.indexOf(String(c.id)) !== -1 || sheetLinks[link])) continue;
 
-      var title = (testMode ? "🧪 [TEST] " : "") + (c.title || "새로운 AI/데이터 공모전");
+      var title = c.title || "새로운 AI/데이터 공모전";
+      var detail = fetchDetail_(c.id);           // 실패하면 빈 객체: 목록 API 값만으로 보낸다
+      Utilities.sleep(1500);
       var dates = extractDates_(c, title);
+      if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
-      var info = infoLine_(dates.end, host);
-      var poster = (c.thumbnailImage && c.thumbnailImage.url) ? c.thumbnailImage.url : "https://linkareer.com/favicon.ico";
+      var left = daysLeft_(dates.end);
+      var row = [null, title, link, dates.start, dates.end, host, detail.targets || "", detail.prize || "", detail.benefits || "",
+                 detail.interests || "", detail.orgType || "", detail.applyUrl || "", detail.createdAt || ""];
 
-      var ok = postSlack_(webhook, {
-        // text는 conversations.history에서 읽을 수 있도록 넣는 대체 문구 (봇 수집용)
-        "text": title + (info ? "\n" + info : "") + "\n" + link,
-        "blocks": [
-          { "type": "section", "text": { "type": "mrkdwn", "text": "*" + title + "*" + (info ? "\n" + info : "") } },
-          { "type": "image", "title": { "type": "plain_text", "text": "공모전 포스터", "emoji": true }, "image_url": poster, "alt_text": "공모전 포스터" },
-          { "type": "actions", "elements": [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기", "emoji": true }, "url": link, "action_id": "button_click" }] }
-        ]
-      });
+      if (left !== null && left < MIN_DAYS_LEFT) {
+        // 키워드를 넓힌 직후처럼 오래된 공고가 처음 걸리면 마감 직전에 알림이 가는 것을 막는다. 봇 검색에는 쓰이도록 시트에는 남긴다.
+        Logger.log("⏭ 마감 임박(D-" + left + ")이라 전송 생략, 시트에만 기록: " + title);
+        if (!testMode) { row[0] = nowStr_(); sheet.appendRow(row); sentIds.push(String(c.id)); }
+        continue;
+      }
+
+      var ok = postSlack_(webhook, buildMessage_(c, (testMode ? "🧪 [TEST] " : "") + title, link, dates.end, host, detail));
       if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
 
       if (!testMode) {
-        var now = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm");
-        sheet.appendRow([now, title, link, dates.start, dates.end, host]);
+        row[0] = nowStr_();
+        sheet.appendRow(row);
         sentIds.push(String(c.id));
       }
       sentCount++;
@@ -79,7 +89,7 @@ function fetchAndSendContestToSlack() {
       Utilities.sleep(1500);
     }
 
-    if (sentCount > 0 && !testMode) {
+    if (!testMode && sentIds.length) {
       if (sentIds.length > SENT_IDS_KEEP) sentIds = sentIds.slice(-SENT_IDS_KEEP);
       props.setProperty("sentIdsArray", JSON.stringify(sentIds));
     }
@@ -229,21 +239,139 @@ function syncExistingRows_(sheet, activities) {
   if (changed) Logger.log("시트 갱신 " + changed + "건");
 }
 
-// "마감 12/14(월) · D-9 · 주최 선봄" 한 줄. 날짜가 없으면 주최만.
-function infoLine_(end, host) {
-  var parts = [];
-  if (end) {
-    var m = String(end).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m) {
-      var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-      var wd = ["일", "월", "화", "수", "목", "금", "토"][d.getDay()];
-      var today = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd").split("-");
-      var left = Math.round((d.getTime() - new Date(Number(today[0]), Number(today[1]) - 1, Number(today[2])).getTime()) / 86400000);
-      parts.push("마감 " + m[2] + "/" + m[3] + "(" + wd + ")" + (left > 0 ? " · D-" + left : left === 0 ? " · D-day" : " · 마감됨"));
-    }
+// ===================== 상세 페이지 =====================
+// 링커리어 공고 페이지의 __NEXT_DATA__(Apollo 상태)에서 목록 API에 없는 값을 꺼낸다. 실패하면 빈 객체.
+function fetchDetail_(id) {
+  try {
+    var res = UrlFetchApp.fetch("https://linkareer.com/activity/" + id, {
+      "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://linkareer.com/" },
+      "muteHttpExceptions": true
+    });
+    if (res.getResponseCode() !== 200) { Logger.log("상세 페이지 HTTP " + res.getResponseCode() + ": " + id); return {}; }
+    var m = res.getContentText().match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!m) { Logger.log("상세 페이지에 __NEXT_DATA__ 없음: " + id); return {}; }
+    var state = JSON.parse(m[1]).props.pageProps.__APOLLO_STATE__;
+    var a = state["Activity:" + id];
+    if (!a) { Logger.log("상세 페이지에 공고 데이터 없음: " + id); return {}; }
+    var names = function (refs) {
+      return (refs || []).map(function (r) { var o = r && r.__ref ? state[r.__ref] : null; return o && o.name ? o.name : ""; })
+                         .filter(function (x) { return x; });
+    };
+    var prize = "";
+    (a.integers || []).forEach(function (r) {
+      var o = r && r.__ref ? state[r.__ref] : null;
+      var t = o && o.type && o.type.__ref ? state[o.type.__ref] : null;
+      if (o && t && t.name === "시상 규모" && Number(o.integer) > 0) prize = Number(o.integer);
+    });
+    var benefits = names(a.benefits).filter(function (x) { return x !== "기타"; });
+    if (a.additionalBenefit) benefits.push(String(a.additionalBenefit).replace(/\s+/g, " ").trim());
+    var apply = String(a.applyDetail || "");
+    return {
+      start: toDateStr_(a.recruitStartAt),
+      targets: names(a.targets).join(", "),
+      prize: prize,
+      benefits: benefits.join(", "),
+      interests: names(a.interests).join(", "),
+      orgType: String(a.organizationType || ""),
+      applyUrl: /^https?:\/\//.test(apply) ? apply : String(a.homepageURL || ""),
+      createdAt: a.createdAt ? Utilities.formatDate(new Date(Number(a.createdAt)), "GMT+9", "yyyy-MM-dd HH:mm") : ""
+    };
+  } catch (e) {
+    Logger.log("상세 페이지 읽기 실패(" + id + "): " + e.toString());
+    return {};
   }
-  if (host) parts.push("주최 " + host);
-  return parts.join(" · ");
+}
+
+// 이미 쌓인 행 중 G열(참가 대상)이 빈 행을 최근 것부터 BACKFILL_MAX건 채운다. 편집기에서 직접 실행. 남으면 다시 실행.
+function backfillDetails() {
+  var sheet = getSheet_();
+  ensureHeaders_(sheet);
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  var rows = sheet.getRange(2, 1, last - 1, HEADERS.length).getValues();
+  var done = 0, left = 0;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    var m = String(r[2]).match(/\/activity\/(\d+)/);
+    if (!m || r[6]) continue;                  // 이미 채운 행
+    if (done >= BACKFILL_MAX) { left++; continue; }
+    var d = fetchDetail_(m[1]);
+    Utilities.sleep(1500);
+    if (!d.targets && !d.start) continue;      // 지워진 공고 등: 건너뜀
+    var rowNo = i + 2;
+    if (!r[3] && d.start) sheet.getRange(rowNo, 4).setValue(d.start);
+    sheet.getRange(rowNo, 7, 1, 7).setValues([[d.targets || "", d.prize || "", d.benefits || "", d.interests || "", d.orgType || "", d.applyUrl || "", d.createdAt || ""]]);
+    done++;
+  }
+  Logger.log("■ 상세 보완 " + done + "건" + (left ? ", 남은 행 " + left + "건(다시 실행)" : ""));
+}
+
+// 1행 머리글 중 빈 칸만 채운다(기존 A~F 이름은 그대로). 모두 있으면 쓰지 않는다.
+function ensureHeaders_(sheet) {
+  var cur = (sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0]) || [];
+  var missing = HEADERS.some(function (h, i) { return !cur[i]; });
+  if (!missing) return;
+  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS.map(function (h, i) { return cur[i] || h; })]);
+}
+
+function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm"); }
+
+// ===================== 슬랙 메시지 =====================
+// 제목 / 📅 마감 / 👥 대상 / 🏆 시상 / 🏢 주최를 한 줄씩. 포스터는 오른쪽 작은 그림(누르면 크게).
+function buildMessage_(c, title, link, end, host, d) {
+  var lines = ["*" + displayTitle_(title) + "*"];
+  var left = daysLeft_(end);
+  if (end) lines.push((left !== null && left <= 3 ? "⏰ " : "📅 ") + "마감 " + dayLabel_(end) + (left === null ? "" : left > 0 ? " · D-" + left : left === 0 ? " · 오늘 마감" : " · 마감됨"));
+  var who = targetLabel_(d.targets);
+  if (who) lines.push("👥 대상 " + who);
+  var prize = [d.prize ? "총 " + wonLabel_(d.prize) : "", d.benefits || ""].filter(function (x) { return x; }).join(" · ");
+  if (prize) lines.push("🏆 시상 " + prize);
+  if (host) lines.push("🏢 주최 " + host);
+
+  var section = { "type": "section", "text": { "type": "mrkdwn", "text": lines.join("\n") } };
+  if (c.thumbnailImage && c.thumbnailImage.url) section.accessory = { "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" };
+  var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기", "emoji": true }, "url": link, "action_id": "open_detail" }];
+  if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지", "emoji": true }, "url": d.applyUrl, "action_id": "open_apply" });
+  return {
+    // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
+    "text": lines.join("\n").replace(/\*/g, "") + "\n" + link,
+    "blocks": [section, { "type": "actions", "elements": buttons }]
+  };
+}
+
+// 표시용 제목: 끝의 (~M/D)와 『』「」 괄호, 맨 앞 [주최] 꼬리표를 뗀다. 시트에는 원래 제목을 그대로 기록한다.
+function displayTitle_(t) {
+  var s = String(t).replace(/\s*\(~\s*\d{1,2}\/\d{1,2}\)\s*$/, "").replace(/[『』「」]/g, "");
+  var lead = s.match(/^(🧪 \[TEST\] )?/)[0];
+  var body = s.substring(lead.length).replace(/^\s*(\[[^\]]{1,30}\]\s*)+/, "");
+  return lead + (body.length >= 6 ? body : s.substring(lead.length)).replace(/\s+/g, " ").trim();
+}
+
+function targetLabel_(t) {
+  return String(t || "").replace(/대상\s*제한\s*없음/, "누구나");
+}
+
+function wonLabel_(man) {
+  var n = Number(man);
+  var eok = Math.floor(n / 10000), rest = n % 10000;
+  var parts = [];
+  if (eok) parts.push(eok.toLocaleString() + "억");
+  if (rest) parts.push(rest.toLocaleString() + "만");
+  return parts.join(" ") + " 원";
+}
+
+function daysLeft_(end) {
+  var m = String(end || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  var t = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd").split("-");
+  return Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(+t[0], +t[1] - 1, +t[2])) / 86400000);
+}
+
+function dayLabel_(end) {
+  var m = String(end).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  var wd = ["일", "월", "화", "수", "목", "금", "토"][new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()];
+  var thisYear = Utilities.formatDate(new Date(), "GMT+9", "yyyy");
+  return (m[1] !== thisYear ? m[1] + "/" : "") + m[2] + "/" + m[3] + "(" + wd + ")";
 }
 
 function recordSuccess_() {

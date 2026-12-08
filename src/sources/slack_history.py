@@ -26,6 +26,9 @@ def flatten_blocks(blocks: list[dict] | None) -> tuple[str, list[str], list[str]
             for f in b.get("fields") or []:
                 if f.get("text"):
                     lines.append(f["text"])
+            acc = b.get("accessory") or {}
+            if acc.get("type") == "image" and acc.get("image_url"):     # 공모전 메시지(12/8~): 포스터를 오른쪽 작은 그림으로
+                images.append(acc["image_url"])
         elif t == "context":
             parts = [e.get("text", "") for e in b.get("elements") or [] if e.get("text")]
             if parts:

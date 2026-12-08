@@ -41,10 +41,13 @@ def _item(meta: dict, today: date) -> dict:
     d = web.cache_get("contests", meta["activity_id"]) or {}
     sec = d.get("sections") or {}
     deadline = int_to_date(meta.get("deadline_ts", 0)) if meta.get("has_deadline") else None
+    prize = sec.get("prize", "")
+    if not prize_amount(prize) and int(d.get("prize_man") or 0) > 0:     # 본문에 금액이 없으면 링커리어 '시상 규모'(만원)로
+        prize = f"총 상금 {fmt_won(int(d['prize_man']) * 10000)}" + (f" · {prize}" if prize else "")
     return {
         "id": meta["activity_id"], "title": meta["title"], "url": meta["url"], "deadline": deadline,
         "start": int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
-        "eligibility": sec.get("eligibility", ""), "prize": sec.get("prize", ""),
+        "eligibility": sec.get("eligibility", ""), "prize": prize,
         "collected_ts": meta.get("collected_ts", 0),
     }
 

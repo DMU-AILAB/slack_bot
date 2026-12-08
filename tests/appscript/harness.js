@@ -30,8 +30,8 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [] }) {
-  const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [] };
+function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {} }) {
+  const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
   const tabsData = { ...(sheetName ? { [sheetName]: rows } : {}), ...tabRows };
@@ -39,8 +39,10 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
   const mkSheet = name => (sheets[name] = sheets[name] || (() => { const data = (tabsData[name] = tabsData[name] || []); return {
     appendRow: r => { if (r[0] === "수집시간") out.headers.push(name); else { out.appended.push(r); (out.byTab[name] = out.byTab[name] || []).push(r); data.push(r); } },
     getLastRow: () => (data.length === 0 && (emptyTabs || []).includes(name) ? 0 : data.length + 1),
+    // 1행은 머리글(헤더 행은 data에 넣지 않고 따로 둔다), 2행부터 data
     getRange: (r, c, nr, nc) => ({
-      getValues: () => data.map(x => x.slice(c - 1, c - 1 + (nc || x.length))),
+      getValues: () => (r === 1 ? [(out.headerRow[name] || []).slice(c - 1, c - 1 + (nc || 99))] : data.map(x => x.slice(c - 1, c - 1 + (nc || x.length)))),
+      setValues: vs => { if (r === 1) out.headerRow[name] = vs[0]; else out.rangeSets.push([r, c, vs]); },
       getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) }; })());
   const defaultSheet = mkSheet(sheetName || "default");
   const FakeDate = class extends RealDate { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return new RealDate(now).getTime(); } };
@@ -71,12 +73,25 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       if (/news\.hada\.io\/rss/.test(url)) return { getResponseCode: () => geekStatus, getContentText: () => mkAtom(geekIds) };
       if (/aitimes\.com\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => mkRss(comCount, comBase, "AT기사", "www.aitimes.com") };
       if (/aitimes\.kr\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => (rssCount === 5 ? RSS : mkRss(rssCount)) };
+      const act = (url.match(/linkareer\.com\/activity\/(\d+)$/) || [])[1];
+      if (act && details[act]) return { getResponseCode: () => 200, getContentText: () => details[act] };
       return { getResponseCode: () => 200, getContentText: () => '<meta property="og:image" content="http://img/x.jpg">' };
     } } });
   vm.runInContext(fs.readFileSync(path.join(SRC, file), "utf8") + "\n" + extra, ctx);
   try { vm.runInContext(fn + "()", ctx); } catch (e) { out.logs.push("THROW " + e.message); }
   return out;
 }
+
+// 링커리어 상세 페이지(__NEXT_DATA__의 Apollo 상태): 대상·시상 규모(만원)·혜택·분야·주최 유형·접수 링크·등록 시각
+const detailHtml = (id, a) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { __APOLLO_STATE__: {
+  [`Activity:${id}`]: { id, recruitStartAt: 1796569200000, createdAt: 1796369291000, organizationType: "중소기업", applyDetail: "https://aifactory.space/c/1",
+    targets: [{ __ref: "ActivityTarget:4" }], benefits: [{ __ref: "Benefit:17" }, { __ref: "Benefit:13" }], interests: [{ __ref: "Interest:13" }],
+    integers: [{ __ref: "ActivityInteger:9" }], additionalBenefit: "기술 세미나 발표", ...a },
+  "ActivityTarget:4": { name: "대상 제한 없음" }, "Benefit:17": { name: "기타" }, "Benefit:13": { name: "인턴/정규직채용" }, "Interest:13": { name: "과학/공학/기술/IT" },
+  "ActivityInteger:9": { integer: "100", type: { __ref: "ActivityIntegerType:1" } }, "ActivityIntegerType:1": { name: "시상 규모", unit: "만원" } } } } })}</script></html>`;
+const LK_DETAIL = JSON.stringify({ data: { activities: { nodes: [
+  { id: "4", title: "[인공지능팩토리] LangChain Agent Hackathon (~12/21)", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리", thumbnailImage: { url: "http://p/4.png" } },
+  { id: "6", title: "AI 마감 임박 대회", recruitCloseAt: RealDate.UTC(2026, 10, 22, 14, 59, 59, 999), organizationName: "어딘가" } ] } } });
 
 const PROD = { SLACK_WEBHOOK_URL: "https://hooks.test/PROD" }, TEST = { TEST_MODE: "true", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" };
 const PRG = [["181936", "공배수", "Lv. 0", 55278, "89.00%", "완료"], ["181937", "다음 문제", "Lv. 1", 1000, 0.5, ""]];
@@ -105,6 +120,10 @@ const res = {
   coding_start: run({ file: "coding_notice.gs", fn: "startCodingNotices", sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW },
     triggers: [{ fn: "sendDailyProgrammers", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
   // 속성 TEST_MODE 없이 test… 함수만으로 테스트 모드가 켜지는지(운영 속성: 테스트 웹훅만 있음)
+  contest_detail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
+  contest_backfill: run({ file: "contest_linkareer.gs", fn: "backfillDetails", props: PROD, sheetName: "시트1", details: { "4": detailHtml("4") },
+    rows: [["2026-12-05 12:40", "LangChain", "https://linkareer.com/activity/4", "", "2026-12-21", "인공지능팩토리"],
+           ["2026-12-05 12:40", "지워진 공고", "https://linkareer.com/activity/99", "", "", ""]] }),
   contest_wrapper: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "시트1" }),
   news_wrapper: run({ file: "news_aitimes_rss.gs", fn: "testNewsToSlackTestChannel", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록", comCount: 5 }),
   prog_wrapper_sat: run({ file: "coding_notice.gs", fn: "testSendProgrammers", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, now: SAT, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW } }),

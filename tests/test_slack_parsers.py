@@ -33,3 +33,15 @@ def test_contest_message_button_url_and_poster(slack_msgs):
     c = sh.parse_contest_message(slack_msgs["contest"])
     assert c["url"] == "https://linkareer.com/activity/365981" and c["poster"].endswith("993668")
     assert c["title"] == "2026 포항 MICE 창업 해커톤"
+
+
+def test_contest_message_new_layout_with_accessory_poster():
+    """12/8 양식: 제목·마감·대상·시상·주최를 한 섹션에, 포스터는 섹션 오른쪽 그림, 버튼은 상세·접수 두 개."""
+    msg = {"blocks": [
+        {"type": "section", "text": {"type": "mrkdwn", "text": "*월간 해커톤: HUMAN IN THE LOOP*\n📅 마감 2027/01/04(월) · D-27\n👥 대상 누구나"},
+         "accessory": {"type": "image", "image_url": "https://api.linkareer.com/attachments/1", "alt_text": "공모전 포스터"}},
+        {"type": "actions", "elements": [{"type": "button", "url": "https://linkareer.com/activity/368430"},
+                                         {"type": "button", "url": "https://teaser.daker.ai/x"}]}]}
+    c = sh.parse_contest_message(msg)
+    assert c == {"title": "월간 해커톤: HUMAN IN THE LOOP", "url": "https://linkareer.com/activity/368430",
+                 "poster": "https://api.linkareer.com/attachments/1"}

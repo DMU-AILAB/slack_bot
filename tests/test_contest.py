@@ -37,6 +37,22 @@ def test_linkareer_detail_parser(fixtures):
     assert web.parse_linkareer_detail("<html></html>", "1") is None
 
 
+def test_linkareer_prize_scale_fills_missing_amount(monkeypatch):
+    """본문 시상 항목에 금액이 없어도 링커리어 '시상 규모'(만원) 숫자가 있으면 목록에 금액이 나오고 상금순 정렬에 쓰인다."""
+    import json
+    from src.contest import flow
+    state = {"Activity:7": {"organizationName": "춘천MBC", "integers": [{"__ref": "ActivityInteger:1"}],
+                            "benefits": [{"__ref": "Benefit:1"}]},
+             "ActivityInteger:1": {"integer": "490", "type": {"__ref": "ActivityIntegerType:1"}},
+             "ActivityIntegerType:1": {"name": "시상 규모", "unit": "만원"}, "Benefit:1": {"name": "상장 수여"}}
+    html = '<script id="__NEXT_DATA__">' + json.dumps({"props": {"pageProps": {"__APOLLO_STATE__": state}}}) + "</script>"
+    d = web.parse_linkareer_detail(html, "7")
+    assert d["prize_man"] == 490 and d["sections"]["prize"] == "상장 수여"
+    monkeypatch.setattr(web, "cache_get", lambda kind, key, *a, **k: d)
+    it = flow._item({"activity_id": "7", "title": "춘천MBC AI영상 공모전", "url": "u"}, TODAY)
+    assert it["prize"] == "총 상금 490만 원 · 상장 수여" and flow.prize_amount(it["prize"]) == 4_900_000
+
+
 def test_split_sections_headings():
     text = "공모 개요입니다\n■ 참가 대상\n- 대학생\n■ 시상 내역\n- 대상 100만원\n■ 심사 기준\n- 창의성"
     s = web.split_sections(text)
@@ -195,3 +211,16 @@ def test_overview_cut_does_not_leave_a_broken_url():
     assert len(raw) == 500 and "https://seonbom" in raw
     text, cut = overview_text(raw, "공고")
     assert cut and "seonbom" not in text and not text.rstrip().endswith("https://seonbom")
+
+
+def test_old_detail_cache_is_refetched_once_for_prize_scale(monkeypatch, tmp_path):
+    """시상 규모가 없는 예전 캐시는 한 번 다시 읽고, 다시 읽기에 실패하면 예전 값을 계속 쓴다(다음부터는 묻지 않음)."""
+    store = {"1": {"host": "예전"}, "2": {"host": "예전2"}}
+    monkeypatch.setattr(web, "cache_get", lambda kind, key, *a, **k: store.get(key))
+    monkeypatch.setattr(web, "cache_put", lambda kind, key, v: store.__setitem__(key, v))
+    fetched = []
+    monkeypatch.setattr(web, "fetch_html", lambda url, **k: fetched.append(url) or (None if url.endswith("2") else "html"))
+    monkeypatch.setattr(web, "parse_linkareer_detail", lambda h, aid: {"host": "새", "prize_man": 300})
+    assert web.contest_detail("1", "https://linkareer.com/activity/1")["prize_man"] == 300
+    assert web.contest_detail("2", "https://linkareer.com/activity/2") == {"host": "예전2", "prize_man": 0}
+    assert web.contest_detail("2", "https://linkareer.com/activity/2")["host"] == "예전2" and len(fetched) == 2

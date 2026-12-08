@@ -278,3 +278,26 @@ def test_sheet_test_function_adds_only_new_articles_when_run_again(r):
     x = r["news_tab_test_again"]
     assert [row[2] for row in x["byTab"]["테스트_인공지능신문"]] == ["https://www.aitimes.kr/news/articleView.html?idxno=104"]   # 탭에 없는 새 기사만
     assert x["posts"] == [] and x["propSets"] == []
+
+
+def test_contest_saves_detail_columns_and_new_layout(r):
+    """새 공고마다 상세 페이지를 읽어 시트 G~M열(대상·시상 규모·혜택·분야·주최 유형·접수 링크·등록일)과 시작일을 채우고,
+    메시지는 제목/마감/대상/시상/주최 한 줄씩. 마감까지 2일이 안 남은 공고는 보내지 않고 시트에만 남긴다."""
+    x = r["contest_detail"]
+    assert x["headerRow"]["시트1"][6:] == ["참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"]
+    rows = {row[2][-1]: row for row in x["appended"]}
+    assert set(rows) == {"4", "6"} and all(len(row) == 13 for row in rows.values())
+    assert rows["4"][3:] == ["2026-12-07", "2026-12-21", "인공지능팩토리", "대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표",
+                             "과학/공학/기술/IT", "중소기업", "https://aifactory.space/c/1", "2026-12-04 16:28"]
+    assert len(x["posts"]) == 1                                         # 6번(내일 마감)은 전송하지 않음
+    assert any("전송 생략" in l and "마감 임박 대회" in l for l in x["logs"])
+    t = x["posts"][0]["text"]
+    assert t.splitlines()[:5] == ["LangChain Agent Hackathon", "📅 마감 12/21(월) · D-30", "👥 대상 누구나",
+                                  "🏆 시상 총 100만 원 · 인턴/정규직채용, 기술 세미나 발표", "🏢 주최 인공지능팩토리"]
+
+
+def test_contest_backfill_fills_existing_rows(r):
+    x = r["contest_backfill"]
+    assert x["setValues"] == [[2, 4, "2026-12-07"]]                    # 빈 시작일
+    assert x["rangeSets"] == [[2, 7, [["대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표", "과학/공학/기술/IT", "중소기업",
+                                     "https://aifactory.space/c/1", "2026-12-04 16:28"]]]]   # 지워진 공고(99)는 건너뜀
