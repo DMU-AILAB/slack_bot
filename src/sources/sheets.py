@@ -58,6 +58,7 @@ class ContestRow:
     deadline: date | None
     deadline_source: str  # sheet | title | none
     host: str = ""        # 시트 F열(링커리어 API의 organizationName). 비어 있으면 상세 페이지에서 보완
+    targets: str = ""     # 시트 G열 '참가 대상'(링커리어 분류: 대상 제한 없음·대학생·직장인/일반인·청소년, 쉼표로 여럿)
 
 
 def parse_contest_rows(rows: list[dict]) -> list[ContestRow]:
@@ -75,7 +76,8 @@ def parse_contest_rows(rows: list[dict]) -> list[ContestRow]:
         if deadline is None:
             deadline = title_deadline(title, collected)
             src = "title" if deadline else "none"
-        out.append(ContestRow(m[1], title, url, collected, start, deadline, src, norm_text(r.get("주최", ""))))
+        out.append(ContestRow(m[1], title, url, collected, start, deadline, src, norm_text(r.get("주최", "")),
+                              norm_text(r.get("참가 대상", ""))))
     if skipped:
         log.warning("공모전 시트: 주소가 올바르지 않아 건너뛴 행 %d건", skipped)
     return out

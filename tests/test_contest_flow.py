@@ -269,3 +269,55 @@ def test_returned_list_follows_the_order_shown_on_screen(seeded):
         text, last = flow.answer(q, TODAY)
         shown_urls = re.findall(r"^\d+\. \*<([^|>]+)\|", text, re.M)
         assert shown_urls == [i["url"] for i in last][: len(shown_urls)], q
+
+
+def test_below_college_rule_matches_the_collection_script():
+    assert flow.below_college_only("청소년")
+    assert not flow.below_college_only("청소년, 대학생") and not flow.below_college_only("청소년, 직장인/일반인")
+    assert not flow.below_college_only("") and not flow.below_college_only("대상 제한 없음")
+
+
+def test_open_list_drops_youth_only_contests_and_says_so(tmp_data, monkeypatch):
+    """대상을 말하지 않은 '모집 중인 공모전'은 청소년만 참가하는 공고를 빼고 몇 건 뺐는지 알린다. '청소년 공모전'은 그대로."""
+    from src import config
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    monkeypatch.setattr(store, "embeddings", lambda: DeterministicFakeEmbedding(size=32))
+    store.get_store.cache_clear()
+    rows = [row("11", "청소년 AI 코딩 대회", date(2026, 12, 1)), row("12", "대학생 AI 해커톤", date(2026, 12, 5))]
+    rows[0].targets, rows[1].targets = "청소년", "대학생, 직장인/일반인"
+    store.upsert_changed("contest", [d for r in rows for d in contest_docs(r, None)])
+    try:
+        text, _ = flow.answer("모집 중인 공모전 알려줘", TODAY)
+        assert "대학생 AI 해커톤" in text and "청소년 AI 코딩 대회" not in text
+        assert "청소년만 참가할 수 있는 공고 1건은 제외했습니다" in text
+        text, _ = flow.answer("청소년이 참가할 수 있는 공모전", TODAY)
+        assert "청소년 AI 코딩 대회" in text and "제외했습니다" not in text
+    finally:
+        store.get_store.cache_clear()
+
+
+def test_metadata_only_change_updates_without_reembedding(tmp_data, monkeypatch):
+    """시트에 새 칸(참가 대상)이 채워져 메타데이터만 바뀌면 임베딩을 다시 하지 않는다."""
+    from src import config
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    calls = []
+
+    class Counting(DeterministicFakeEmbedding):
+        def embed_documents(self, texts):
+            calls.append(len(texts))
+            return super().embed_documents(texts)
+    monkeypatch.setattr(store, "embeddings", lambda: Counting(size=16))
+    store.get_store.cache_clear()
+    try:
+        r = row("21", "AI 공모전", date(2026, 12, 1))
+        store.upsert_changed("contest", contest_docs(r, None))
+        first = sum(calls)
+        r.targets = "청소년"
+        changed, _ = store.upsert_changed("contest", contest_docs(r, None))
+        assert changed > 0 and sum(calls) == first                                   # 바뀌었지만 임베딩 호출은 없음
+        got = store.get_store("contest").get(where={"activity_id": "21"}, include=["metadatas"])["metadatas"]
+        assert got and all(m["targets"] == "청소년" for m in got)
+    finally:
+        store.get_store.cache_clear()

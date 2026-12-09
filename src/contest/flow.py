@@ -48,7 +48,7 @@ def _item(meta: dict, today: date) -> dict:
         "eligibility": sec.get("eligibility", ""), "prize": prize,
         # 상금(원): 본문 시상 항목의 금액, 없으면 링커리어 '시상 규모'(만원). 정렬·'N원 이상' 조건·목록 표시가 이 숫자를 쓴다
         "prize_won": prize_amount(prize) or int(d.get("prize_man") or 0) * 10000,
-        "collected_ts": meta.get("collected_ts", 0),
+        "collected_ts": meta.get("collected_ts", 0), "targets": meta.get("targets", ""),
     }
 
 
@@ -58,7 +58,34 @@ _AUD_OK = {"대학생": r"대학생|대학원생|재학생|청년|제한\s*없|�
            "일반인": r"일반인|직장인|성인|제한\s*없|누구나|누구든|국민|일반|전체|무관"}
 
 
+# 링커리어 참가 대상이 모두 이 값이면 대학생이 참가할 수 없는 공고(수집 스크립트의 BELOW_COLLEGE와 같음)
+BELOW_COLLEGE = {"청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"}
+
+
+def below_college_only(targets: str) -> bool:
+    """'청소년' → True, '청소년, 대학생' → False, 빈 값(모름) → False."""
+    got = {t.strip() for t in (targets or "").split(",") if t.strip()}
+    return bool(got) and got <= BELOW_COLLEGE
+
+
+def drop_below_college(items: list[dict], facets: dict) -> tuple[list[dict], str]:
+    """대상을 묻지 않은 질문이면 청소년만 참가할 수 있는 공고를 빼고 몇 건 뺐는지 알린다(동아리 회원은 대학생 기준).
+    '청소년 공모전'처럼 대상을 물었으면 그대로 둔다."""
+    if (facets or {}).get("audience"):
+        return items, ""
+    kept = [i for i in items if not below_college_only(i.get("targets", ""))]
+    n = len(items) - len(kept)
+    return kept, (f"청소년만 참가할 수 있는 공고 {n}건은 제외했습니다(대학생 기준)." if n else "")
+
+
 def apply_facets(items: list[dict], facets: dict) -> tuple[list[dict], str]:
+    """대학생이 참가할 수 없는 공고를 뺀 뒤(drop_below_college) 질문 조건을 적용한다. (결과, 안내 문구)"""
+    items, ynote = drop_below_college(items, facets)
+    out, note = _apply_conditions(items, facets)
+    return out, "\n".join(x for x in (note, ynote) if x)
+
+
+def _apply_conditions(items: list[dict], facets: dict) -> tuple[list[dict], str]:
     """질문 조건에 맞는 공고만 남긴다. (결과, 안내 문구). 하나도 안 남으면 거르지 않고 그 사실을 알린다."""
     tags, out = [], list(items)
     if not items or not facets:
@@ -168,8 +195,9 @@ def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
     metas = get_store("contest").get(where=flt, include=["metadatas"])["metadatas"]
     if not cq.include_closed:
         metas = [m for m in metas if not m.get("has_deadline") or m["deadline_ts"] >= date_int(today)]
-    items = sorted((_item(m, today) for m in metas), key=lambda i: -i["collected_ts"])[:LIST_MAX]
-    return _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.")
+    items, ynote = drop_below_college([_item(m, today) for m in metas], cq.facets)
+    items = sorted(items, key=lambda i: -i["collected_ts"])[:LIST_MAX]
+    return _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.", ynote)
 
 
 def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, list[dict]]:

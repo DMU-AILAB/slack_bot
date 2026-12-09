@@ -74,6 +74,7 @@ def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str,
         "activity_id": row.activity_id, "collected_ts": date_int(row.collected_at.date()) if row.collected_at else 0,
         "start_ts": date_int(start), "deadline_ts": date_int(deadline), "has_deadline": deadline is not None,
         "deadline_source": src, "host": host, "topic": topic, "eligibility": (sec.get("eligibility") or "")[:200],
+        "targets": row.targets,
     }
     # 링커리어 API에는 시작일이 없다. 시작일을 모를 때 '? ~ 마감'으로 쓰면 모르는 값이 있는 것처럼 보이므로 마감만 적는다.
     period = f"{start} ~ {deadline or '확인 필요'}" if start else f"마감 {deadline or '확인 필요'}"

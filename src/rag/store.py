@@ -61,8 +61,18 @@ def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32
             changed.append((did, text, meta, h))
     if changed:
         store = get_store(name)
-        for i in range(0, len(changed), batch):
-            part = changed[i:i + batch]
+        # 본문은 그대로이고 메타데이터만 바뀐 문서(예: 시트에 새 칸이 채워짐)는 다시 임베딩하지 않고 메타데이터만 고친다
+        old = store.get(ids=[d for d, _, _, _ in changed], include=["documents"])
+        stored = dict(zip(old["ids"], old["documents"]))
+        meta_only = [c for c in changed if stored.get(c[0]) is not None and stored[c[0]] == c[1]]
+        same = {c[0] for c in meta_only}
+        if meta_only:
+            store._collection.update(ids=[d for d, _, _, _ in meta_only], metadatas=[clean_meta(m) for _, _, m, _ in meta_only])
+            for d, _, _, h in meta_only:
+                hashes[f"{name}:{d}"] = h
+        changed_text = [c for c in changed if c[0] not in same]
+        for i in range(0, len(changed_text), batch):
+            part = changed_text[i:i + batch]
             store.add_texts(texts=[t for _, t, _, _ in part], metadatas=[clean_meta(m) for _, _, m, _ in part],
                             ids=[d for d, _, _, _ in part])
             for d, _, _, h in part:

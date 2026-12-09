@@ -84,6 +84,14 @@ def test_contest_host_column_is_read_and_optional():
     assert b[0].host == ""                       # 옛 시트(주최 열 없음)도 그대로 읽는다
 
 
+def test_contest_targets_column_is_read_and_optional():
+    head = "수집시간,공모전 제목,주소,시작일,마감일,주최,참가 대상"
+    a = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,A,https://linkareer.com/activity/1,,2026-12-14,X,\"청소년, 대학생\"\n"))
+    assert a[0].targets == "청소년, 대학생"
+    b = sheets.parse_contest_rows(sheets.parse_csv_text("수집시간,공모전 제목,주소\n2026-12-02 12:40,B,https://linkareer.com/activity/2\n"))
+    assert b[0].targets == ""
+
+
 def test_news_rows_read_published_time_and_fall_back_to_collection_time():
     rows = [
         {"수집시간": "2026-12-04 9:07", "기사 제목": "발행시각 있음", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1", "요약": "s", "발행시각": "2026-12-03 18:30"},
