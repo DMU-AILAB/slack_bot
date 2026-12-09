@@ -104,6 +104,8 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
 
 # ---------------------------------------------------------------- 메시지 만들기
 FOOTER = "_다른 기사는 봇에게 `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`처럼 물어보세요(DM 또는 @멘션)._"
+CARRY_MARK = "🔄"
+CARRY_NOTE = f"_{CARRY_MARK} 표시는 앞선 정리에서도 다룬 이슈가 이어지는 것입니다._"
 
 
 def title_date(day, since_epoch: float | None) -> str:
@@ -163,7 +165,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     blocks, _ = flow.render_issues(hot, context, digest=True)
     for k, c in enumerate(hot):
         if c.earlier:
-            blocks[k] = re.sub(r"^(\d+\.\s+)", r"\1🔄 ", blocks[k])    # 앞선 정리에서도 다룬 이슈: '1. 🔄 *제목*'
+            blocks[k] = f"{CARRY_MARK}\n{blocks[k]}"     # 앞선 정리에서도 다룬 이슈: 제목 위 줄에 🔄
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
@@ -172,7 +174,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     else:
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
 
-    parts.append(FOOTER)
+    parts.append(FOOTER + ("\n" + CARRY_NOTE if any(c.earlier for c in hot) else ""))   # 🔄가 있을 때만 설명
     # used: 올리지 않은 기사(핵심 밖, 10위 밖, 1건짜리)도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
     return "\n\n".join(parts), used
 
