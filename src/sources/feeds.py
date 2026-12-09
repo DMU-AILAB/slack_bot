@@ -52,7 +52,7 @@ FEEDS = [
     Feed("데이터넷", "https://www.datanet.co.kr/rss/allArticle.xml", "rss", 120, 50, host="www.datanet.co.kr"),          # 약 16건/일
     Feed("아이티데일리", "https://www.itdaily.kr/rss/allArticle.xml", "rss", 120, 50, host="www.itdaily.kr"),            # 약 15건/일
     Feed("IT조선", "https://it.chosun.com/rss/S1N11.xml", "rss", 120, 20, host="it.chosun.com"),                        # 컴퓨팅·AI 분야, 약 5건/일
-    Feed("바이라인네트워크", "https://byline.network/feed/", "rss", 120, 20),                             # 약 10건/일
+    # 바이라인네트워크: 수집 스크립트(구글 서버) 요청을 403으로 막아 2026-12-09 뺐다. 목록은 Apps Script와 같게 둔다
     Feed("테크42", "https://www.tech42.co.kr/feed/", "rss", 120, 10),                                   # 평일 10~13건
 ]
 AI_ONLY_SOURCES = frozenset(f.name for f in FEEDS if f.ai_only)

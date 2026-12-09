@@ -403,5 +403,5 @@ def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
     assert [(row[1], row[2]) for row in dn] == [("AI 반도체 신제품 출시", "https://www.datanet.co.kr/news/articleView.html?idxno=2")]  # 1번은 이미 있음, 3번은 AI 아님
     assert dn[0][3:] == ["엔비디아가 발표", "2026-12-08 10:00"] and len(dn[0]) == 5                       # 다른 탭과 같은 다섯 칸
     assert "AI매터스" in x["insertedSheets"] and "데이터넷" not in x["insertedSheets"]                    # 없는 탭만 새로 만든다
-    assert "바이라인네트워크" not in x["byTab"] and "바이라인네트워크" not in x["insertedSheets"]          # 새 기사가 없으면 탭도 만들지 않는다
+    assert "테크42" not in x["byTab"] and "테크42" not in x["insertedSheets"]          # 새 기사가 없으면 탭도 만들지 않는다
     assert any("RSS 실패" in l for l in x["logs"])

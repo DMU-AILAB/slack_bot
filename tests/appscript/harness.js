@@ -237,7 +237,7 @@ const res = {
       <item><title>예전 기사</title><link>https://www.datanet.co.kr/news/articleView.html?idxno=1&amp;x=1</link><description>AI</description></item>
       <item><title><![CDATA[AI 반도체 신제품 출시]]></title><link>https://www.datanet.co.kr/news/articleView.html?idxno=2&amp;sc=1</link><description><![CDATA[<p><strong>엔비디아</strong>가 발표</p>]]></description><pubDate>Tue, 08 Dec 2026 10:00:00 +0900</pubDate></item>
       <item><title>주식 시장 동향</title><link>https://www.datanet.co.kr/news/articleView.html?idxno=3</link><description>코스피 상승</description></item>
-    </channel></rss>` : /byline/.test(url) ? `<rss><channel><item><title>바이라인 기사</title><link>https://byline.network/2026/12/8-557/?utm_source=rss</link><description>증권 소식</description></item></channel></rss>`
+    </channel></rss>` : /tech42/.test(url) ? `<rss><channel><item><title>테크42 기사</title><link>https://www.tech42.co.kr/2026/12/8-557/?utm_source=rss</link><description>증권 소식</description></item></channel></rss>`
       : /aimatters/.test(url) ? `<rss><channel><item><title>주식 시장 동향</title><link>https://aimatters.co.kr/news-report/64888/?utm_source=rss</link><description>AI 전문지라 그대로</description></item></channel></rss>` : null) }),
   // 봇 감시(watchdog.gs): 신호 받기 · 멈춤/문제/복구 메일 · 트리거 설정
   ...watchdogScenarios(),

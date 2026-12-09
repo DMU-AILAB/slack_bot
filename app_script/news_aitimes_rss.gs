@@ -177,7 +177,7 @@ var OTHER_FEEDS = [
   { name: "데이터넷", url: "https://www.datanet.co.kr/rss/allArticle.xml", host: "www.datanet.co.kr" },
   { name: "아이티데일리", url: "https://www.itdaily.kr/rss/allArticle.xml", host: "www.itdaily.kr" },
   { name: "IT조선", url: "https://it.chosun.com/rss/S1N11.xml", host: "it.chosun.com" },
-  { name: "바이라인네트워크", url: "https://byline.network/feed/" },
+  // 바이라인네트워크(byline.network/feed/)는 구글 서버 요청을 403으로 막아 2026-12-09 목록에서 뺐다(차단 우회는 하지 않음)
   { name: "테크42", url: "https://www.tech42.co.kr/feed/" }
 ];
 // AI 전문지가 아닌 매체는 제목·요약에 이 말이 있는 기사만 적는다(봇의 AI_KEYWORDS와 같은 규칙, src/rag/indexer.py)

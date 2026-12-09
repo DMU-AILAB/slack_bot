@@ -111,10 +111,10 @@ def test_contest_prize_and_benefit_columns_are_read():
 
 
 def test_news_rows_take_source_name_from_column_when_present():
-    rows = [{"수집시간": "2026-12-09 9:00", "기사 제목": "A", "주소": "https://byline.network/2026/12/8-557/", "매체": "바이라인네트워크"},
+    rows = [{"수집시간": "2026-12-09 9:00", "기사 제목": "A", "주소": "https://www.tech42.co.kr/2026/12/8-557/", "매체": "테크42"},
             {"수집시간": "2026-12-09 9:00", "기사 제목": "B", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1"}]
     a, b = sheets.parse_news_rows(rows)
-    assert a.source_name == "바이라인네트워크" and b.source_name == "인공지능신문"
+    assert a.source_name == "테크42" and b.source_name == "인공지능신문"
 
 
 def test_extra_tab_rows_get_source_name_from_domain():

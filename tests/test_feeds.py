@@ -60,8 +60,9 @@ def test_config_matches_requested_intervals_and_counts():
 
 def test_added_outlets_are_distinct_companies_and_ai_only_flags():
     names = [f.name for f in ALL_FEEDS]
-    assert len(names) == len(set(names)) == 11
-    assert {"AI포스트", "AI매터스", "디지털투데이", "데이터넷", "아이티데일리", "IT조선", "바이라인네트워크", "테크42"} <= set(names)
+    assert len(names) == len(set(names)) == 10
+    assert {"AI포스트", "AI매터스", "디지털투데이", "데이터넷", "아이티데일리", "IT조선", "테크42"} <= set(names)
+    assert "바이라인네트워크" not in names                                   # 구글 서버 요청을 403으로 막아 뺌(Apps Script 목록과 같게)
     assert feeds.AI_ONLY_SOURCES == {"AI TIMES", "인공지능신문", "AI포스트", "AI매터스"}         # AI 전문지만 모든 기사를 AI 관련으로
     assert "컴퓨터월드" not in names and "CIO Korea" not in names           # 아이티데일리와 같은 발행인 / 영문 기사 피드
 
@@ -74,13 +75,13 @@ def test_ndsoft_date_without_timezone_is_read_as_kst():
 
 
 def test_wordpress_feed_keeps_link_without_tracking_query():
-    byline = next(f for f in ALL_FEEDS if f.name == "바이라인네트워크")
-    body = ("<?xml version='1.0'?><rss><channel><link>https://byline.network</link>"
-            "<item><title>엔비디아 소식</title><link>http://byline.network/2026/12/1207-4/?utm_source=rss&amp;utm_medium=rss#c</link>"
+    tech42 = next(f for f in ALL_FEEDS if f.name == "테크42")
+    body = ("<?xml version='1.0'?><rss><channel><link>https://www.tech42.co.kr</link>"
+            "<item><title>엔비디아 소식</title><link>http://www.tech42.co.kr/2026/12/1207-4/?utm_source=rss&amp;utm_medium=rss#c</link>"
             "<description>설명</description><pubDate>Mon, 07 Dec 2026 09:53:11 +0000</pubDate></item>"
-            "<item><title>주소 없는 글</title><link>https://byline.network/</link></item></channel></rss>").encode()
-    out = feeds.parse_feed(body, byline)
-    assert [o["url"] for o in out] == ["https://byline.network/2026/12/1207-4/"]
+            "<item><title>주소 없는 글</title><link>https://www.tech42.co.kr/</link></item></channel></rss>").encode()
+    out = feeds.parse_feed(body, tech42)
+    assert [o["url"] for o in out] == ["https://www.tech42.co.kr/2026/12/1207-4/"]
     assert out[0]["published_epoch"] == int(datetime(2026, 12, 7, 18, 53, 11, tzinfo=KST).timestamp())
 
 
