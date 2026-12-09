@@ -10,7 +10,19 @@
 | (추가·5절) | [`3b_slack_memory_and_search.png`](3b_slack_memory_and_search.png) | 인사에는 검색 없이 답함(📚 근거 없음), 자료에 없는 질문은 «찾지 못했습니다», 소식 이슈 요약 | [`src/3b_slack_memory_and_search.json`](src/3b_slack_memory_and_search.json) |
 | (추가·5절) | [`2b_terminal_extra.png`](2b_terminal_extra.png) | 검색할지 스스로 판단: 인사는 `경로: parse → format`(검색 노드를 거치지 않음), 공모전 질문은 `parse → contest_prepare → contest_answer → format` | [`src/2b_terminal_extra.txt`](src/2b_terminal_extra.txt) |
 
-슬랙 그림에서는 질문한 사용자의 이름·이메일을 공개 저장소에 올리지 않으려고 `사용자`로 바꿨고, 도구가 붙이는 "다음을 사용하여 보냄" 서명 줄은 뺐습니다. 자료에 없는 질문의 답은 길어서 3~5번 공고를 생략했습니다.
+### 실제 슬랙 화면 캡처 (2026-12-10, `#봇-테스트`)
+위 ③ 슬랙 그림과 같은 대화를 슬랙 화면에서 직접 찍은 것입니다(질문은 Slack 연동 도구로 보내 "다음을 사용하여 보냄" 표시가 있음).
+
+| 파일 | 장면 |
+|---|---|
+| [`3_slack_screen_1_이번주_마감.png`](3_slack_screen_1_이번주_마감.png) | 이번 주 마감 공모전 3건 + 📚 근거 (표준) |
+| [`3_slack_screen_2_구어체_영상_대학생.png`](3_slack_screen_2_구어체_영상_대학생.png) | 구어체 질문, 조건 `대학생 · 영상` 2건 |
+| [`3_slack_screen_3_이어묻기_그럼_시상은.png`](3_slack_screen_3_이어묻기_그럼_시상은.png) | 같은 스레드에서 «그럼 시상은?» 이어 묻기 |
+| [`3_slack_screen_4_소식_이슈_3가지.png`](3_slack_screen_4_소식_이슈_3가지.png) | 인공지능-소식: 최근 3일 이슈 3가지 |
+| [`3_slack_screen_5_자료에_없는_질문.png`](3_slack_screen_5_자료에_없는_질문.png) | 자료에 없는 질문 → «찾지 못했습니다» |
+| [`3_slack_screen_6_인사_검색_없음.png`](3_slack_screen_6_인사_검색_없음.png) | 인사 → 검색 없이 도움말(📚 근거 없음) |
+
+위의 그림 재현본에서는 질문한 사용자의 이름·이메일을 공개 저장소에 올리지 않으려고 `사용자`로 바꿨고, 도구가 붙이는 "다음을 사용하여 보냄" 서명 줄은 뺐습니다. 자료에 없는 질문의 답은 길어서 3~5번 공고를 생략했습니다.
 
 ## 직접 캡처하기
 
