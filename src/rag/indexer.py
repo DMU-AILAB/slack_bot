@@ -64,7 +64,7 @@ def _oldest(key: str, backfill_days: int) -> str:
 def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str, str, dict]]:
     detail = detail or {}
     sec = detail.get("sections") or {}
-    host, topic = row.host or detail.get("host", ""), detail.get("topic", "")
+    host, topic = row.host or detail.get("host", ""), row.interests or detail.get("topic", "")      # 시트 값을 먼저
     start = row.start or parse_date(detail.get("start"))
     deadline = row.deadline or parse_date(detail.get("deadline"))
     src = row.deadline_source if row.deadline_source != "none" else ("detail" if deadline else "none")
@@ -79,7 +79,11 @@ def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str,
     # 링커리어 API에는 시작일이 없다. 시작일을 모를 때 '? ~ 마감'으로 쓰면 모르는 값이 있는 것처럼 보이므로 마감만 적는다.
     period = f"{start} ~ {deadline or '확인 필요'}" if start else f"마감 {deadline or '확인 필요'}"
     texts = {
-        "overview": f"{row.title}\n주최: {host or '정보 없음'}\n분야: {topic or '정보 없음'}\n접수 기간: {period}\n{detail.get('overview', '')[:300]}",
+        "overview": "\n".join(x for x in (
+            row.title, f"주최: {host or '정보 없음'}", f"분야: {topic or '정보 없음'}", f"접수 기간: {period}",
+            f"참가 대상: {row.targets}" if row.targets else "",                                   # 시트(링커리어 분류)
+            f"시상: 총 {row.prize_man:,}만 원" if row.prize_man else "", f"혜택: {row.benefits}" if row.benefits else "",
+            detail.get("overview", "")[:300]) if x),
         "period": f"{row.title}\n접수 기간: {period}\n{sec.get('period', '')}",
         "eligibility": f"{row.title}\n참가 대상: {sec['eligibility']}" if sec.get("eligibility") else "",
         "prize": f"{row.title}\n시상 내역: {sec['prize']}" if sec.get("prize") else "",
@@ -99,7 +103,10 @@ def index_contest() -> str:
     rows = sheets.parse_contest_rows(sheets.fetch_csv(config.sheet_url("contest")))
     today, budget, docs, detail_ok = kst_today(), config.ENRICH_MAX_PER_RUN, [], 0
     for r in rows:
-        detail = web.cache_get("contests", r.activity_id)
+        detail = web.cache_get("contests", r.activity_id)    # 이미 읽어 둔 본문(질문 때 읽은 것 포함)만 쓴다
+        if not config.CONTEST_PREFETCH_DETAIL and not config.ENRICH_UNKNOWN_DEADLINE:
+            docs.extend(contest_docs(r, detail))
+            continue
         open_known = r.deadline is not None and r.deadline >= today
         recent_unknown = (config.ENRICH_UNKNOWN_DEADLINE and r.deadline is None and r.collected_at is not None
                           and (today - r.collected_at.date()).days <= config.ENRICH_BACKFILL_DAYS)
@@ -160,9 +167,9 @@ def index_news() -> str:
         except Exception as e:  # 한 시트 실패가 전체를 막지 않게
             log.warning("소식 시트 %s 읽기 실패: %s", key, type(e).__name__)
 
-    feed_n = _merge_feed(recs, feeds.load_items())      # 봇이 직접 읽은 RSS(시트에 없는 글 포함)
+    feed_n = _merge_feed(recs, feeds.load_items()) if config.FEED_POLL_ENABLED else 0   # 봇이 직접 읽은 RSS(켰을 때만)
 
-    cid, slack_n = channel_id("news"), 0
+    cid, slack_n = (channel_id("news") if config.SLACK_NEWS_HISTORY else None), 0
     if cid:
         arts, last = slack_history.collect_news(slack_client(), cid, _oldest("news", config.SLACK_BACKFILL_DAYS))
         for a in arts:

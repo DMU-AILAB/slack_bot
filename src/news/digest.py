@@ -231,10 +231,11 @@ def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True
     """작업 하나를 실행한다. do_post=False면 메시지만 만들어 돌려준다(상태 변경 없음)."""
     now = now or kst_now()
     if refresh:
-        try:
-            feeds.poll_once(force=True)         # 요약 전에 모든 피드를 한 번씩 새로 읽어 최신 기사로 정리한다
-        except Exception:
-            log.exception("정리 직전 RSS 갱신 실패, 기존 저장분으로 진행")
+        if config.FEED_POLL_ENABLED:            # 봇이 RSS도 직접 읽도록 켠 경우에만: 요약 전에 모든 피드를 한 번씩 새로 읽는다
+            try:
+                feeds.poll_once(force=True)
+            except Exception:
+                log.exception("정리 직전 RSS 갱신 실패, 기존 저장분으로 진행")
         ok, msg = indexer.refresh_channel("news")
         if not ok:
             log.warning("정기 게시 전 소식 갱신 실패, 기존 인덱스로 진행: %s", msg)

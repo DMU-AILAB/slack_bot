@@ -163,9 +163,18 @@ def test_merge_into_index_keeps_sheet_time_fills_empty_summary_and_adds_new():
     assert recs["aitimes102"]["published_epoch"] == 6000 and recs["geek38000"]["topic_id"] == "38000"
 
 
-def test_digest_polls_all_feeds_forcibly_before_summarizing(tmp_data, monkeypatch):
+def test_digest_reads_only_the_sheet_unless_bot_rss_is_turned_on(tmp_data, monkeypatch):
+    """기본(봇은 시트만 읽음)에서는 RSS를 직접 읽지 않고, FEED_POLL_ENABLED를 켰을 때만 정리 전에 모든 피드를 한 번 읽는다."""
+    from src import config
     from src.news import digest
     seen = []
+    monkeypatch.setattr(config, "FEED_POLL_ENABLED", False)
+    monkeypatch.setattr(digest.feeds, "poll_once", lambda **kw: seen.append(kw) or {})
+    monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
+    monkeypatch.setattr(digest, "collect", lambda s, u: ([], None))
+    digest.run_job("morning", None, do_post=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
+    assert seen == []
+    monkeypatch.setattr(config, "FEED_POLL_ENABLED", True)
     monkeypatch.setattr(digest.feeds, "poll_once", lambda **kw: seen.append(kw) or {})
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
     monkeypatch.setattr(digest, "collect", lambda s, u: ([], None))

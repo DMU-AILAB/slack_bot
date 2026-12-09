@@ -298,7 +298,7 @@ def test_open_list_drops_youth_only_contests_and_says_so(tmp_data, monkeypatch):
 
 
 def test_metadata_only_change_updates_without_reembedding(tmp_data, monkeypatch):
-    """시트에 새 칸(참가 대상)이 채워져 메타데이터만 바뀌면 임베딩을 다시 하지 않는다."""
+    """본문은 그대로이고 메타데이터만 바뀌면 임베딩을 다시 하지 않는다."""
     from src import config
     monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
     monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
@@ -314,11 +314,11 @@ def test_metadata_only_change_updates_without_reembedding(tmp_data, monkeypatch)
         r = row("21", "AI 공모전", date(2026, 12, 1))
         store.upsert_changed("contest", contest_docs(r, None))
         first = sum(calls)
-        r.targets = "청소년"
+        r.collected_at = datetime(2026, 11, 19, 12, 40, tzinfo=KST)                  # 본문에 나오지 않는 값(수집 시각)만 바뀜
         changed, _ = store.upsert_changed("contest", contest_docs(r, None))
         assert changed > 0 and sum(calls) == first                                   # 바뀌었지만 임베딩 호출은 없음
         got = store.get_store("contest").get(where={"activity_id": "21"}, include=["metadatas"])["metadatas"]
-        assert got and all(m["targets"] == "청소년" for m in got)
+        assert got and all(m["collected_ts"] == 20261119 for m in got)
     finally:
         store.get_store.cache_clear()
 
@@ -375,3 +375,25 @@ def test_card_uses_sheet_targets_and_total_prize_first():
           "sheet_prize_won": 4_000_000, "targets": "대학생, 직장인/일반인"}
     card = render.render_item(it, TODAY)
     assert "대상: 대학생/일반인, 무료, 3인 이하 팀" in card and "시상: 총 상금 400만 원" in card
+
+
+def test_indexing_reads_only_the_sheet_and_cached_pages(tmp_data, monkeypatch):
+    """기본 설정에서 색인은 상세 페이지를 새로 읽지 않는다(시트에 대상·상금·분야가 있다). 이미 읽어 둔 본문은 쓴다."""
+    from src import config
+    from src.rag import indexer
+    from src.sources import sheets, web
+    monkeypatch.setattr(config, "CONTEST_PREFETCH_DETAIL", False)
+    monkeypatch.setattr(config, "ENRICH_UNKNOWN_DEADLINE", False)
+    monkeypatch.setattr(web, "contest_detail", lambda *a, **k: (_ for _ in ()).throw(AssertionError("상세 페이지를 읽으면 안 됨")))
+    a, b = row("51", "의료 AI 해커톤", date(2026, 12, 21)), row("52", "데이터 경진대회", None)
+    a.targets, a.prize_man, a.interests = "대학생", 300, "과학/공학/기술/IT"
+    web.cache_put("contests", "52", {"activity_id": "52", "sections": {"criteria": "창의성"}})
+    monkeypatch.setattr(sheets, "fetch_csv", lambda u: [])
+    monkeypatch.setattr(sheets, "parse_contest_rows", lambda rows: [a, b])
+    got = {}
+    monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: got.setdefault("docs", docs) and (0, len(docs)))
+    indexer.index_contest()
+    texts = {d[0]: d[1] for d in got["docs"]}
+    assert "참가 대상: 대학생" in texts["contest:51:overview:0"] and "시상: 총 300만 원" in texts["contest:51:overview:0"]
+    assert "분야: 과학/공학/기술/IT" in texts["contest:51:overview:0"]
+    assert "contest:52:criteria:0" in texts                                    # 읽어 둔 본문은 그대로 색인

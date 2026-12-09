@@ -15,7 +15,7 @@
 // ============================================================
 
 // ===================== 편집기에서 실행하는 함수 =====================
-//   startNewsCollection        수집 시작: 트리거(매일 9·13·18시)를 만들고 첫 수집을 바로 한 번 실행 (처음 켤 때 한 번만)
+//   startNewsCollection        수집 시작: 트리거(매시간)를 만들고 첫 수집을 바로 한 번 실행 (처음 켤 때 한 번만)
 //   stopNewsCollection         수집 중단: 시간 트리거를 모두 지움
 //   collectNews                세 매체를 읽어 시트에 기록 (트리거가 부르는 본체, 수동 실행도 가능)
 //   showNewsTriggers           현재 트리거 현황을 로그로 확인
@@ -427,8 +427,9 @@ function testNewsToSlackTestChannel() {
 // 다시 실행해도 중복되지 않는다. 처음 실행하면 "트리거 관리" 권한 승인을 한 번 묻는다.
 // 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, nearMinute(0)으로 정시 전후 약 15분 안에서 실행한다.
 // 봇이 이 시트를 읽어 평일 09:20·13:20·18:20에 정리해 올리므로 트리거는 그보다 앞서야 한다(수집은 주말에도 한다).
-var TRIGGER_HOURS = [9, 13, 18];            // 출근, 점심, 퇴근. 매일(주말 포함): 전체 기사 피드는 1~3일치만 담아서 주말에 수집하지 않으면 그 기사를 놓친다
-// 주의: Apps Script는 스크립트당 트리거를 최대 20개까지만 허용한다. '요일 × 시각'으로 나누면(7×3=21개) 한도를 넘으므로 매일 반복 트리거 3개로 만든다.
+// 매시간 수집한다(주말 포함). 봇은 이 시트만 읽으므로 시트가 늦으면 봇의 답도 늦다. 피드에 10건만 담는 매체(AI매터스 등)도
+// 한 시간이면 빠지지 않는다. 트리거는 1개(Apps Script 한도: 스크립트당 20개).
+var TRIGGER_EVERY_HOURS = 1;
 var TRIGGER_MAX = 20;
 var TRIGGER_HANDLER = "collectNews";
 var TRIGGER_OLD_HANDLERS = ["collectNews", "sendAiTimesNews", "fetchAITimesAndSendToSlack"];       // 이 이름을 부르는 시간 트리거는 새로 만들 때 모두 교체한다
@@ -441,19 +442,17 @@ function installNewsTriggers_() {
       removed++;
     }
   });
-  TRIGGER_HOURS.forEach(function (hour) {
-    ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().everyDays(1).atHour(hour).nearMinute(0).create();   // 정시 ±15분 이내 실행. 봇의 게시는 그 뒤(09:20·13:20·18:20)
-    created++;
-  });
+  ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().everyHours(TRIGGER_EVERY_HOURS).create();
+  created++;
   var total = ScriptApp.getProjectTriggers().length;
-  Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (매일 " + TRIGGER_HOURS.join("·") + "시). 이 프로젝트의 트리거는 모두 " + total + "개(최대 " + TRIGGER_MAX + "개)");
+  Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 " + created + "개 생성 (" + TRIGGER_EVERY_HOURS + "시간마다). 이 프로젝트의 트리거는 모두 " + total + "개(최대 " + TRIGGER_MAX + "개)");
 }
 
 // 트리거 설정(시각·방식)이 바뀌면 다음 실행 때 스스로 installNewsTriggers_()를 다시 실행한다.
 // 그래서 코드를 올린 뒤에도(트리거가 남아 있다면) 편집기에서 따로 실행하지 않아도 된다.
 // 방식(예: nearMinute 추가)을 바꾸면 TRIGGER_STYLE 값을 바꿔 두면 된다. 실패해도 수집은 계속하고 다음 실행에서 다시 시도한다.
-var TRIGGER_STYLE = "daily3-nearMinute0-v4";
-function triggersVersion_() { return TRIGGER_STYLE + "|" + TRIGGER_HANDLER + "|" + TRIGGER_HOURS.join(","); }
+var TRIGGER_STYLE = "hourly-v5";
+function triggersVersion_() { return TRIGGER_STYLE + "|" + TRIGGER_HANDLER + "|" + TRIGGER_EVERY_HOURS; }
 function ensureTriggers_() {
   var want = triggersVersion_();
   var props = PropertiesService.getScriptProperties();

@@ -81,12 +81,15 @@ EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or "qwen3:1.7b"
 DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 한 번 게시할 때 모델 확인 최대 횟수(NAS 시간 상한)
 SUMMARY_ARTICLES_PER_CLUSTER = 4
 SLACK_BACKFILL_DAYS = 14
+# 봇은 시트만 읽는다(수집은 Apps Script). 아래 직접 읽기는 시트에 없던 예전 방식이라 기본으로 끈다.
+SLACK_NEWS_HISTORY = (env("SLACK_NEWS_HISTORY", "false") or "false").lower() == "true"   # 뉴스 채널 기록에서 기사 읽기(예전: 수집 스크립트가 채널에 기사를 올리던 때)
 NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
 NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)
 
 # --- 뉴스 RSS 직접 수집 (src/sources/feeds.py) ---
-# 봇이 켜져 있는 동안 매체별 간격(src/sources/feeds.py의 FEEDS, 30~120분)으로 피드를 읽어 data/news_feed.json 에 쌓는다.
-FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "true") or "true").lower() == "true"
+# 기본은 꺼짐: 11개 매체는 Apps Script가 매시간 시트에 모으고 봇은 시트를 읽는다. 켜면(true) 봇도 피드를 직접 읽어
+# data/news_feed.json 에 쌓고 색인·정기 게시에 더한다(시트 수집이 멈췄을 때의 비상용).
+FEED_POLL_ENABLED = (env("FEED_POLL_ENABLED", "false") or "false").lower() == "true"
 FEED_RETENTION_DAYS = env_int("FEED_RETENTION_DAYS", 60)
 
 # --- 봇 멈춤 메일 알림 (src/heartbeat.py, app_script/watchdog.gs) ---
@@ -108,7 +111,9 @@ DIGEST_FETCH_BUDGET_SEC = 300      # 정기 게시에서 기사 본문 읽기에
 DIGEST_LATE_MIN = 120             # 봇이 늦게 켜져도 예정 시각 이후 이 시간 안이면 게시
 
 # --- 공모전 ---
-ENRICH_UNKNOWN_DEADLINE = (env("ENRICH_UNKNOWN_DEADLINE", "true") or "true").lower() == "true"
+# 상세 페이지는 시트에 없는 것을 물을 때(공모 주제·심사 기준 등)만 읽는다. 색인 때 미리 읽기는 기본으로 끈다(시트에 대상·상금·분야가 있음).
+CONTEST_PREFETCH_DETAIL = (env("CONTEST_PREFETCH_DETAIL", "false") or "false").lower() == "true"
+ENRICH_UNKNOWN_DEADLINE = (env("ENRICH_UNKNOWN_DEADLINE", "false") or "false").lower() == "true"   # 마감일 빈 공고의 상세 읽기(시트 백필이 채운다)
 ENRICH_RECENT_DAYS = 45          # 마감일 미상 공고를 '모집 중일 수 있음'으로 보는 기간(검색 필터가 쓴다. 바꾸면 안 됨)
 ENRICH_BACKFILL_DAYS = env_int("ENRICH_BACKFILL_DAYS", 45)   # 마감일이 빈 공고의 상세 페이지를 읽는 범위. 과거 행의 마감일을 한 번 채울 때만 크게(예: 400)
 ENRICH_MAX_PER_RUN = 30
