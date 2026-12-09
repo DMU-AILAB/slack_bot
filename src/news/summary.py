@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import datetime
 
 from src import config, llm
-from src.common.text import KST
+from src.common.text import KST, tidy_punct
 from src.sources import feeds
 
 log = logging.getLogger(__name__)
@@ -242,7 +242,7 @@ _SAME_EVENT_FEW = (
 def same_event_prompt(a: dict, b: dict) -> str:
     """예시 3개를 붙인 판정 프롬프트(2026-12-08 측정: 예시 없이는 소형 모델이 '네'만 답하거나 형식을 따르지 않았다)."""
     def art(m):
-        desc = strip_byline(m.get("summary", ""))
+        desc = strip_byline(tidy_punct(m.get("summary", "")))
         return f"제목: {m.get('title', '')}\n설명: {first_sentence(desc) or desc[:150]}"
     return ("두 기사가 같은 사건(같은 발표·같은 사고·같은 보고서·같은 계약)을 다루면 '같음', "
             "주제만 비슷하거나 같은 회사의 다른 소식이면 '다름'이라고 답한다.\n\n" + _SAME_EVENT_FEW +

@@ -321,3 +321,23 @@ def test_metadata_only_change_updates_without_reembedding(tmp_data, monkeypatch)
         assert got and all(m["targets"] == "청소년" for m in got)
     finally:
         store.get_store.cache_clear()
+
+
+def test_prize_question_falls_back_to_sheet_prize_and_benefits(tmp_data, monkeypatch):
+    """상세 페이지 본문에 시상 항목이 없으면 시트의 시상 규모·혜택으로 답한다('찾지 못했습니다' 대신)."""
+    from src import config
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    monkeypatch.setattr(store, "embeddings", lambda: DeterministicFakeEmbedding(size=32))
+    store.get_store.cache_clear()
+    a, b = row("31", "랭체인 개인 에이전트 해커톤", date(2026, 12, 21)), row("32", "데이터 분석 경진대회", date(2026, 12, 25))
+    a.benefits = "인턴/정규직채용, 기술 세미나 발표"
+    b.prize_man = 300
+    store.upsert_changed("contest", [d for r in (a, b) for d in contest_docs(r, None)])
+    try:
+        text, _ = flow.answer("랭체인 개인 에이전트 해커톤 시상 내역 알려줘", TODAY)
+        assert "혜택: 인턴/정규직채용, 기술 세미나 발표" in text and "찾지 못했습니다" not in text
+        text, _ = flow.answer("데이터 분석 경진대회 시상 내역 알려줘", TODAY)
+        assert "총 상금 300만 원" in text
+    finally:
+        store.get_store.cache_clear()

@@ -10,7 +10,7 @@ import numpy as np
 from bs4 import BeautifulSoup
 
 from src import config
-from src.common.text import KST, brief, clip, escape_slack, kst_today
+from src.common.text import KST, brief, clip, escape_slack, kst_today, tidy_punct
 from src.news import cluster as cl
 from src.news import summary as sm
 from src.news.window import NewsQuery, analyze
@@ -97,7 +97,7 @@ def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[l
         items = []
         for i in cl.pick_representatives(c, metas):
             m = metas[i]
-            excerpt = m.get("summary", "")
+            excerpt = tidy_punct(m.get("summary", ""))
             if not excerpt and fetched < fetch_max and time.monotonic() < deadline:     # 사이트의 요청 간격 때문에 시간 예산도 둔다
                 excerpt, fetched = article_excerpt(m["url"]), fetched + 1
             items.append({**m, "excerpt": sm.strip_byline(excerpt)[:600]})
@@ -196,7 +196,7 @@ def answer_topic(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]]
     for d, _ in res:
         m = d.metadata
         line = f"• <{m['url']}|{escape_slack(clip(m['title'], 70))}>  _({m['source_name']}, {m.get('date', '')[5:].replace('-', '/')})_"
-        first = brief(m.get("summary"), 110)                # 설명 첫 문장(모델 없이 원문 그대로)
+        first = brief(tidy_punct(m.get("summary")), 110)                # 설명 첫 문장(모델 없이 원문 그대로)
         if first and first[:20] != m["title"][:20]:
             line += f"\n   {escape_slack(first)}"
         lines.append(line)

@@ -47,8 +47,9 @@ def _item(meta: dict, today: date) -> dict:
         "start": int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
         "eligibility": sec.get("eligibility", ""), "prize": prize,
         # 상금(원): 본문 시상 항목의 금액, 없으면 링커리어 '시상 규모'(만원). 정렬·'N원 이상' 조건·목록 표시가 이 숫자를 쓴다
-        "prize_won": prize_amount(prize) or int(d.get("prize_man") or 0) * 10000,
+        "prize_won": prize_amount(prize) or int(d.get("prize_man") or meta.get("sheet_prize_man") or 0) * 10000,
         "collected_ts": meta.get("collected_ts", 0), "targets": meta.get("targets", ""),
+        "benefits": meta.get("benefits", ""),
     }
 
 
@@ -271,6 +272,16 @@ def _first_chunks(got: dict) -> dict[str, str]:
     return {k: v[1] for k, v in best.items()}
 
 
+def sheet_prize_text(it: dict) -> str:
+    """본문에 시상 항목이 없을 때 링커리어 공고 정보(시상 규모·혜택)로 만든 답. 둘 다 없으면 빈 문자열."""
+    parts = []
+    if it.get("prize_won"):
+        parts.append(f"총 상금 {fmt_won(it['prize_won'])}")
+    if it.get("benefits"):
+        parts.append(f"혜택: {escape_slack(it['benefits'])}")
+    return (" · ".join(parts) + "\n_(링커리어 공고 정보 기준. 자세한 시상 내역은 상세 페이지에서 확인해 주세요)_") if parts else ""
+
+
 def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple[str, list[dict]]:
     """질문에 든 항목(시상, 참가 자격 등)을 모두 보여 준다. 마감·접수 기간 질문은 맨 위 카드의 마감 표시가 답이다."""
     got = get_store("contest").get(where={"activity_id": aid}, include=["metadatas", "documents"])
@@ -287,7 +298,9 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
         elif k == "overview" and cached.get("overview"):         # 개요는 카드와 겹치는 머리말(주최·분야·접수 기간)을 빼고 완결된 문장까지만
             text, cut = overview_text(cached["overview"], title)
             text = escape_slack(text) + ("\n_(이어지는 내용은 위 제목의 상세 페이지에서 볼 수 있습니다)_" if cut else "")
-        elif not body or (k == "overview" and len(body) < 20) or (k == "prize" and not prize_text_ok(body.split("\n", 1)[-1])):
+        elif k == "prize" and (not body or not prize_text_ok(body.split("\n", 1)[-1])):
+            text = sheet_prize_text(it)                           # 본문에 시상 항목이 없으면 링커리어 공고 정보(시트 H·I열)
+        elif not body or (k == "overview" and len(body) < 20):
             text = ""
         else:
             text = escape_slack(drop_title_lead(section_text(k, body), title))

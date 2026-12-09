@@ -255,7 +255,7 @@ def test_geeknews_newest_last_and_published_time_formatted(r):
     geek = r["geek_first"]["byTab"]["GeekNews"]
     assert [row[2] for row in geek] == [f"https://news.hada.io/topic?id={i}" for i in (38003, 38002, 38001)]   # 오래된 글부터
     assert geek[0][1] == "GeekNews 글 38003 & 테스트"                                        # CDATA·엔티티 처리
-    assert geek[0][3] == "AI 에이전트 로 일하는 방식이 바뀜 두 번째 항목 38003" and "utm" not in geek[0][2]
+    assert geek[0][3] == "AI 에이전트로 일하는 방식이 바뀜 두 번째 항목 38003" and "utm" not in geek[0][2]
     assert geek[0][4] == "2026-12-01 15:33"                                                  # 발행시각(ISO)을 한국 시각 'yyyy-MM-dd HH:mm'으로
     assert any("GeekNews 새 글 3건" in l for l in r["geek_first"]["logs"]) and r["geek_first"]["posts"] == []   # 슬랙에는 올리지 않음
 

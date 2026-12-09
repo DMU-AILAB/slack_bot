@@ -182,3 +182,25 @@ def test_articles_older_than_retention_are_not_stored_or_counted(tmp_data, monke
     r1 = feeds.poll_once(force=True, now=NOW)
     r2 = feeds.poll_once(force=True, now=NOW + 60)
     assert r1["인공지능신문"] == 0 and r2["인공지능신문"] == 0 and feeds.load_items() == []   # 매번 "새 글"로 세지 않음
+
+
+def test_strip_html_drops_inline_tags_without_adding_spaces():
+    """'<strong>제안</strong>을'이 '제안 을'로, '<b>Vega</b> 를 공개함</li>'가 '공개함 .'처럼 벌어지지 않게."""
+    from src.sources.feeds import _strip_html
+    got = _strip_html("<ul><li><strong>재작성 제안</strong>을 거절함</li><li><a href='x'>Vega</a>를 공개함<b></b>.</li></ul>")
+    assert got == "재작성 제안을 거절함 Vega를 공개함."
+
+
+def test_tidy_punct_removes_space_before_punctuation_only():
+    from src.common.text import tidy_punct
+    assert tidy_punct("Vega 를 공개함 . 속도는 비슷했지만 , 더 느림 (예: A )") == "Vega 를 공개함. 속도는 비슷했지만, 더 느림 (예: A)"
+    assert tidy_punct("3.5 버전, v1.2") == "3.5 버전, v1.2"
+
+
+def test_merge_prefers_clean_rss_summary_over_sheet_summary():
+    recs = {"geek1": {"title": "긱", "url": "https://news.hada.io/topic?id=1", "summary": "접근 제한 을 확대함 .", "source_name": "GeekNews",
+                      "published_epoch": 1000, "truncated": False, "topic_id": "1"}}
+    indexer._merge_feed(recs, [{"title": "긱", "url": "https://news.hada.io/topic?id=1", "summary": "접근 제한을 확대함.", "source_name": "GeekNews", "collected_epoch": 9}])
+    assert recs["geek1"]["summary"] == "접근 제한을 확대함." and recs["geek1"]["published_epoch"] == 1000
+    indexer._merge_feed(recs, [{"title": "긱", "url": "https://news.hada.io/topic?id=1", "summary": "", "source_name": "GeekNews", "collected_epoch": 9}])
+    assert recs["geek1"]["summary"] == "접근 제한을 확대함."                      # RSS 요약이 비어 있으면 그대로

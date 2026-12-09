@@ -100,3 +100,11 @@ def test_news_rows_read_published_time_and_fall_back_to_collection_time():
     a, b = sheets.parse_news_rows(rows)
     assert (a.published_at.day, a.published_at.hour, a.collected_at.day) == (3, 18, 4) and a.source_name == "인공지능신문"
     assert b.published_at is None and b.summary == ""                                    # 옛 3열 시트도 그대로 읽는다
+
+
+def test_contest_prize_and_benefit_columns_are_read():
+    head = "수집시간,공모전 제목,주소,시작일,마감일,주최,참가 대상,시상 규모(만원),혜택"
+    a = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,A,https://linkareer.com/activity/1,,,X,대학생,\"1,000\",\"인턴/정규직채용, 기술 세미나 발표\"\n"))
+    assert a[0].prize_man == 1000 and a[0].benefits == "인턴/정규직채용, 기술 세미나 발표"
+    b = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,B,https://linkareer.com/activity/2,,,X,,,\n"))
+    assert b[0].prize_man == 0 and b[0].benefits == ""

@@ -12,6 +12,14 @@ ZERO_WIDTH = "​‌‍﻿⁠"
 _ZW_TABLE = {ord(c): None for c in ZERO_WIDTH}
 
 
+_SPACE_BEFORE_PUNCT = re.compile(r"(?<=\S)\s+([.,!?;:)\]])(?=\s|$)")
+
+
+def tidy_punct(s: str | None) -> str:
+    """HTML 태그를 공백으로 바꾸며 생긴 '공개함 .', '(예: A , B)' 같은 문장부호 앞 공백을 없앤다."""
+    return _SPACE_BEFORE_PUNCT.sub(r"\1", s or "")
+
+
 def norm_text(s: str | None) -> str:
     """제로폭 문자 제거, NFKC, 연속 공백 1칸, strip."""
     if not s:

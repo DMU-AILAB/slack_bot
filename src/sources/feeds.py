@@ -24,7 +24,7 @@ from xml.etree import ElementTree as ET
 import requests
 
 from src import config
-from src.common.text import KST, norm_text
+from src.common.text import KST, norm_text, tidy_punct
 from src.sources import web
 
 log = logging.getLogger(__name__)
@@ -71,9 +71,14 @@ class Blocked(RuntimeError):
 
 
 # ---------------------------------------------------------------- 파싱
+_INLINE_TAG = re.compile(r"</?(strong|b|em|i|u|a|code|span|mark|sup|sub|small)(\s[^>]*)?>", re.I)
+
+
 def _strip_html(s: str) -> str:
-    s = re.sub(r"</(li|p|div|br)\s*>|<br\s*/?>", " ", s or "", flags=re.I)
-    return norm_text(html.unescape(re.sub(r"<[^>]*>", " ", s)))
+    """블록 태그(li·p·div·br)는 공백, 인라인 태그(strong·a·code …)는 그냥 지운다('<strong>제안</strong>을' → '제안을')."""
+    s = _INLINE_TAG.sub("", s or "")
+    s = re.sub(r"</(li|p|div|br)\s*>|<br\s*/?>", " ", s, flags=re.I)
+    return tidy_punct(norm_text(html.unescape(re.sub(r"<[^>]*>", " ", s))))
 
 
 def _safe_root(content: bytes) -> ET.Element:

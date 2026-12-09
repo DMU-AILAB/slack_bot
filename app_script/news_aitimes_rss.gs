@@ -159,7 +159,7 @@ function parseGeekNews_(xml) {
     var pub = (e.match(/<published>([^<]+)<\/published>/) || [])[1] || "";
     var cm = e.match(/<content[^>]*>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))<\/content>/);
     var html = cm ? (cm[1] !== undefined ? cm[1] : cm[2]) : "";
-    var summary = decode_(html.replace(/<\/li>/g, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+    var summary = tidyPunct_(decode_(stripInline_(html).replace(/<\/li>/g, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()));
     if (summary.length > GEEKNEWS_SUMMARY_MAX) summary = summary.substring(0, GEEKNEWS_SUMMARY_MAX) + "...";
     out.push({ id: idm[1], title: decode_(title.trim()), link: "https://news.hada.io/topic?id=" + idm[1], summary: summary, published: toDateTime_(pub) });
   }
@@ -208,7 +208,7 @@ function parseItems_(xml, site) {
     if (!title || !link) continue;
     var m = link.match(/idxno=(\d+)/);
     if (!m) continue; // 기사 번호가 없으면 중복 판별이 어려워 건너뜀
-    var summary = decode_(desc.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+    var summary = tidyPunct_(decode_(stripInline_(desc).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()));
     if (summary.length > SUMMARY_MAX) summary = summary.substring(0, SUMMARY_MAX) + "...";
     out.push({
       id: m[1],
@@ -289,6 +289,16 @@ function postSlack_(webhook, payload) {
     if (r.getResponseCode() !== 200) { Logger.log("❌ 슬랙 전송 실패: HTTP " + r.getResponseCode()); return false; }
     return true;
   } catch (e) { Logger.log("❌ 슬랙 전송 예외: " + e.toString()); return false; }
+}
+
+// 강조·링크 같은 인라인 태그는 공백 없이 지운다('<strong>제안</strong>을' → '제안을'). 블록 태그는 뒤에서 공백으로 바뀐다.
+function stripInline_(h) {
+  return String(h || "").replace(/<\/?(strong|b|em|i|u|a|code|span|mark|sup|sub|small)(\s[^>]*)?>/gi, "");
+}
+
+// 태그를 공백으로 바꾸며 생긴 문장부호 앞 공백('공개함 .')을 없앤다.
+function tidyPunct_(s) {
+  return String(s || "").replace(/(\S)\s+([.,!?;:)\]])(?=\s|$)/g, "$1$2");
 }
 
 function decode_(t) {

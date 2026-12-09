@@ -8,7 +8,7 @@ from datetime import timedelta
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src import config
-from src.common.text import date_int, kst_now, kst_today, parse_date, url_key
+from src.common.text import date_int, kst_now, kst_today, parse_date, tidy_punct, url_key
 from src.rag import state
 from src.rag.store import reset_all, stamp_embed_model, stamped_embed_model, upsert_changed
 from src.sources import feeds, sheets, slack_history, web
@@ -74,7 +74,7 @@ def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str,
         "activity_id": row.activity_id, "collected_ts": date_int(row.collected_at.date()) if row.collected_at else 0,
         "start_ts": date_int(start), "deadline_ts": date_int(deadline), "has_deadline": deadline is not None,
         "deadline_source": src, "host": host, "topic": topic, "eligibility": (sec.get("eligibility") or "")[:200],
-        "targets": row.targets,
+        "targets": row.targets, "sheet_prize_man": row.prize_man, "benefits": row.benefits[:200],
     }
     # 링커리어 API에는 시작일이 없다. 시작일을 모를 때 '? ~ 마감'으로 쓰면 모르는 값이 있는 것처럼 보이므로 마감만 적는다.
     period = f"{start} ~ {deadline or '확인 필요'}" if start else f"마감 {deadline or '확인 필요'}"
@@ -115,13 +115,13 @@ def index_contest() -> str:
 
 # ---------------------------------------------------------------- 소식
 def _merge_feed(recs: dict[str, dict], items: list[dict]) -> int:
-    """봇이 RSS로 직접 모은 항목을 합친다. 시트·슬랙에 이미 있는 글은 시각을 유지하고 비어 있는 요약만 채운다."""
+    """봇이 RSS로 직접 모은 항목을 합친다. 시트·슬랙에 이미 있는 글은 시각을 유지하고, 요약은 RSS 쪽이 있으면 그것을 쓴다."""
     added = 0
     for it in items:
         k = _news_key(it["url"])
         prev = recs.get(k)
         if prev:
-            if not prev.get("summary") and it.get("summary"):
+            if it.get("summary"):           # 봇이 RSS에서 직접 정리한 요약이 시트 요약보다 깨끗하다(강조 태그 자리의 '제안 을' 같은 공백 없음)
                 prev["summary"] = it["summary"]
             continue
         t = re.search(r"[?&]id=(\d+)", it["url"]) if it.get("source_name") == "GeekNews" else None
@@ -180,6 +180,7 @@ def index_news() -> str:
     for k, r in recs.items():
         if not r["title"]:
             continue
+        r["summary"] = tidy_punct(r["summary"])        # 시트·슬랙에 이미 쌓인 요약의 '공개함 .' 같은 공백도 정리
         text = f"{r['title']}\n{r['summary'][:200]}".strip()
         pub = r["published_epoch"]
         docs.append((f"news:{k}", text, {
