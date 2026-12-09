@@ -386,3 +386,13 @@ def test_watchdog_setup_replaces_only_its_trigger_and_leaves_token_alone(r):
     assert [(c["fn"], c["minutes"]) for c in s["created"]] == [("checkBot", 30)]
     assert r["wd_setup_keeps_token"]["propSets"] == []
     assert r["wd_test_mail"]["mails"] == ["[슬랙 봇] 감시 메일 시험"] and r["wd_test_mail"]["mailTo"] == "owner@test"
+
+
+def test_contest_skips_posting_when_only_below_college_can_join(r):
+    y = r["contest_youth_only"]
+    assert not any("LangChain" in (p["text"] or "") for p in y["posts"])           # 청소년만: 채널에 보내지 않음
+    row = [a for a in y["appended"] if "LangChain" in a[1]][0]
+    assert row[6] == "청소년" and any("대학생 참가 불가" in l for l in y["logs"])        # 시트에는 기록(중복 방지·자료)
+    assert "sentIdsArray" in y["propSets"]
+    both = r["contest_youth_and_college"]
+    assert any("LangChain" in (p["text"] or "") for p in both["posts"])            # 대학생이 함께 있으면 보냄

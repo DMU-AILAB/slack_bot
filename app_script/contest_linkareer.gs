@@ -19,6 +19,9 @@ var SHEET_NAME = "시트1";               // 기록할 탭 이름. 없으면 활
 // 링커리어 카테고리 35(IT·과학·공학)에서 가져온 공고 중 제목에 아래 말이 있는 것만 보낸다.
 var KEYWORDS_KO = ["인공지능", "데이터", "해커톤", "머신러닝", "딥러닝", "에이전트", "알고리즘", "코딩", "소프트웨어", "프로그래밍", "생성형", "로봇"]; // 부분 문자열 일치
 var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data", "Python", "Coding"];                  // 독립된 단어일 때만 일치 (TRAIN, MAIN 제외)
+// 참가 대상(상세 페이지)이 모두 이 값들이면 대학생이 참가할 수 없는 공고로 보고 채널에 보내지 않는다(시트에는 기록).
+// 대상이 비어 있으면(상세 읽기 실패) 보낸다. '직장인/일반인'은 대학생도 참가할 수 있어 보낸다.
+var BELOW_COLLEGE = ["청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"];
 var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 보내는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
@@ -67,6 +70,14 @@ function fetchAndSendContestToSlack() {
       var dates = extractDates_(c, title);
       if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
+      if (!forCollege_(detail.targets)) {
+        Logger.log("⏭ 대학생 참가 불가(대상: " + detail.targets + ")라 전송 생략" + (testMode ? "" : ", 시트에만 기록") + ": " + title);
+        if (!testMode) {
+          sheet.appendRow([nowStr_(), title, link, dates.start, dates.end, host].concat(detailCols_(detail)));
+          sentIds.push(String(c.id));
+        }
+        continue;
+      }
       var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, testMode));
       if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
 
@@ -239,6 +250,13 @@ function syncExistingRows_(sheet, activities) {
     if (h && !cur.host) { sheet.getRange(cur.row, 6).setValue(h); changed++; }
   });
   if (changed) Logger.log("시트 갱신 " + changed + "건");
+}
+
+// 참가 대상 문자열("청소년, 대학생")에 대학생이 참가할 수 있는 값이 하나라도 있으면 true. 비어 있으면 true.
+function forCollege_(targets) {
+  var list = String(targets || "").split(",").map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+  if (!list.length) return true;
+  return list.some(function (x) { return BELOW_COLLEGE.indexOf(x) === -1; });
 }
 
 // ===================== 상세 페이지 =====================

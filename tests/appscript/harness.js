@@ -91,7 +91,7 @@ const detailHtml = (id, a) => `<html><script id="__NEXT_DATA__" type="applicatio
   [`Activity:${id}`]: { id, recruitStartAt: 1796569200000, createdAt: 1796369291000, organizationType: "중소기업", applyDetail: "https://aifactory.space/c/1",
     targets: [{ __ref: "ActivityTarget:4" }], benefits: [{ __ref: "Benefit:17" }, { __ref: "Benefit:13" }], interests: [{ __ref: "Interest:13" }],
     integers: [{ __ref: "ActivityInteger:9" }], additionalBenefit: "기술 세미나 발표", ...a },
-  "ActivityTarget:4": { name: "대상 제한 없음" }, "Benefit:17": { name: "기타" }, "Benefit:13": { name: "인턴/정규직채용" }, "Interest:13": { name: "과학/공학/기술/IT" },
+  "ActivityTarget:4": { name: "대상 제한 없음" }, "ActivityTarget:1": { name: "청소년" }, "ActivityTarget:2": { name: "대학생" }, "Benefit:17": { name: "기타" }, "Benefit:13": { name: "인턴/정규직채용" }, "Interest:13": { name: "과학/공학/기술/IT" },
   "ActivityInteger:9": { integer: "100", type: { __ref: "ActivityIntegerType:1" } }, "ActivityIntegerType:1": { name: "시상 규모", unit: "만원" } } } } })}</script></html>`;
 const LK_DETAIL = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "[인공지능팩토리] LangChain Agent Hackathon (~12/21)", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리", thumbnailImage: { url: "http://p/4.png" } },
@@ -158,6 +158,11 @@ const res = {
   coding_start: run({ file: "coding_notice.gs", fn: "startCodingNotices", sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW },
     triggers: [{ fn: "sendDailyProgrammers", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
   // 속성 TEST_MODE 없이 test… 함수만으로 테스트 모드가 켜지는지(운영 속성: 테스트 웹훅만 있음)
+  // 참가 대상이 청소년뿐이면 채널에 보내지 않고 시트에만 기록, 대학생이 함께 있으면 보낸다
+  contest_youth_only: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL,
+    details: { "4": detailHtml("4", { targets: [{ __ref: "ActivityTarget:1" }] }) } }),
+  contest_youth_and_college: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL,
+    details: { "4": detailHtml("4", { targets: [{ __ref: "ActivityTarget:1" }, { __ref: "ActivityTarget:2" }] }) } }),
   contest_detail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
   contest_bot: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CPROD" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
   contest_bot_test: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { ...PROD, SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CPROD", SLACK_CHANNEL_ID_TEST: "CTEST" }, sheetName: "시트1", lk: LK_DETAIL, details: { "4": detailHtml("4") } }),
