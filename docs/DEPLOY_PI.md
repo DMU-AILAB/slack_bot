@@ -38,6 +38,8 @@ ssh visionguide@192.168.0.59 'chmod 600 /srv/nas/ailab-bot/app/.env && cat /srv/
 ```
 `env.pi.example`는 비밀값이 없는 파이용 조정값입니다(`NUM_CTX`, `LLM_TIMEOUT_SEC`, `BOT_DATA_DIR=/srv/nas/ailab-bot/data` 등). 같은 키가 `.env`에 이미 있으면 **아래 줄이 이깁니다**(중복 줄은 정리하세요). 데이터를 SSD(`/srv/nas`)에 두는 이유는 SD 카드 쓰기 마모를 줄이기 위해서입니다.
 
+노트북의 `.env`를 그대로 옮기면 시트 주소(`SHEET_CSV_NEWS_EXTRA` 포함), 네이버 검색 키(NAVER API HUB), 봇 감시 주소·토큰(`HEARTBEAT_URL`, `HEARTBEAT_TOKEN`)이 함께 옮겨집니다. **파이에서 운영을 시작하면 노트북에서는 봇을 켜지 마세요**(정기 게시가 두 번 올라가고, 감시 신호가 섞여 파이가 멈춰도 알 수 없음). 노트북에서 시험할 때는 `--test`로 켜면 감시 신호를 보내지 않습니다.
+
 ## 4. 첫 인덱스 (둘 중 하나)
 - **권장**: 노트북에서 운영 설정으로 `python index.py`를 실행한 뒤 `data/`를 복사.
   ```bash
