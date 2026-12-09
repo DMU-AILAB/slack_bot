@@ -73,7 +73,10 @@ def below_college_only(targets: str) -> bool:
 def drop_below_college(items: list[dict], facets: dict) -> tuple[list[dict], str]:
     """대상을 묻지 않은 질문이면 청소년만 참가할 수 있는 공고를 빼고 몇 건 뺐는지 알린다(동아리 회원은 대학생 기준).
     '청소년 공모전'처럼 대상을 물었으면 그대로 둔다."""
-    if (facets or {}).get("audience"):
+    aud = (facets or {}).get("audience")
+    if aud == "청소년":                                 # 수집 스크립트는 청소년 전용 공고를 더 모으지 않는다(대학생 기준 동아리)
+        return items, "동아리는 대학생 기준이라 청소년만 참가하는 공고는 새로 모으지 않습니다. 아래는 청소년도 참가할 수 있는 공고입니다."
+    if aud:
         return items, ""
     kept = [i for i in items if not below_college_only(i.get("targets", ""))]
     n = len(items) - len(kept)

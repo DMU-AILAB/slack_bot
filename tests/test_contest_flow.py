@@ -293,6 +293,7 @@ def test_open_list_drops_youth_only_contests_and_says_so(tmp_data, monkeypatch):
         assert "청소년만 참가할 수 있는 공고 1건은 제외했습니다" in text
         text, _ = flow.answer("청소년이 참가할 수 있는 공모전", TODAY)
         assert "청소년 AI 코딩 대회" in text and "제외했습니다" not in text
+        assert "청소년만 참가하는 공고는 새로 모으지 않습니다" in text                      # 수집 방침을 알려 준다
     finally:
         store.get_store.cache_clear()
 
