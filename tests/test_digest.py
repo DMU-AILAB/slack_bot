@@ -59,11 +59,11 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, used = digest.period_message(metas, emb, new, DAY)
-    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n🔄\n1. ")                            # 제목 한 줄, 집계 줄 없음
+    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n1. ")                                 # 제목 한 줄, 집계 줄 없음
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
     assert "<https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2), GeekNews(x/3)는 링크 안 함
-    assert "🔄\n1. *앤트로픽 암호 연구 공개*\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 이어지는 이슈는 제목 위 줄에 🔄
+    assert "1. *앤트로픽 암호 연구 공개* 🔄\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 이어지는 이슈는 제목 옆에 🔄
     assert text.endswith(digest.FOOTER + "\n" + digest.CARRY_NOTE)                                     # 🔄 설명은 맨 아래 안내에
     assert "앤트로픽, 양자내성암호 취약점 발견" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
@@ -403,7 +403,7 @@ def test_issue_from_yesterday_is_posted_again_when_two_new_sources_continue_it(f
              m("d", "데이터넷", 1100), m("e", "AI포스트", 1200)]                                  # 오늘 새 기사
     emb = np.array([[1, 0, 0]] * 5, dtype=float) + np.arange(5)[:, None] * 0.001
     text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e"}, DAY)
-    assert "🔄\n1. *" in text
+    assert "* 🔄\n" in text
     assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e"}              # 링크·기록은 새 기사만
     text, _ = digest.period_message(metas, emb, {"https://x/d"}, DAY)
     assert "1. *" not in text                                                                      # 새 매체 1곳뿐: 다시 올리지 않음

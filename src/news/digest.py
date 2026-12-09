@@ -165,7 +165,8 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     blocks, _ = flow.render_issues(hot, context, digest=True)
     for k, c in enumerate(hot):
         if c.earlier:
-            blocks[k] = f"{CARRY_MARK}\n{blocks[k]}"     # 앞선 정리에서도 다룬 이슈: 제목 위 줄에 🔄
+            head, _, rest = blocks[k].partition("\n")    # 앞선 정리에서도 다룬 이슈: 제목 옆에 🔄
+            blocks[k] = f"{head} {CARRY_MARK}" + (f"\n{rest}" if rest else "")
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
