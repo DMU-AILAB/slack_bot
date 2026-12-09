@@ -56,6 +56,17 @@ FEEDS = [
     Feed("테크42", "https://www.tech42.co.kr/feed/", "rss", 120, 10),                                   # 평일 10~13건
 ]
 AI_ONLY_SOURCES = frozenset(f.name for f in FEEDS if f.ai_only)
+
+
+def source_for_host(netloc: str) -> str:
+    """기사 주소의 도메인 → 매체 이름('www.datanet.co.kr' → '데이터넷'). 모르는 도메인이면 빈 문자열."""
+    h = (netloc or "").lower().removeprefix("www.")
+    for f in FEEDS:
+        for cand in (f.host, urlparse(f.url).netloc):
+            c = (cand or "").lower().removeprefix("www.")
+            if c and (h == c or h.endswith("." + c) or c.endswith("." + h)):
+                return f.name
+    return ""
 COMMUNITY_SOURCES = frozenset({"GeekNews"})        # 언론이 아닌 곳(정기 게시에서 링크하지 않음)
 SUMMARY_MAX = 300
 _lock = threading.Lock()

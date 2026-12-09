@@ -399,13 +399,12 @@ def test_contest_skips_posting_when_only_below_college_can_join(r):
     assert any("LangChain" in (p["text"] or "") for p in both["posts"])            # 대학생이 함께 있으면 보냄
 
 
-def test_other_feeds_go_to_one_tab_with_source_name_and_ai_filter(r):
+def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
     x = r["news_other_feeds"]
-    rows = x["byTab"]["기타 매체"]
-    assert [(row[1], row[2], row[5]) for row in rows] == [
-        ("주식 시장 동향", "https://aimatters.co.kr/news-report/64888/", "AI매터스"),                     # AI 전문지는 모두, 추적 쿼리는 뗀다
-        ("AI 반도체 신제품 출시", "https://www.datanet.co.kr/news/articleView.html?idxno=2", "데이터넷"),   # 이미 있는 1번은 건너뜀, AI 아닌 3번은 뺌
-    ]
-    assert rows[1][3] == "엔비디아가 발표" and rows[1][4] == "2026-12-08 10:00"                        # 인라인 태그는 공백 없이
-    assert not any("바이라인" in row[1] for row in rows)                                                  # 전문지가 아니고 AI 말이 없음
-    assert any("RSS 실패" in l for l in x["logs"])                                                       # 응답 없는 매체는 로그만 남기고 계속
+    assert [(row[1], row[2]) for row in x["byTab"]["AI매터스"]] == [("주식 시장 동향", "https://aimatters.co.kr/news-report/64888/")]   # AI 전문지는 모두, 추적 쿼리는 뗀다
+    dn = x["byTab"]["데이터넷"]
+    assert [(row[1], row[2]) for row in dn] == [("AI 반도체 신제품 출시", "https://www.datanet.co.kr/news/articleView.html?idxno=2")]  # 1번은 이미 있음, 3번은 AI 아님
+    assert dn[0][3:] == ["엔비디아가 발표", "2026-12-08 10:00"] and len(dn[0]) == 5                       # 다른 탭과 같은 다섯 칸
+    assert "AI매터스" in x["insertedSheets"] and "데이터넷" not in x["insertedSheets"]                    # 없는 탭만 새로 만든다
+    assert "바이라인네트워크" not in x["byTab"] and "바이라인네트워크" not in x["insertedSheets"]          # 새 기사가 없으면 탭도 만들지 않는다
+    assert any("RSS 실패" in l for l in x["logs"])

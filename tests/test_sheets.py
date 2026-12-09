@@ -115,3 +115,23 @@ def test_news_rows_take_source_name_from_column_when_present():
             {"수집시간": "2026-12-09 9:00", "기사 제목": "B", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1"}]
     a, b = sheets.parse_news_rows(rows)
     assert a.source_name == "바이라인네트워크" and b.source_name == "인공지능신문"
+
+
+def test_extra_tab_rows_get_source_name_from_domain():
+    rows = [{"수집시간": "2026-12-09 9:00", "기사 제목": t, "주소": u} for t, u in (
+        ("A", "https://www.datanet.co.kr/news/articleView.html?idxno=2"), ("B", "https://aimatters.co.kr/news-report/64888/"),
+        ("C", "https://www.aipostkorea.com/news/articleView.html?idxno=5"), ("D", "https://example.com/x"))]
+    assert [r.source_name for r in sheets.parse_news_rows(rows)] == ["데이터넷", "AI매터스", "AI포스트", "기타"]
+
+
+def test_news_extra_variable_takes_several_tab_urls(tmp_data, monkeypatch):
+    from src.rag import indexer
+    seen = []
+    monkeypatch.setenv("SHEET_CSV_NEWS_EXTRA", "https://x/pub?gid=1&output=csv, https://x/pub?gid=2&output=csv")
+    for k in ("SHEET_CSV_NEWS_INAI", "SHEET_CSV_NEWS_AITIMES", "SHEET_CSV_NEWS_GEEKNEWS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(indexer.sheets, "fetch_csv", lambda u: seen.append(u) or [])
+    monkeypatch.setattr(indexer, "channel_id", lambda n: None)
+    monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: (0, len(docs)))
+    indexer.index_news()
+    assert seen == ["https://x/pub?gid=1&output=csv", "https://x/pub?gid=2&output=csv"]

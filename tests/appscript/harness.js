@@ -230,9 +230,9 @@ const res = {
   news_default: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow_second_run: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: { ...PROD, sentArticleKeys: JSON.stringify(Array.from({ length: 14 }, (_, k) => "kr" + (101 + k))) }, sheetName: "전송기록", rssCount: 14 }),
-  // 기타 매체: 전문지가 아닌 곳은 AI 기사만, 주소는 idxno·쿼리 제거 형식으로 통일, 이미 있는 주소는 건너뜀
+  // 그 밖의 매체(매체마다 탭): 전문지가 아닌 곳은 AI 기사만, 주소는 idxno·쿼리 제거 형식으로 통일, 이미 있는 주소는 건너뜀
   news_other_feeds: run({ file: "news_aitimes_rss.gs", fn: "collectNews", props: {}, sheetName: "AI TIMES", rssCount: 0, comCount: 0, geekIds: [],
-    tabRows: { "기타 매체": [["2026-12-08 09:00", "예전 기사", "https://www.datanet.co.kr/news/articleView.html?idxno=1", "", "", "데이터넷"]] },
+    tabRows: { "데이터넷": [["2026-12-08 09:00", "예전 기사", "https://www.datanet.co.kr/news/articleView.html?idxno=1", "", ""]] },
     other: url => (/datanet/.test(url) ? `<rss><channel>
       <item><title>예전 기사</title><link>https://www.datanet.co.kr/news/articleView.html?idxno=1&amp;x=1</link><description>AI</description></item>
       <item><title><![CDATA[AI 반도체 신제품 출시]]></title><link>https://www.datanet.co.kr/news/articleView.html?idxno=2&amp;sc=1</link><description><![CDATA[<p><strong>엔비디아</strong>가 발표</p>]]></description><pubDate>Tue, 08 Dec 2026 10:00:00 +0900</pubDate></item>

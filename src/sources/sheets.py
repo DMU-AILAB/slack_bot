@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import requests
+from urllib.parse import urlparse
 
 from src import config
 from src.common.text import norm_text, norm_url, parse_date, parse_dt, title_deadline
@@ -105,7 +106,8 @@ def source_name_from_url(url: str) -> str:
         return "AI TIMES"
     if "news.hada.io" in u:
         return "GeekNews"
-    return "기타"
+    from src.sources.feeds import source_for_host      # 그 밖의 매체 탭: 주소의 도메인으로 매체를 안다
+    return source_for_host(urlparse(u).netloc) or "기타"
 
 
 def parse_news_rows(rows: list[dict]) -> list[NewsRow]:

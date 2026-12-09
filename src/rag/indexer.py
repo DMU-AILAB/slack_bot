@@ -149,8 +149,9 @@ def _news_rec(r) -> dict:
 
 def index_news() -> str:
     recs: dict[str, dict] = {}
-    for key in ("news_inai", "news_aitimes", "news_geeknews", "news_others"):   # 한 파일의 탭들(탭마다 CSV 주소가 다르다)
-        u = config.sheet_url(key)
+    tabs = [(k, config.sheet_url(k)) for k in ("news_inai", "news_aitimes", "news_geeknews")]   # 한 파일의 탭들(탭마다 CSV 주소가 다르다)
+    tabs += [(f"news_extra#{i + 1}", u) for i, u in enumerate(re.split(r"[\s,]+", config.sheet_url("news_extra") or "")) if u]
+    for key, u in tabs:
         if not u:
             continue
         try:
