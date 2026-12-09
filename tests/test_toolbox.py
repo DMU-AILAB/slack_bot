@@ -78,3 +78,19 @@ def test_mcp_server_round_trip(tmp_data, monkeypatch):
         assert via == "mcp" and res == []
     finally:
         c.close()
+
+
+def test_background_work_is_not_traced_but_can_be_turned_on(monkeypatch):
+    """색인 갱신·이슈 미리 만들기·정기 게시는 LangSmith 추적을 끈 채로 돈다(사용자 질문만 추적)."""
+    from langsmith import tracing_context
+    from langsmith import utils as ls_utils
+    from src import config
+    from src.tracing import untraced
+    seen = []
+    job = untraced(lambda: seen.append(ls_utils.tracing_is_enabled()))
+    with tracing_context(enabled=True):                 # 추적이 켜진 봇 안에서
+        monkeypatch.setattr(config, "TRACE_BACKGROUND", False)
+        job()
+        monkeypatch.setattr(config, "TRACE_BACKGROUND", True)
+        job()
+    assert seen[0] is False and seen[1] is True

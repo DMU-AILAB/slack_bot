@@ -82,6 +82,7 @@ DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 
 SUMMARY_ARTICLES_PER_CLUSTER = 4
 SLACK_BACKFILL_DAYS = 14
 # 봇은 시트만 읽는다(수집은 Apps Script). 아래 직접 읽기는 시트에 없던 예전 방식이라 기본으로 끈다.
+TRACE_BACKGROUND = (env("TRACE_BACKGROUND", "false") or "false").lower() == "true"   # 백그라운드 작업의 모델 호출도 LangSmith에 추적(기본: 사용자 질문만)
 SLACK_NEWS_HISTORY = (env("SLACK_NEWS_HISTORY", "false") or "false").lower() == "true"   # 뉴스 채널 기록에서 기사 읽기(예전: 수집 스크립트가 채널에 기사를 올리던 때)
 NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
 NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)

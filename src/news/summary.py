@@ -5,6 +5,7 @@
 근거 확인은 1B 모델 때 만들었지만 qwen3:1.7b도 근거 밖 표현이 22%(12/6 사흘치)라 그대로 둔다.
 같은 사건인지 묻는 판정(same_event)도 여기 둔다(모델 프롬프트와 답 해석).
 """
+import hashlib
 import logging
 import re
 from collections import Counter
@@ -12,7 +13,7 @@ from datetime import datetime
 
 from src import config, llm
 from src.common.text import KST, tidy_punct
-from src.sources import feeds
+from src.sources import feeds, web
 
 log = logging.getLogger(__name__)
 
@@ -211,17 +212,34 @@ def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
 
 
 def summarize_cluster(items: list[dict]) -> tuple[str, str]:
+    """이슈(기사 묶음) 요약. 같은 기사·같은 발췌로 만든 프롬프트면 저장해 둔 요약을 다시 쓴다(매시간 색인을 갱신해도
+    묶음이 그대로인 이슈는 모델을 부르지 않는다. 질문 답·미리 만들기·정기 게시가 함께 쓴다)."""
+    prompt = cluster_prompt(items)
+    key = hashlib.sha1(f"{SUMMARY_CACHE_VERSION}\n{config.GEN_MODEL}\n{prompt}".encode()).hexdigest()
+    if hit := web.cache_get("summaries", key, max_age_hours=SUMMARY_CACHE_DAYS * 24):
+        return hit["title"], hit["summary"]
+    title, summary, ok = _summarize_cluster(items, prompt)
+    if ok:                                                  # 모델 실패로 만든 대체 문장은 저장하지 않는다(다음에 다시 시도)
+        web.cache_put("summaries", key, {"title": title, "summary": summary})
+    return title, summary
+
+
+SUMMARY_CACHE_VERSION = 1      # 요약 규칙(후처리)을 바꾸면 올려서 예전 저장분을 쓰지 않게 한다
+SUMMARY_CACHE_DAYS = 30
+
+
+def _summarize_cluster(items: list[dict], prompt: str) -> tuple[str, str, bool]:
     try:
-        out = llm.generate(cluster_prompt(items), run_name="news-cluster-summary", num_predict=300)
+        out = llm.generate(prompt, run_name="news-cluster-summary", num_predict=300)
     except llm.LLMUnavailable:
         raise
     except Exception:
         log.exception("군집 요약 실패, 기사 제목·문장으로 대체")
-        return short_headline(items[0]["title"]), plain_tone(article_sentence(items))
+        return short_headline(items[0]["title"]), plain_tone(article_sentence(items)), False
     title, summary = parse_cluster_output(out, items)
     if not summary_ok(summary, items):                                  # 근거가 약하거나 오타가 있으면 한 번 더 요약시켜 본다(1B는 실행마다 출력이 달라 두 번째에 통과하는 일이 많다)
         try:
-            out2 = llm.generate(cluster_prompt(items), run_name="news-cluster-summary-retry", num_predict=300, temperature=0.5)
+            out2 = llm.generate(prompt, run_name="news-cluster-summary-retry", num_predict=300, temperature=0.5)
             t2, s2 = parse_cluster_output(out2, items)
             score = lambda x: (not find_typos(x, items), summary_support(x, items))      # 오타 없는 쪽이 먼저, 그다음 근거 비율
             if score(s2) > score(summary):
@@ -230,7 +248,7 @@ def summarize_cluster(items: list[dict]) -> tuple[str, str]:
             raise
         except Exception:
             log.exception("요약 재시도 실패")
-    return grounded_title(title, items), plain_tone(grounded_summary(summary, items))
+    return grounded_title(title, items), plain_tone(grounded_summary(summary, items)), True
 
 
 _SAME_EVENT_FEW = (

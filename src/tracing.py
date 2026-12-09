@@ -15,6 +15,21 @@ def setup_tracing(required: bool = True) -> list[str]:
     return missing
 
 
+def untraced(fn):
+    """백그라운드 작업(색인 갱신·이슈 미리 만들기·정기 게시)은 LangSmith에 추적을 보내지 않는다. 사용자 질문만 추적해
+    무료 한도(월 추적 수)를 아끼고, 추적 화면에 질문 처리만 남게 한다. TRACE_BACKGROUND=true면 그대로 추적."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(*a, **k):
+        if config.TRACE_BACKGROUND:
+            return fn(*a, **k)
+        from langsmith import tracing_context
+        with tracing_context(enabled=False):
+            return fn(*a, **k)
+    return run
+
+
 def run_config(channel: str | None, intent: str | None, user_hash: str, thread_id: str) -> dict:
     """요청 1건 = 추적 1건. 사용자 ID는 해시로만 남긴다."""
     return {

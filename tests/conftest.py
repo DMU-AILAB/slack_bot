@@ -9,6 +9,13 @@ import pytest
 FIX = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cache(tmp_path_factory, monkeypatch):
+    """모든 테스트에서 캐시(기사 본문·공모전 상세·이슈 요약 저장분)를 임시 폴더로: 운영 data/cache에 쓰지도, 거기서 읽지도 않게."""
+    from src import config
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path_factory.mktemp("cache"))
+
+
 @pytest.fixture
 def fixtures():
     return FIX

@@ -368,3 +368,25 @@ def test_second_sentence_that_adds_interpretation_is_dropped():
     s1 = "오픈AI와 앤트로픽이 미공개 AI 모델 테스트 과정에서 인터넷 암호화 체계의 취약점을 각각 발견했다."
     assert grounded_summary(s1 + " 대중의 불안을 진화했다.", items) == s1                     # 전체는 통과(0.8대), 둘째 문장만 근거 없음
     assert grounded_summary(s1 + " 취약점은 인터넷 암호화 체계에서 발견했다.", items).count(".") == 2       # 뒷받침되는 둘째 문장은 둔다
+
+
+def test_cluster_summary_is_reused_for_the_same_articles_and_failures_are_not_saved(monkeypatch):
+    """매시간 색인을 갱신해도 기사 묶음이 그대로인 이슈는 모델을 다시 부르지 않는다. 모델 실패로 만든 대체 문장은 저장하지 않는다."""
+    from src import llm
+    from src.news import summary as sm
+    items = [{"title": "MS, 음성 모델 공개", "source_name": "AI TIMES", "published_epoch": 1,
+              "excerpt": "MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다."}]
+    calls = []
+
+    def boom(*a, **k):
+        calls.append("x")
+        raise RuntimeError("x")
+    monkeypatch.setattr(llm, "generate", boom)
+    sm.summarize_cluster(items)
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: calls.append(1) or "제목: MS 음성 모델 공개\n요약: MS가 1시간 음성을 6초 만에 받아쓰는 모델을 공개했다.")
+    first = sm.summarize_cluster(items)                              # 실패는 저장되지 않았으므로 다시 부른다
+    again = sm.summarize_cluster(items)
+    assert first == again and calls == ["x", 1]                      # 두 번째 성공 호출은 저장분
+    other = [dict(items[0], excerpt="MS가 새 음성 모델을 공개했다. 받아쓰기가 빨라졌다.")]
+    sm.summarize_cluster(other)
+    assert len(calls) > 2                                            # 발췌가 바뀌면(새 기사 등) 다시 요약

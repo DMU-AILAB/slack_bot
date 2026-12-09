@@ -23,7 +23,7 @@ from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
 from src.rag import indexer
-from src.tracing import run_config, setup_tracing
+from src.tracing import run_config, setup_tracing, untraced
 
 log = logging.getLogger("app")
 _sem = threading.Semaphore(1)       # Ollama는 한 번에 하나만 잘 돌아가므로 직렬화
@@ -198,14 +198,15 @@ def main() -> int:
         banner = testmode.banner()
         log.warning(banner)
         print(banner)
-    threading.Thread(target=refresh_loop, args=(_sem,), daemon=True, name="index-refresh").start()
-    threading.Thread(target=lambda: (time.sleep(20), warm_news_cache(_sem)), daemon=True, name="news-warm").start()
+    # 백그라운드 작업은 추적하지 않는다(untraced): LangSmith에는 사용자 질문 처리만 남긴다
+    threading.Thread(target=untraced(refresh_loop), args=(_sem,), daemon=True, name="index-refresh").start()
+    threading.Thread(target=untraced(lambda: (time.sleep(20), warm_news_cache(_sem))), daemon=True, name="news-warm").start()
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
     if config.DIGEST_ENABLED:
         from src.news import digest
-        threading.Thread(target=digest.scheduler_loop, args=(app.client, _sem), daemon=True, name="news-digest").start()
+        threading.Thread(target=untraced(digest.scheduler_loop), args=(app.client, _sem), daemon=True, name="news-digest").start()
     else:
         log.info("정기 소식 게시는 꺼져 있습니다 (켜려면 .env에 DIGEST_ENABLED=true)")
     handler = SocketModeHandler(app, config.env("SLACK_APP_TOKEN"))
