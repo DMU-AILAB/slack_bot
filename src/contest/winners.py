@@ -14,7 +14,9 @@ from src.sources import web
 
 log = logging.getLogger(__name__)
 AWARD_WORDS = re.compile(r"수상|대상|최우수|우수상|입상|선정|장려|금상|은상|동상|1등|2등|3등|우승")
-BAD_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".zip", ".hwp", ".pptx", ".xlsx")
+BAD_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".zip", ".hwp", ".hwpx", ".pptx", ".xlsx", ".docx")
+# 첨부파일 내려받기 주소('fileDownload.do?fileKey=…', '/download.do')는 본문이 아니라 파일이라 읽어도 수상 항목을 찾지 못한다
+FILE_URL = re.compile(r"download|filedown|attach|\.(pdf|hwpx?|docx?|pptx?|xlsx?|zip)(\?|$)", re.I)
 UNAVAILABLE_MSG = "웹 검색을 쓸 수 없어 수상작 분석을 하지 못했습니다."
 DISCLAIMER = "_웹 검색 결과를 정리한 것이라 정확하지 않을 수 있습니다. 공식 결과는 링크에서 확인하세요._"
 
@@ -55,7 +57,7 @@ def step_select_pages(s: dict) -> dict:
     per_domain, picked = {}, []
     for r in sorted(s["results"], key=score):
         host = urlsplit(r["url"]).netloc
-        if r["url"].lower().endswith(BAD_EXT) or per_domain.get(host, 0) >= 2 or r["url"] in {p["url"] for p in s.get("pages", [])}:
+        if r["url"].lower().endswith(BAD_EXT) or FILE_URL.search(r["url"]) or r["title"].lower().endswith(BAD_EXT) or per_domain.get(host, 0) >= 2 or r["url"] in {p["url"] for p in s.get("pages", [])}:
             continue
         per_domain[host] = per_domain.get(host, 0) + 1
         picked.append(r)

@@ -135,3 +135,10 @@ def test_news_extra_variable_takes_several_tab_urls(tmp_data, monkeypatch):
     monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: (0, len(docs)))
     indexer.index_news()
     assert seen == ["https://x/pub?gid=1&output=csv", "https://x/pub?gid=2&output=csv"]
+
+
+def test_news_title_html_entities_are_decoded():
+    rows = [{"수집시간": "2026-12-09 9:00", "기사 제목": "정수론 난제 &#8216;abc 추측&#8217; 증명", "주소": "https://aimatters.co.kr/news-report/65031/",
+             "요약": "A &amp; B"}]
+    r = sheets.parse_news_rows(rows)[0]
+    assert r.title == "정수론 난제 ‘abc 추측’ 증명" and r.summary == "A & B"

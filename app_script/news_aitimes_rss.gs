@@ -384,7 +384,9 @@ function tidyPunct_(s) {
 }
 
 function decode_(t) {
-  return t.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return t.replace(/&#x([0-9a-f]+);/gi, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })      // &#x2018; 같은 숫자형 문자
+          .replace(/&#(\d+);/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })              // &#8216; (워드프레스 피드)
+          .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
 

@@ -102,3 +102,14 @@ def test_winners_question_runs_through_the_whole_graph(tmp_data, monkeypatch):
     answer = graph.get_state(cfg).values["answer"]
     assert "w_select" in path and "w_read" in path and "w_extract" in path                  # 검색 결과가 다음 단계로 넘어감
     assert "수상작 분석" in answer and "스마트 온실 제어" in answer and "웹 검색을 쓸 수 없어" not in answer
+
+
+def test_attachment_download_urls_are_not_read():
+    """'fileDownload.do?fileKey=…'·'/download.do'는 첨부파일이라 본문을 읽을 수 없다(실제 검색에서 5개 중 4개가 이런 주소였음)."""
+    res = [{"title": t, "url": u, "snippet": "대상 수상"} for t, u in (
+        ("해커톤 수상작 모음집", "https://www.kpf.or.kr/commonfile/fileidDownLoad.do?file_id=1"),
+        ("수상작 모음", "https://bk4.pusan.ac.kr/bbs/14402/839613/download.do"),
+        ("해커톤_경진대회_공고문.hwp", "https://www.dsu.ac.kr/index.php?mode=fdn&idx=2162"),        # 주소로는 몰라도 제목이 파일 이름
+        ("AI 해커톤 수상작 발표", "https://news.example.com/article/123"))]
+    picked = [r["url"] for r in w.step_select_pages({"results": res})["to_read"]]
+    assert picked == ["https://news.example.com/article/123"]

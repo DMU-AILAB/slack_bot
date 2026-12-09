@@ -1,5 +1,6 @@
 """구글 시트 CSV 로더 (읽기 전용, 상세구현명세서 6.2). URL은 토큰처럼 취급해 로그에 찍지 않는다."""
 import csv
+import html
 import io
 import logging
 import re
@@ -120,11 +121,11 @@ def parse_news_rows(rows: list[dict]) -> list[NewsRow]:
             skipped += 1
             continue
         out.append(NewsRow(
-            title=norm_text(r.get("기사 제목", "")),
+            title=norm_text(html.unescape(r.get("기사 제목", "") or "")),            # 예전 행의 '&#8216;' 같은 남은 HTML 문자
             url=url,
             source_name=norm_text(r.get("매체", "")) or source_name_from_url(url),   # '기타 매체' 탭은 F열에 매체 이름이 있다
             collected_at=parse_dt(r.get("수집시간")),
-            summary=norm_text(r.get("요약", "") or ""),
+            summary=norm_text(html.unescape(r.get("요약", "") or "")),
             published_at=parse_dt(r.get("발행시각")),
         ))
     if skipped:

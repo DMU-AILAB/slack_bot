@@ -278,12 +278,11 @@ def _first_chunks(got: dict) -> dict[str, str]:
 
 def sheet_prize_text(it: dict) -> str:
     """본문에 시상 항목이 없을 때 링커리어 공고 정보(시상 규모·혜택)로 만든 답. 둘 다 없으면 빈 문자열."""
-    parts = []
-    if it.get("prize_won"):
-        parts.append(f"총 상금 {fmt_won(it['prize_won'])}")
     if it.get("benefits"):
-        parts.append(f"혜택: {escape_slack(it['benefits'])}")
-    return (" · ".join(parts) + "\n_(링커리어 공고 정보 기준. 자세한 시상 내역은 상세 페이지에서 확인해 주세요)_") if parts else ""
+        return f"혜택: {escape_slack(it['benefits'])}\n_(링커리어 공고 정보 기준. 자세한 시상 내역은 상세 페이지에서 확인해 주세요)_"
+    if it.get("prize_won"):                             # 총 상금은 위 카드에 이미 있으므로 되풀이하지 않고 부문별 내역이 없음을 알린다
+        return "공고 정보에는 위의 총 상금만 있고 부문별 시상 내역은 없습니다. 상세 페이지에서 확인해 주세요."
+    return ""
 
 
 def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple[str, list[dict]]:
