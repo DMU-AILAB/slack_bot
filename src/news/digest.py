@@ -103,9 +103,9 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
 
 
 # ---------------------------------------------------------------- 메시지 만들기
-FOOTER = "_다른 기사는 봇에게 `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`처럼 물어보세요(DM 또는 @멘션)._"
+FOOTER = "_다른 기사가 궁금하면 봇에게 DM으로 `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`처럼 물어보세요._"
 CARRY_MARK = "🔄"
-CARRY_NOTE = f"_{CARRY_MARK} 표시는 앞선 정리에서도 다룬 이슈가 이어지는 것입니다._"
+CARRY_NOTE = f"_{CARRY_MARK} 표시가 붙은 이슈는 지난 정리에 이어 오늘도 소식이 이어지고 있어요._"
 
 
 def title_date(day, since_epoch: float | None) -> str:
