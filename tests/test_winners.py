@@ -68,3 +68,37 @@ def test_same_work_in_two_pages_merges_sources(monkeypatch):
     works = {e["work"]: e["urls"] for e in out["entries"]}
     assert works["폐암 조기진단 AI"] == ["https://a.kr", "https://b.kr"] and "응급실 혼잡도 예측" in works
     assert w.enough(out)
+
+
+# ---------------------------------------------------------------- 그래프 전체 통과
+# 상태 정의(BotState)에 빠진 칸이 있으면 LangGraph가 그 값을 버려 다음 단계에서 KeyError가 났다(2026-12-09, 'results').
+from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
+
+from src import llm  # noqa: E402
+from src.graph import build_graph  # noqa: E402
+from src.sources import search as search_mod  # noqa: E402
+from src.sources import web  # noqa: E402
+
+PAGES = {
+    "https://a.example/award": "제5회 AI 해커톤 결과 발표. 대상은 한빛팀의 '스마트 온실 제어'가 받았다. 이 서비스는 센서 데이터로 온실을 제어한다. "
+                               "우수상은 푸른팀의 '병해충 사진 진단'이 받았다. " + "본문 " * 60,
+    "https://b.example/review": "AI 해커톤 수상 후기. 최우수상은 바다팀의 '수질 예측 모델'이 받았다. 장려상은 별팀의 '음성 메모 요약'이 받았다. " + "후기 " * 60,
+}
+
+
+def _fake_search(query, top_k=8):
+    return [search_mod.SearchResult("AI 해커톤 수상작 발표", u, "대상 수상", "") for u in PAGES]
+
+
+def test_winners_question_runs_through_the_whole_graph(tmp_data, monkeypatch):
+    monkeypatch.setattr(search_mod, "search", _fake_search)
+    monkeypatch.setattr(web, "fetch_html", lambda url, *a, **k: f"<html><body><p>{PAGES.get(url, '')}</p></body></html>")
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"entries": []})          # 정규식으로 뽑은 항목만 쓴다
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: "센서·예측 데이터를 쓴 서비스가 많다 [1][3]")
+    graph = build_graph(MemorySaver())
+    cfg = {"configurable": {"thread_id": "t:winners"}}
+    path = [n for u in graph.stream({"question": "AI 해커톤 수상작 특징 분석해줘", "user_hash": "t", "today": "2026-12-09",
+                                     "slack_channel": "t", "slack_thread": "t"}, cfg, stream_mode="updates") for n in u]
+    answer = graph.get_state(cfg).values["answer"]
+    assert "w_select" in path and "w_read" in path and "w_extract" in path                  # 검색 결과가 다음 단계로 넘어감
+    assert "수상작 분석" in answer and "스마트 온실 제어" in answer and "웹 검색을 쓸 수 없어" not in answer

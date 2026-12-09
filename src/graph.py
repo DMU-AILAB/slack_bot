@@ -47,6 +47,7 @@ class BotState(TypedDict, total=False):
     topic: str
     queries: list[str]
     search_round: int
+    results: list[dict]    # 웹 검색 결과(제목·주소·요약). 상태에 없으면 LangGraph가 버려 다음 단계로 넘어가지 않는다
     unavailable: bool
     to_read: list[dict]
     pages: list[dict]
@@ -64,7 +65,7 @@ class BotState(TypedDict, total=False):
 VOLATILE = {
     "channel": None, "q": "", "intent": None, "candidates": [], "unsupported": None, "answer": None, "stale": False,
     "topic": "", "queries": [],
-    "search_round": 0, "unavailable": False, "to_read": [], "pages": [], "entries": [], "extracted_urls": [], "features": [],
+    "search_round": 0, "results": [], "unavailable": False, "to_read": [], "pages": [], "entries": [], "extracted_urls": [], "features": [],
     "tool": None, "tool_calls": [], "restart": False,
 }
 

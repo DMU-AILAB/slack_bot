@@ -32,14 +32,18 @@ def _strip(s: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", s or ""))).strip()
 
 
+NAVER_HUB = "https://naverapihub.apigw.ntruss.com"
+
+
 def _naver(query: str, top_k: int) -> list[SearchResult]:
     cid, sec = config.env("NAVER_CLIENT_ID"), config.env("NAVER_CLIENT_SECRET")
     if not cid or not sec:
         raise SearchUnavailable("NAVER 검색 API 키가 없습니다")
     out: list[SearchResult] = []
     for kind in ("webkr", "blog", "news"):
-        r = requests.get(f"https://openapi.naver.com/v1/search/{kind}.json", params={"query": query, "display": top_k},
-                         headers={"X-Naver-Client-Id": cid, "X-Naver-Client-Secret": sec}, timeout=config.HTTP_TIMEOUT_SEC)
+        # NAVER API HUB(네이버 클라우드 플랫폼): 2026-06 개발자센터(openapi.naver.com)에서 이관됨. 키는 HUB 앱의 Client ID/Secret
+        r = requests.get(f"{NAVER_HUB}/search/v1/{kind}", params={"query": query, "display": top_k, "format": "json"},
+                         headers={"X-NCP-APIGW-API-KEY-ID": cid, "X-NCP-APIGW-API-KEY": sec}, timeout=config.HTTP_TIMEOUT_SEC)
         if r.status_code != 200:
             log.warning("Naver 검색 실패: HTTP %s (%s)", r.status_code, kind)
             if r.status_code in (401, 403, 429):

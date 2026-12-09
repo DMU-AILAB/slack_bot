@@ -378,7 +378,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 1. **파이 배포** — 파이 4 8GB로 교체 → `docs/DEPLOY_PI.md` 순서(코드 동기화, 설치, `.env` 복사, 노트북에서 만든 `data/` 복사) → 테스트 모드 검증 → 운영 전환. 운영 인덱스는 노트북에서 이미 만들어 두었습니다.
 2. **뉴스 트리거 확인** — `startNewsCollection()` 실행 여부, 매시간 시트에 새 행이 쌓이는지, 매체별 탭 8개가 생겼는지(생기면 CSV 주소를 `.env`의 `SHEET_CSV_NEWS_EXTRA`에).
 3. **GPU PC 실측(선택)** — `gemma3:1b`+`bge-m3`를 8GB GPU에 올려 `ollama ps`로 VRAM 확인, 응답 시간. (`gemma3:4b` 전환은 NAS에서 돌지 않아 하지 않기로 함)
-5. **수상작 분석 키 설정과 품질 측정** — Naver 키(또는 SearXNG). 과제의 "상용 API 금지"가 LLM API만 뜻하는지 확인(포함이면 SearXNG 자체 호스팅을 기본으로 변경).
+5. **수상작 분석 품질 측정** — Naver 검색 키는 2026-12-09에 **NAVER API HUB**(네이버 클라우드 플랫폼) 앱 키로 설정함(개발자센터 검색 API는 2026-06 HUB로 이관, 호출 주소 `naverapihub.apigw.ntruss.com/search/v1/…`, 헤더 `X-NCP-APIGW-API-KEY-ID/KEY`). 과제의 "상용 API 금지"가 LLM API만 뜻하는지 확인(포함이면 SearXNG 자체 호스팅을 기본으로 변경).
 6. **군집 임계값·점수 가중치 튜닝** — 기사가 충분히 쌓인 뒤 실데이터로.
 7. **상시 실행** — 파이 NAS의 systemd 서비스(`deploy/ailab-bot.service`). 파이 CPU가 느리면 같은 공유기 안의 GPU PC를 모델 서버로 쓰고 `OLLAMA_HOST`만 바꿉니다.
 7-1. **개선 후보** — 소식 군집 품질(사람이 라벨링한 기사 묶음으로 임계값 측정), 소식 요약의 근거 밖 표현 줄이기.
