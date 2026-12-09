@@ -33,6 +33,8 @@ WEEKDAY_KO = "월화수목금토일"
 MIN_SOURCES = cl.MIN_SOURCES  # '뜨거운 감자'로 보는 최소 매체 수(서로 다른 사이트, 3). 2곳이면 보도자료를 두 매체가 받아쓴 것도 걸려 3곳으로(2026-12-08)
 MAX_LOOKBACK_H = 80          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 09:20 → 월요일 09:20이 72시간, 늦게 따라잡는 게시 2시간 + 여유)
 RETRY_SEC = 600
+CARRY_HOURS = 24             # 직전 정리 이전 이만큼의 기사도 함께 묶고 매체 수를 센다: 어제의 이슈가 오늘도 이어지면 다시 올린다
+CARRY_MIN_NEW_SOURCES = 2    # 이어지는 이슈는 새 기사를 쓴 매체가 이만큼 이상일 때만(후속 기사 1건으로 같은 이슈가 반복되지 않게)
 
 
 # ---------------------------------------------------------------- 상태 (중복 게시 방지)
@@ -129,17 +131,26 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     clusters, used = [], []
     calls_left = config.DIGEST_EVENT_CHECK_MAX_CALLS
     judge = sm.same_event if config.DIGEST_EVENT_CHECK else None       # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
+    is_new = lambda i: context[i]["url"] in new_urls
     for members in cl.groups(cl.cluster_embeddings(emb)):
-        new_members = [i for i in members if context[i]["url"] in new_urls]
+        new_members = [i for i in members if is_new(i)]
         if not new_members:
-            continue                                    # 새 기사가 없는 이슈는 이미 앞서 다룸
+            continue                                    # 새 기사가 없는 이야기는 이미 앞서 다룸
         used += [context[i]["url"] for i in new_members]
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
-        # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게).
-        parts, n = cl.event_clusters(new_members, context, emb, judge, calls_left)
+        # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 앞선 기사(CARRY_HOURS)도 함께 세어,
+        # 어제 다룬 이슈라도 오늘 새 기사가 이어지면 다시 올린다.
+        parts, n = cl.event_clusters(members, context, emb, judge, calls_left)
         calls_left -= n
-        parts[0].earlier = len(members) - len(new_members)        # 앞선 정리의 같은 이야기 기사 수(가장 큰 갈래에만)
-        clusters += parts
+        for p in parts:
+            fresh = [i for i in p.central if is_new(i)]
+            if not fresh:
+                continue                                # 이 갈래에는 새 기사가 없다
+            p.earlier = len(p.members) - len(fresh)
+            if p.earlier and len({context[i].get("source_name", "") for i in fresh}) < CARRY_MIN_NEW_SOURCES:
+                continue                                # 이어지는 이슈인데 새로 쓴 매체가 적다(후속 1건)
+            p.central = fresh                            # 매체 수는 앞선 기사까지 세고, 요약·링크는 새 기사만(앞선 기사는 이미 정리함)
+            clusters.append(p)
     clusters.sort(key=cl.rank_key)                      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
         return any(context[i].get("ai_related", True) for i in c.members)
@@ -152,7 +163,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     blocks, _ = flow.render_issues(hot, context, digest=True)
     for k, c in enumerate(hot):
         if c.earlier:
-            blocks[k] += f"\n   _앞선 정리에서 다룬 같은 사건 기사 {c.earlier}건 있음_"
+            blocks[k] += f"\n   _이어지는 이슈: 새 기사 {c.n_articles - c.earlier}건 (앞서 나온 기사 {c.earlier}건)_"
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
@@ -219,7 +230,7 @@ def build(job: str, now: datetime | None = None, state: dict | None = None) -> t
     since = max(min(sched, last) if last else sched, now_epoch - MAX_LOOKBACK_H * 3600)
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     posted = set(st.get("posted_urls", []))
-    context, emb = collect(min(since, day_start), now_epoch)
+    context, emb = collect(min(since - CARRY_HOURS * 3600, day_start), now_epoch)
     if not context:
         return None, []
     new_urls = {m["url"] for m in context if int(m.get("published_epoch", 0)) > since and m["url"] not in posted}

@@ -390,9 +390,8 @@ def test_watchdog_setup_replaces_only_its_trigger_and_leaves_token_alone(r):
 def test_contest_skips_posting_when_only_below_college_can_join(r):
     y = r["contest_youth_only"]
     assert not any("LangChain" in (p["text"] or "") for p in y["posts"])           # 청소년만: 채널에 보내지 않음
-    row = [a for a in y["appended"] if "LangChain" in a[1]][0]
-    assert row[6] == "청소년" and any("대학생 참가 불가" in l for l in y["logs"])        # 시트에는 기록(중복 방지·자료)
-    assert "sentIdsArray" in y["propSets"]
+    assert not any("LangChain" in a[1] for a in y["appended"])                     # 시트에도 넣지 않는다
+    assert any("대학생 참가 불가" in l for l in y["logs"]) and "sentIdsArray" in y["propSets"]   # ID만 기억(다음에 다시 읽지 않게)
     both = r["contest_youth_and_college"]
     assert any("LangChain" in (p["text"] or "") for p in both["posts"])            # 대학생이 함께 있으면 보냄
 

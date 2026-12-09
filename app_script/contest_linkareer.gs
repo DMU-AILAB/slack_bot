@@ -19,7 +19,8 @@ var SHEET_NAME = "시트1";               // 기록할 탭 이름. 없으면 활
 // 링커리어 카테고리 35(IT·과학·공학)에서 가져온 공고 중 제목에 아래 말이 있는 것만 보낸다.
 var KEYWORDS_KO = ["인공지능", "데이터", "해커톤", "머신러닝", "딥러닝", "에이전트", "알고리즘", "코딩", "소프트웨어", "프로그래밍", "생성형", "로봇"]; // 부분 문자열 일치
 var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data", "Python", "Coding"];                  // 독립된 단어일 때만 일치 (TRAIN, MAIN 제외)
-// 참가 대상(상세 페이지)이 모두 이 값들이면 대학생이 참가할 수 없는 공고로 보고 채널에 보내지 않는다(시트에는 기록).
+// 참가 대상(상세 페이지)이 모두 이 값들이면 대학생이 참가할 수 없는 공고로 보고 채널에도 시트에도 넣지 않는다
+// (ID만 기억해 다음 실행에서 상세 페이지를 다시 읽지 않는다).
 // 대상이 비어 있으면(상세 읽기 실패) 보낸다. '직장인/일반인'은 대학생도 참가할 수 있어 보낸다.
 var BELOW_COLLEGE = ["청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"];
 var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
@@ -71,11 +72,8 @@ function fetchAndSendContestToSlack() {
       if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
       if (!forCollege_(detail.targets)) {
-        Logger.log("⏭ 대학생 참가 불가(대상: " + detail.targets + ")라 전송 생략" + (testMode ? "" : ", 시트에만 기록") + ": " + title);
-        if (!testMode) {
-          sheet.appendRow([nowStr_(), title, link, dates.start, dates.end, host].concat(detailCols_(detail)));
-          sentIds.push(String(c.id));
-        }
+        Logger.log("⏭ 대학생 참가 불가(대상: " + detail.targets + ")라 전송·기록 생략: " + title);
+        if (!testMode) sentIds.push(String(c.id));
         continue;
       }
       var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, testMode));
