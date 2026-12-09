@@ -191,7 +191,7 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     일반 마크다운은 글자 크기를 바꿀 수 없어서 제목을 돋보이게 하려면 블록이 필요하다."""
     paras = [p for p in text.split("\n\n") if p.strip()]
     title = re.sub(r"\*", "", paras[0]).strip() if paras else ""
-    footer = paras[-1] if len(paras) > 1 and re.fullmatch(r"_[^\n]+_", paras[-1].strip()) else None
+    footer = paras[-1] if len(paras) > 1 and re.fullmatch(r"_[^\n]+_(\n_[^\n]+_)*", paras[-1].strip()) else None   # 안내 줄 여러 개도 함께
     body = paras[1:-1] if footer else paras[1:]
     sections, cur = [], ""
     for p in body:                                   # 이슈 문단을 글자 한도 안에서 묶어 section 블록으로
@@ -205,7 +205,7 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
     blocks += [{"type": "section", "text": {"type": "mrkdwn", "text": sec}} for sec in sections]
     if footer:
-        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": footer.strip()}]})
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": line} for line in footer.strip().split("\n")]})
     messages = [blocks[i:i + MAX_BLOCKS] for i in range(0, len(blocks), MAX_BLOCKS)]
     return title, messages
 

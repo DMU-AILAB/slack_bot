@@ -407,3 +407,12 @@ def test_issue_from_yesterday_is_posted_again_when_two_new_sources_continue_it(f
     assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e"}              # 링크·기록은 새 기사만
     text, _ = digest.period_message(metas, emb, {"https://x/d"}, DAY)
     assert "1. *" not in text                                                                      # 새 매체 1곳뿐: 다시 올리지 않음
+
+
+def test_footer_with_the_carry_note_stays_small_gray_text():
+    """맨 아래 안내가 두 줄(🔄 설명 포함)이어도 context 블록(작은 회색 글씨)으로 보낸다."""
+    text = "🔥 *12월 9일 수요일 · 뜨거운 감자*\n\n1. *이슈* 🔄\n   <https://x/1|요약>\n\n" + digest.FOOTER + "\n" + digest.CARRY_NOTE
+    _, messages = digest.to_blocks(text)
+    blocks = messages[0]
+    assert blocks[-1]["type"] == "context" and [e["text"] for e in blocks[-1]["elements"]] == [digest.FOOTER, digest.CARRY_NOTE]
+    assert not any(b["type"] == "section" and "표시는" in b["text"]["text"] for b in blocks)
