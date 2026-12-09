@@ -341,3 +341,37 @@ def test_prize_question_falls_back_to_sheet_prize_and_benefits(tmp_data, monkeyp
         assert "총 상금 300만 원" in text
     finally:
         store.get_store.cache_clear()
+
+
+def test_detail_question_reads_the_page_once_when_not_cached(tmp_data, monkeypatch):
+    """목록은 시트로, 세부 질문은 본문으로: 본문을 아직 안 읽은 공고면 질문 때 한 번 읽어 답한다."""
+    from src import config
+    from src.sources import web
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    monkeypatch.setattr(store, "embeddings", lambda: DeterministicFakeEmbedding(size=32))
+    store.get_store.cache_clear()
+    calls = []
+
+    def fake_detail(aid, url, refresh=False):
+        calls.append(aid)
+        d = {"activity_id": aid, "sections": {"criteria": "창의성 40%, 완성도 60%"}}
+        web.cache_put("contests", aid, d)
+        return d
+    monkeypatch.setattr(web, "contest_detail", fake_detail)
+    store.upsert_changed("contest", contest_docs(row("41", "메디컬 데이터 해커톤", date(2026, 12, 21)), None))
+    try:
+        text, _ = flow.answer("메디컬 데이터 해커톤 심사 기준 알려줘", TODAY)
+        assert "창의성 40%" in text and calls == ["41"]
+        flow.answer("메디컬 데이터 해커톤 심사 기준 알려줘", TODAY)
+        assert calls == ["41"]                                                     # 두 번째는 저장된 본문
+    finally:
+        store.get_store.cache_clear()
+
+
+def test_card_uses_sheet_targets_and_total_prize_first():
+    it = {"title": "A 공모전", "url": "https://linkareer.com/activity/1", "deadline": date(2026, 12, 21), "start": None,
+          "host": "", "eligibility": "대학(원)생 3인 이하 팀, 참가비 무료", "prize": "대상 100만원", "prize_won": 4_000_000,
+          "sheet_prize_won": 4_000_000, "targets": "대학생, 직장인/일반인"}
+    card = render.render_item(it, TODAY)
+    assert "대상: 대학생/일반인, 무료, 3인 이하 팀" in card and "시상: 총 상금 400만 원" in card

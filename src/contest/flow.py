@@ -7,7 +7,7 @@ from src import config
 from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
 from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, section_text
 from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions, is_broad
-from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item
+from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item, targets_label
 from src.rag import state
 from src.rag.store import get_store
 from src.sources import web
@@ -46,8 +46,9 @@ def _item(meta: dict, today: date) -> dict:
         "id": meta["activity_id"], "title": meta["title"], "url": meta["url"], "deadline": deadline,
         "start": int_to_date(meta.get("start_ts", 0)), "host": meta.get("host") or d.get("host", ""),
         "eligibility": sec.get("eligibility", ""), "prize": prize,
-        # 상금(원): 본문 시상 항목의 금액, 없으면 링커리어 '시상 규모'(만원). 정렬·'N원 이상' 조건·목록 표시가 이 숫자를 쓴다
-        "prize_won": prize_amount(prize) or int(d.get("prize_man") or meta.get("sheet_prize_man") or 0) * 10000,
+        # 상금(원): 시트의 링커리어 '시상 규모'(만원, 총액)를 먼저, 없으면 본문 시상 항목의 금액. 정렬·'N원 이상' 조건·목록 표시가 이 숫자를 쓴다
+        "prize_won": int(meta.get("sheet_prize_man") or 0) * 10000 or prize_amount(prize) or int(d.get("prize_man") or 0) * 10000,
+        "sheet_prize_won": int(meta.get("sheet_prize_man") or 0) * 10000,
         "collected_ts": meta.get("collected_ts", 0), "targets": meta.get("targets", ""),
         "benefits": meta.get("benefits", ""),
     }
@@ -286,7 +287,9 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
     """질문에 든 항목(시상, 참가 자격 등)을 모두 보여 준다. 마감·접수 기간 질문은 맨 위 카드의 마감 표시가 답이다."""
     got = get_store("contest").get(where={"activity_id": aid}, include=["metadatas", "documents"])
     docs = _first_chunks(got)
-    cached = web.cache_get("contests", aid) or {}
+    # 목록·카드는 시트 값으로 답하고, 세부 항목(주제·심사 기준·시상 내역 등)은 상세 페이지 본문으로 답한다.
+    # 본문을 아직 읽지 않은 공고(마감됐거나 색인 때 읽기 한도를 넘음)는 이때 한 번 읽어 저장한다.
+    cached = web.cache_get("contests", aid) or web.contest_detail(aid, got["metadatas"][0]["url"]) or {}
     full = cached.get("sections") or {}        # 항목 원문 전체(청크 하나가 500자로 잘리기 전)
     it = _item(got["metadatas"][0], today)
     keys = [k for k in cq.aspects if k != "period"] or ([] if "period" in cq.aspects else ["overview"])
@@ -298,6 +301,8 @@ def _answer_detail(cq: ContestQuery, aid: str, title: str, today: date) -> tuple
         elif k == "overview" and cached.get("overview"):         # 개요는 카드와 겹치는 머리말(주최·분야·접수 기간)을 빼고 완결된 문장까지만
             text, cut = overview_text(cached["overview"], title)
             text = escape_slack(text) + ("\n_(이어지는 내용은 위 제목의 상세 페이지에서 볼 수 있습니다)_" if cut else "")
+        elif k == "eligibility" and not body and it.get("targets"):
+            text = targets_label(it["targets"]) + "\n_(링커리어 공고 분류 기준. 자세한 자격은 상세 페이지에서 확인해 주세요)_"
         elif k == "prize" and (not body or not prize_text_ok(body.split("\n", 1)[-1])):
             text = sheet_prize_text(it)                           # 본문에 시상 항목이 없으면 링커리어 공고 정보(시트 H·I열)
         elif not body or (k == "overview" and len(body) < 20):

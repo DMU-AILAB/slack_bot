@@ -107,9 +107,25 @@ def _team_label(t: str) -> str:
     return "팀 가능" if re.search(r"팀|단체", t) else ""
 
 
-def eligibility_label(t: str) -> str:
-    """참가 대상 원문을 '누구나, 무료, 5인 팀' 같은 짧은 라벨로. 규칙에 걸리는 게 없으면 짧은 원문만 쓰고, 긴 문장은 뺀다."""
+_TARGET_NAMES = {"대상 제한 없음": "누구나", "직장인/일반인": "일반인"}
+
+
+def targets_label(targets: str) -> str:
+    """시트 G열(링커리어 분류 '대학생, 직장인/일반인') → '대학생/일반인'. '대상 제한 없음'이 있으면 '누구나'."""
+    names = [t.strip() for t in (targets or "").split(",") if t.strip()]
+    if "대상 제한 없음" in names:
+        return "누구나"
+    return "/".join(_TARGET_NAMES.get(n, n) for n in names)
+
+
+def eligibility_label(t: str, targets: str = "") -> str:
+    """참가 대상을 '누구나, 무료, 5인 팀' 같은 짧은 라벨로. 누구인지는 시트의 링커리어 분류(targets)를 먼저 쓰고,
+    나이·무료·팀 규모는 본문에서 붙인다. 규칙에 걸리는 게 없으면 짧은 원문만 쓰고, 긴 문장은 뺀다."""
     t = clean_eligibility(t)
+    if who_sheet := targets_label(targets):
+        age = _age_label(t)
+        extras = [x for x in ("무료" if "무료" in t else "", _team_label(t)) if x]
+        return ", ".join([who_sheet + (f"/{age}" if age else "")] + extras)
     if not t:
         return ""
     if re.search(r"제한\s*없|누구나|누구든|무관", t):
@@ -140,11 +156,14 @@ def render_item(it: dict, today: date) -> str:
         lines.append(f"{'⏰ ' if 0 <= n <= 3 else ''}마감: {fmt_day(it['deadline'], today)} · *{dday(n)}*")
     else:
         lines.append("마감: 확인 필요")
-    if label := eligibility_label(it["eligibility"]):
+    if label := eligibility_label(it["eligibility"], it.get("targets", "")):
         lines.append(f"대상: {escape_slack(label)}")
-    pz = amount_phrase(it["prize"]) if prize_text_ok(it["prize"]) else ""
-    if not pz and it.get("prize_won"):                  # 본문에 금액이 없고 링커리어 '시상 규모'만 있는 공고
-        pz = f"총 상금 {fmt_won(it['prize_won'])}"
+    if it.get("sheet_prize_won"):                       # 시트의 링커리어 '시상 규모'(총액)를 먼저 쓴다
+        pz = f"총 상금 {fmt_won(it['sheet_prize_won'])}"
+    else:
+        pz = amount_phrase(it["prize"]) if prize_text_ok(it["prize"]) else ""
+        if not pz and it.get("prize_won"):              # 본문에 금액이 없고 상세 페이지의 '시상 규모'만 있는 공고
+            pz = f"총 상금 {fmt_won(it['prize_won'])}"
     if pz:
         lines.append(f"시상: {escape_slack(pz)}")
     if it["host"]:
