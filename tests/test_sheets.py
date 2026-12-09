@@ -108,3 +108,10 @@ def test_contest_prize_and_benefit_columns_are_read():
     assert a[0].prize_man == 1000 and a[0].benefits == "인턴/정규직채용, 기술 세미나 발표"
     b = sheets.parse_contest_rows(sheets.parse_csv_text(head + "\n2026-12-02 12:40,B,https://linkareer.com/activity/2,,,X,,,\n"))
     assert b[0].prize_man == 0 and b[0].benefits == ""
+
+
+def test_news_rows_take_source_name_from_column_when_present():
+    rows = [{"수집시간": "2026-12-09 9:00", "기사 제목": "A", "주소": "https://byline.network/2026/12/8-557/", "매체": "바이라인네트워크"},
+            {"수집시간": "2026-12-09 9:00", "기사 제목": "B", "주소": "https://www.aitimes.kr/news/articleView.html?idxno=1"}]
+    a, b = sheets.parse_news_rows(rows)
+    assert a.source_name == "바이라인네트워크" and b.source_name == "인공지능신문"

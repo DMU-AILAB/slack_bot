@@ -30,7 +30,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true }) {
+function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true, other = () => null }) {
   const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
@@ -74,6 +74,8 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
         out.posts.push({ url, channel: b.channel, auth: o.headers.Authorization, text: b.text, blocks: b.blocks, unfurl: b.unfurl_links });
         return { getResponseCode: () => 200, getContentText: () => JSON.stringify(botOk ? { ok: true } : { ok: false, error: "not_in_channel" }) }; }
       if (/api\.linkareer\.com/.test(url)) return { getResponseCode: () => 200, getContentText: () => lk };
+      if (/aipostkorea|aimatters|digitaltoday|datanet|itdaily|it\.chosun|byline\.network|tech42/.test(url)) {
+        const x = other(url); return { getResponseCode: () => (x ? 200 : 404), getContentText: () => x || "" }; }
       if (/news\.hada\.io\/rss/.test(url)) return { getResponseCode: () => geekStatus, getContentText: () => mkAtom(geekIds) };
       if (/aitimes\.com\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => mkRss(comCount, comBase, "AT기사", "www.aitimes.com") };
       if (/aitimes\.kr\/rss\//.test(url)) return { getResponseCode: () => 200, getContentText: () => (rssCount === 5 ? RSS : mkRss(rssCount)) };
@@ -228,6 +230,15 @@ const res = {
   news_default: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: PROD, sheetName: "전송기록", rssCount: 14 }),
   news_overflow_second_run: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: { ...PROD, sentArticleKeys: JSON.stringify(Array.from({ length: 14 }, (_, k) => "kr" + (101 + k))) }, sheetName: "전송기록", rssCount: 14 }),
+  // 기타 매체: 전문지가 아닌 곳은 AI 기사만, 주소는 idxno·쿼리 제거 형식으로 통일, 이미 있는 주소는 건너뜀
+  news_other_feeds: run({ file: "news_aitimes_rss.gs", fn: "collectNews", props: {}, sheetName: "AI TIMES", rssCount: 0, comCount: 0, geekIds: [],
+    tabRows: { "기타 매체": [["2026-12-08 09:00", "예전 기사", "https://www.datanet.co.kr/news/articleView.html?idxno=1", "", "", "데이터넷"]] },
+    other: url => (/datanet/.test(url) ? `<rss><channel>
+      <item><title>예전 기사</title><link>https://www.datanet.co.kr/news/articleView.html?idxno=1&amp;x=1</link><description>AI</description></item>
+      <item><title><![CDATA[AI 반도체 신제품 출시]]></title><link>https://www.datanet.co.kr/news/articleView.html?idxno=2&amp;sc=1</link><description><![CDATA[<p><strong>엔비디아</strong>가 발표</p>]]></description><pubDate>Tue, 08 Dec 2026 10:00:00 +0900</pubDate></item>
+      <item><title>주식 시장 동향</title><link>https://www.datanet.co.kr/news/articleView.html?idxno=3</link><description>코스피 상승</description></item>
+    </channel></rss>` : /byline/.test(url) ? `<rss><channel><item><title>바이라인 기사</title><link>https://byline.network/2026/12/8-557/?utm_source=rss</link><description>증권 소식</description></item></channel></rss>`
+      : /aimatters/.test(url) ? `<rss><channel><item><title>주식 시장 동향</title><link>https://aimatters.co.kr/news-report/64888/?utm_source=rss</link><description>AI 전문지라 그대로</description></item></channel></rss>` : null) }),
   // 봇 감시(watchdog.gs): 신호 받기 · 멈춤/문제/복구 메일 · 트리거 설정
   ...watchdogScenarios(),
 };

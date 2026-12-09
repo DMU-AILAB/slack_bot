@@ -1,7 +1,8 @@
 // ============================================================
-// AI 뉴스 수집(인공지능신문 · AI타임스 · GeekNews) → 스프레드시트 한 파일의 매체별 탭에 기록 (+선택: 슬랙 전송)
-// 탭: '인공지능신문' · 'AI TIMES' · 'GeekNews' (없으면 만든다). 열은 모두 같다:
-//   A 수집시간 | B 기사 제목 | C 주소 | D 요약(RSS 설명) | E 발행시각
+// AI 뉴스 수집(인공지능신문 · AI타임스 · GeekNews + 기타 8개 매체) → 스프레드시트 한 파일의 탭에 기록 (+선택: 슬랙 전송)
+// 탭: '인공지능신문' · 'AI TIMES' · 'GeekNews' · '기타 매체' (없으면 만든다). 열은 모두 같다:
+//   A 수집시간 | B 기사 제목 | C 주소 | D 요약(RSS 설명) | E 발행시각   ('기타 매체' 탭만 F 매체 이름이 더 있다)
+// 기타 매체(OTHER_FEEDS)는 봇의 RSS 수집(src/sources/feeds.py FEEDS)과 같은 목록이다. AI 전문지가 아닌 곳은 AI 관련 기사만 적는다.
 // 새 기사는 모두 시트에 기록한다. 슬랙에는 기본으로 올리지 않는다(MAX_SLACK_POSTS = 0).
 // 채널에는 봇이 평일 아침·점심·저녁에 그 시간대 새 기사를 정리해 올린다(src/news/digest.py).
 // 예전처럼 기사를 슬랙에 바로 올리려면 MAX_SLACK_POSTS 를 10 정도로 되돌린다.
@@ -69,6 +70,7 @@ function collectNews() {
       try { total += collectSite_(k, ctx); } catch (e) { Logger.log("❌ " + k + " 수집 에러: " + e.toString()); }
     });
     if (!testMode && !only) total += collectGeekNews_(ctx);
+    if (!testMode && !only) total += collectOtherFeeds_(ctx);
     if (!testMode && !tabTest) {
       if (ctx.sent.length > SENT_IDS_KEEP) ctx.sent = ctx.sent.slice(-SENT_IDS_KEEP);
       props.setProperty("sentArticleKeys", JSON.stringify(ctx.sent));
@@ -164,6 +166,88 @@ function parseGeekNews_(xml) {
     out.push({ id: idm[1], title: decode_(title.trim()), link: "https://news.hada.io/topic?id=" + idm[1], summary: summary, published: toDateTime_(pub) });
   }
   return out;
+}
+
+// ===================== 기타 매체 (RSS → '기타 매체' 탭) =====================
+// 봇의 RSS 수집과 같은 목록(src/sources/feeds.py). host가 있는 곳(ndsoft CMS)은 주소를 idxno 형식으로 통일한다.
+var OTHER_TAB = "기타 매체";
+var OTHER_FEEDS = [
+  { name: "AI포스트", url: "https://cdn.aipostkorea.com/rss/gn_rss_allArticle.xml", host: "www.aipostkorea.com", aiOnly: true },
+  { name: "AI매터스", url: "https://www.aimatters.co.kr/rss", aiOnly: true },
+  { name: "디지털투데이", url: "https://www.digitaltoday.co.kr/rss/S1N10.xml", host: "www.digitaltoday.co.kr" },
+  { name: "데이터넷", url: "https://www.datanet.co.kr/rss/allArticle.xml", host: "www.datanet.co.kr" },
+  { name: "아이티데일리", url: "https://www.itdaily.kr/rss/allArticle.xml", host: "www.itdaily.kr" },
+  { name: "IT조선", url: "https://it.chosun.com/rss/S1N11.xml", host: "it.chosun.com" },
+  { name: "바이라인네트워크", url: "https://byline.network/feed/" },
+  { name: "테크42", url: "https://www.tech42.co.kr/feed/" }
+];
+// AI 전문지가 아닌 매체는 제목·요약에 이 말이 있는 기사만 적는다(봇의 AI_KEYWORDS와 같은 규칙, src/rag/indexer.py)
+var AI_KEYWORDS_RE = /\bAI\b|인공지능|LLM|GPT|딥러닝|머신러닝|생성형|에이전트|챗봇|오픈AI|OpenAI|Anthropic|Claude|Gemini|제미나이|엔비디아|NVIDIA|딥시크|DeepSeek|앤트로픽|클로드|코파일럿|퍼플렉시티|그록|딥마인드|미스트랄|허깅페이스|RAG|파인튜닝|트랜스포머|모델|학습|추론|GPU|거대 ?언어|자율주행|로봇/i;
+
+// 매체마다 새 기사를 '기타 매체' 탭에 기록한다(슬랙에는 올리지 않음). 한 매체가 실패해도 다음 매체를 계속한다. 새 기사 수를 돌려준다.
+function collectOtherFeeds_(ctx) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB_PREFIX_ + OTHER_TAB);   // 새 기사가 있을 때만 만든다
+  var seen = {};
+  if (sheet && sheet.getLastRow() >= 2) sheet.getRange(2, 3, sheet.getLastRow() - 1, 1).getValues().forEach(function (r) { seen[String(r[0])] = true; });
+  var total = 0;
+  OTHER_FEEDS.forEach(function (f) {
+    try {
+      var res = UrlFetchApp.fetch(f.url, { "muteHttpExceptions": true, "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" } });
+      var xml = res.getContentText("UTF-8");
+      if (res.getResponseCode() !== 200 || xml.indexOf("<item") === -1) { Logger.log("⚠ " + f.name + " RSS 실패: HTTP " + res.getResponseCode()); return; }
+      var fresh = parseOtherItems_(xml, f).filter(function (a) {
+        return !seen[a.link] && (f.aiOnly || AI_KEYWORDS_RE.test(a.title + " " + a.summary));
+      });
+      if (fresh.length && !sheet) sheet = otherSheet_();
+      fresh.reverse().forEach(function (a) {          // 오래된 기사부터
+        sheet.appendRow([ctx.nowStr, a.title, a.link, a.summary, a.published, f.name]);
+        seen[a.link] = true;
+      });
+      if (fresh.length) Logger.log("🆕 " + f.name + " 새 기사 " + fresh.length + "건 시트에 기록");
+      total += fresh.length;
+      Utilities.sleep(500);
+    } catch (e) { Logger.log("⚠ " + f.name + " 수집 실패: " + e.toString()); }
+  });
+  return total;
+}
+
+function parseOtherItems_(xml, f) {
+  var items = xml.split(/<item[\s>]/);
+  var out = [];
+  for (var i = 1; i < items.length && out.length < MAX_FEED_ITEMS; i++) {
+    var it = items[i];
+    var title = cdata_(it, "title"), link = otherUrl_(cdata_(it, "link"), f), desc = cdata_(it, "description");
+    if (!title || !link) continue;
+    var summary = tidyPunct_(decode_(stripInline_(desc).replace(/<\/(li|p|div)>|<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()));
+    if (summary.length > SUMMARY_MAX) summary = summary.substring(0, SUMMARY_MAX) + "...";
+    out.push({ title: decode_(title.trim()).replace(/\s+/g, " "), link: link, summary: summary, published: toDateTime_(cdata_(it, "pubDate")) });
+  }
+  return out;
+}
+
+// 봇(src/sources/feeds.py _item_url)과 같은 규칙: host가 있으면 idxno 형식, 아니면 쿼리·조각을 뗀 주소. 읽을 수 없으면 "".
+function otherUrl_(link, f) {
+  var u = decode_(String(link || "").trim());
+  if (f.host) {
+    var m = u.match(/idxno=(\d+)/);
+    return m ? "https://" + f.host + "/news/articleView.html?idxno=" + m[1] : "";
+  }
+  var p = u.match(/^https?:\/\/([^\/?#]+)([^?#]*)/i);
+  return p && p[2] && p[2] !== "/" ? "https://" + p[1] + p[2] : "";
+}
+
+function otherSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var name = TAB_PREFIX_ + OTHER_TAB;
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(SHEET_COLS.concat(["매체"]));
+    Logger.log("🆕 '" + name + "' 탭을 만들었습니다. 봇 .env의 SHEET_CSV_NEWS_OTHERS에 이 탭의 CSV 주소(gid 포함)를 넣으세요");
+  } else if (sh.getLastRow() === 0) {
+    sh.appendRow(SHEET_COLS.concat(["매체"]));
+  }
+  return sh;
 }
 
 // 발행시각 문자열(ISO 또는 RFC 822) → 'yyyy-MM-dd HH:mm'(한국 시각). 읽지 못하면 빈 값(봇이 수집시간을 대신 쓴다).

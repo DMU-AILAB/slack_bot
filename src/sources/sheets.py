@@ -118,7 +118,7 @@ def parse_news_rows(rows: list[dict]) -> list[NewsRow]:
         out.append(NewsRow(
             title=norm_text(r.get("기사 제목", "")),
             url=url,
-            source_name=source_name_from_url(url),
+            source_name=norm_text(r.get("매체", "")) or source_name_from_url(url),   # '기타 매체' 탭은 F열에 매체 이름이 있다
             collected_at=parse_dt(r.get("수집시간")),
             summary=norm_text(r.get("요약", "") or ""),
             published_at=parse_dt(r.get("발행시각")),

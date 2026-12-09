@@ -149,7 +149,7 @@ def _news_rec(r) -> dict:
 
 def index_news() -> str:
     recs: dict[str, dict] = {}
-    for key in ("news_inai", "news_aitimes", "news_geeknews"):             # 한 파일의 탭 세 개(탭마다 CSV 주소가 다르다)
+    for key in ("news_inai", "news_aitimes", "news_geeknews", "news_others"):   # 한 파일의 탭들(탭마다 CSV 주소가 다르다)
         u = config.sheet_url(key)
         if not u:
             continue
