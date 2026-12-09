@@ -118,15 +118,6 @@ def title_date(day, since_epoch: float | None) -> str:
     return f"{sd.month}월 {sd.day}일({WEEKDAY_KO[sd.weekday()]})~{end}"
 
 
-def carry_label(day, since_epoch: float | None) -> str:
-    """이어지는 이슈 표시: 직전 정리가 어제면 '어제에 이어', 더 앞이면(월요일 → 금요일) '금요일에 이어'."""
-    if since_epoch:
-        prev = datetime.fromtimestamp(since_epoch, day_tz).date()
-        if (day - prev).days > 1:
-            return f"{WEEKDAY_KO[prev.weekday()]}요일에 이어"
-    return "어제에 이어"
-
-
 def period_message(context: list[dict], emb, new_urls: set[str], day,
                    since_epoch: float | None = None) -> tuple[str | None, list[str]]:
     """그 시간대의 새 기사를 정리한다. (본문, 소화한 URL들).
@@ -172,9 +163,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     blocks, _ = flow.render_issues(hot, context, digest=True)
     for k, c in enumerate(hot):
         if c.earlier:
-            head, _, rest = blocks[k].partition("\n")    # 앞선 정리에서도 다룬 이슈: '1. 🔁 *제목*  _어제에 이어_'
-            head = re.sub(r"^(\d+\.\s+)", r"\1🔁 ", head)
-            blocks[k] = f"{head}  _{carry_label(day, since_epoch)}_" + (f"\n{rest}" if rest else "")
+            blocks[k] = re.sub(r"^(\d+\.\s+)", r"\1🔄 ", blocks[k])    # 앞선 정리에서도 다룬 이슈: '1. 🔄 *제목*'
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
