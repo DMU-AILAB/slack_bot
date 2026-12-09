@@ -2,40 +2,73 @@
 MCP 도구: 켬(mcp_server.py를 자식 프로세스로 실행)
 질문을 입력하세요. 빈 줄이면 종료합니다.
 
-질문> 대학생이 참가할 수 있는 영상 공모전 알려줘
+질문> 이번 주에 마감되는 공모전 알려줘
 경로: parse → contest_prepare → contest_answer → format
-*모집 중인 공모전 2건*  · 마감 임박순
-
-조건: 대학생 · 영상
+*12/10(목) ~ 12/13(일) 마감 공모전 3건*
 
 1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
-마감: 12/10(목) · *D-4*
+⏰ 마감: 12/10(목) · *D-day*
 대상: 누구나
+시상: 총 상금 490만 원
 주최: 춘천MBC
 
-2. *<https://linkareer.com/activity/368502|한국벤처투자 '스타트업에 날개를!' 대국민 AI 영상 공모전>*
-마감: 12/29(화) · *D-23*
-대상: 누구나, 3인 이하 팀
-주최: 한국벤처투자
+2. *<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*
+⏰ 마감: 12/11(금) · *D-1*
+대상: 대학생/일반인
+시상: 총 상금 4,000만 원
+주최: (주)인공지능팩토리
 
-_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:25_
+3. *<https://linkareer.com/activity/368794|AI 게임 해커톤 2026>*
+⏰ 마감: 12/12(토) · *D-2*
+대상: 누구나
+주최: 해커온
 
-질문> 춘천MBC AI영상 공모전 마감 며칠 남았어?
+_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_
+
+질문> 비 마이 에이전트 공모전 참가 자격 알려줘
+경로: parse → contest_prepare → contest_answer → format
+*<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*
+⏰ 마감: 12/11(금) · *D-1*
+대상: 대학생/일반인
+시상: 총 상금 4,000만 원
+주최: (주)인공지능팩토리
+
+대학생, 직장인/일반인
+
+_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_
+
+질문> 그럼 시상은?
+경로: parse → contest_prepare → contest_answer → format
+*<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*
+⏰ 마감: 12/11(금) · *D-1*
+대상: 대학생/일반인
+시상: 총 상금 4,000만 원
+주최: (주)인공지능팩토리
+
+공고 정보에는 위의 총 상금만 있고 부문별 시상 내역은 없습니다. 상세 페이지에서 확인해 주세요.
+
+_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_
+
+질문> 그 공모전 마감까지 며칠 남았어?
 경로: parse → tool_run → format
 MCP 도구: days_left(MCP)
-⏳ *D-4*  ·  12/10(목) 마감
-*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
+⏳ *D-1*  ·  12/11(금) 마감
+*<https://linkareer.com/activity/367521|「2026 비 마이 에이전트(Be My Agent) 공모전」>*
 🔧 MCP `days_left` · 📚 공모전 시트
 
-질문> 그럼 이 공모전 시상 내역은?
-경로: parse → contest_prepare → contest_answer → format
-*<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*
-마감: 12/10(목) · *D-4*
-대상: 누구나
-주최: 춘천MBC
+질문> 최근 3일 중요한 이슈 3가지
+경로: parse → news_answer → format
+*최근 3일 중요한 이슈 3가지*  (선정 기준: 함께 다룬 매체 수 · 기사 수 · 최신)
 
-상장 수여
+1. *구글, 이미지 AI '나노 바나나 3' 출시* — 구글은 이미지 생성 및 편집 기능을 강화한 차세대 AI 모델 '나노 바나나 3'를 출시했다.  (기사 8건 · AI TIMES, IT조선, 데이터넷, 디지털투데이)
+   <https://www.datanet.co.kr/news/articleView.html?idxno=301055|구글, ‘나노 바나나 3’ 출시 ··· 이미지 생성 넘어 정밀 편집 지원> · <https://www.aitimes.com/news/articleView.html?idxno=218235|구글, '나노 바나나 3' 출시...이미지 생성 넘어 전문 편집 도구로> · <https://www.digitaltoday.co.kr/news/articleView.html?idxno=721601|구글, 이미지 AI '나노 바나나 3' 공개...원하는 부분만 쏙 골라…>
 
-_📚 근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:25_
+2. *오픈AI 신임 한국 대표 선임* — 오픈AI는 9일 정기현 전 LG전자 부사장을 신임 한국 대표로 선임했다.  (기사 6건 · AI TIMES, AI매터스, 디지털투데이, 아이티데일리)
+   <https://www.itdaily.kr/news/articleView.html?idxno=243549|오픈AI, 한국 대표에 정기현 전 LG전자 부사장 선임> · <https://www.aitimes.com/news/articleView.html?idxno=218253|오픈AI, 한국대표에 정기현 전 LG전자 부사장 선임> · <https://www.digitaltoday.co.kr/news/articleView.html?idxno=721569|오픈AI, 정기현 신임 한국 대표 선임>
 
-질문>
+3. *업스테이지 '솔라 미니 4.5' 글로벌 소형 AI 모델 경쟁력 입증* — 업스테이지(대표 김성훈)가 자체 개발한 파운데이션 모델 '솔라 미니 4.5'가 1500억(150B) 매개변수 이하 언어모델 중 최고 성능을 기록했다.  (기사 5건 · AI TIMES, IT조선, 데이터넷, 인공지능신문)
+   <https://www.datanet.co.kr/news/articleView.html?idxno=301042|업스테이지, ‘솔라 미니 4.5’로 글로벌 소형 AI 모델 경쟁력 입증> · <https://www.aitimes.com/news/articleView.html?idxno=218260|업스테이지 '솔라 미니 4.5', 150B 이하 모델 중 최상위 성능…> · <https://it.chosun.com/news/articleView.html?idxno=3000000002922|업스테이지, ‘솔라 미니 4.5’ 공개...中 큐원 최신 모델급 성능>
+
+_📚 근거 기간 12/08~12/10 · 마지막 갱신 12/10 00:10 · 매체 10곳_
+
+질문> 

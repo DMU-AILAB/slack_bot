@@ -5,13 +5,13 @@
    "messages": [
     {
      "who": "사용자",
-     "time": "03:28",
+     "time": "00:11",
      "text": "@Inso Bot 이번 주에 마감되는 공모전 알려줘"
     },
     {
      "who": "Inso Bot",
-     "time": "03:28",
-     "text": "*12/06(일) 마감 공모전 2건*\n\n1. *<https://linkareer.com/activity/367086|2026 제5회 대국민 K-water AI 경진대회>*\n:alarm_clock: 마감: 12/06(일) · *D-day*\n대상: 누구나, 무료, 5인 팀\n시상: 총상금 500만 원\n주최: 한국수자원공사\n\n2. *<https://linkareer.com/activity/368354|2026년 제2회 충청권 SW중심대학 인공지능 활용 아이디어 공모전>*\n:alarm_clock: 마감: 12/06(일) · *D-day*\n대상: 대학생\n주최: KISTI 한국과학기술정보연구원\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:28_"
+     "time": "00:11",
+     "text": "*12/10(목) ~ 12/13(일) 마감 공모전 3건*\n\n1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*\n:alarm_clock: 마감: 12/10(목) · *D-day*\n대상: 누구나\n시상: 총 상금 490만 원\n주최: 춘천MBC\n\n2. *<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*\n:alarm_clock: 마감: 12/11(금) · *D-1*\n대상: 대학생/일반인\n시상: 총 상금 4,000만 원\n주최: (주)인공지능팩토리\n\n3. *<https://linkareer.com/activity/368794|AI 게임 해커톤 2026>*\n:alarm_clock: 마감: 12/12(토) · *D-2*\n대상: 누구나\n주최: 해커온\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_"
     }
    ]
   },
@@ -20,38 +20,48 @@
    "messages": [
     {
      "who": "사용자",
-     "time": "03:28",
+     "time": "00:11",
      "text": "@Inso Bot 영상 공모전 중에 대학생도 되는 거 있어?"
     },
     {
      "who": "Inso Bot",
-     "time": "03:28",
-     "text": "*모집 중인 공모전 2건*  · 마감 임박순\n\n조건: 대학생 · 영상\n\n1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*\n마감: 12/10(목) · *D-4*\n대상: 누구나\n주최: 춘천MBC\n\n2. *<https://linkareer.com/activity/368502|한국벤처투자 '스타트업에 날개를!' 대국민 AI 영상 공모전>*\n마감: 12/29(화) · *D-23*\n대상: 누구나, 3인 이하 팀\n주최: 한국벤처투자\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:28_"
+     "time": "00:11",
+     "text": "*모집 중인 공모전 2건*  · 마감 임박순\n\n조건: 대학생 · 영상\n\n1. *<https://linkareer.com/activity/360286|춘천MBC AI영상 공모전>*\n:alarm_clock: 마감: 12/10(목) · *D-day*\n대상: 누구나\n시상: 총 상금 490만 원\n주최: 춘천MBC\n\n2. *<https://linkareer.com/activity/368502|한국벤처투자 '스타트업에 날개를!' 대국민 AI 영상 공모전>*\n마감: 12/29(화) · *D-19*\n대상: 누구나, 3인 이하 팀\n시상: 총 상금 500만 원\n주최: 한국벤처투자\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_"
     }
    ]
   },
   {
-   "label": "스레드 3 — 내 자료 질문 + 같은 스레드에서 «그럼 …» 로 이어 묻기",
+   "label": "스레드 3 — 같은 스레드에서 «그럼 시상은?» 이어 묻기 + MCP 도구",
    "messages": [
     {
      "who": "사용자",
-     "time": "03:28",
-     "text": "@Inso Bot K-water AI 경진대회 참가 자격 알려줘"
+     "time": "00:11",
+     "text": "@Inso Bot 비 마이 에이전트 공모전 참가 자격 알려줘"
     },
     {
      "who": "Inso Bot",
-     "time": "03:28",
-     "text": "*<https://linkareer.com/activity/367086|2026 제5회 대국민 K-water AI 경진대회>*\n:alarm_clock: 마감: 12/06(일) · *D-day*\n대상: 누구나, 무료, 5인 팀\n시상: 총상금 500만 원\n주최: 한국수자원공사\n\n대한민국 국민 누구나 무료로 참가할 수 있습니다. 개인으로 지원하거나 최대 5인으로 팀을 구성할 수 있으며, 한 사람은 한 팀에만 참여할 수 있습니다.\n참가를 희망하는 분은 2026년 12월 6일(일) 23:59까지 대회 홈페이지에서 온라인으로 신청해 주세요.\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:28_"
+     "time": "00:11",
+     "text": "*<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*\n:alarm_clock: 마감: 12/11(금) · *D-1*\n대상: 대학생/일반인\n시상: 총 상금 4,000만 원\n주최: (주)인공지능팩토리\n\n대학생, 직장인/일반인\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_"
     },
     {
      "who": "사용자",
-     "time": "03:29",
+     "time": "00:11",
      "text": "@Inso Bot 그럼 시상은?"
     },
     {
      "who": "Inso Bot",
-     "time": "03:29",
-     "text": "*<https://linkareer.com/activity/367086|2026 제5회 대국민 K-water AI 경진대회>*\n:alarm_clock: 마감: 12/06(일) · *D-day*\n대상: 누구나, 무료, 5인 팀\n시상: 총상금 500만 원\n주최: 한국수자원공사\n\n총상금 500만 원 · 총 3팀 시상\n대상 1팀 · 300만 원\n최우수상 1팀 · 150만 원\n우수상 1팀 · 50만 원\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/06 03:28_"
+     "time": "00:11",
+     "text": "*<https://linkareer.com/activity/367521|2026 비 마이 에이전트(Be My Agent) 공모전>*\n:alarm_clock: 마감: 12/11(금) · *D-1*\n대상: 대학생/일반인\n시상: 총 상금 4,000만 원\n주최: (주)인공지능팩토리\n\n공고 정보에는 위의 총 상금만 있고 부문별 시상 내역은 없습니다. 상세 페이지에서 확인해 주세요.\n\n:books: _근거: 동아리 공모전 시트 · 마지막 갱신 12/10 00:10_"
+    },
+    {
+     "who": "사용자",
+     "time": "00:11",
+     "text": "@Inso Bot 그 공모전 마감까지 며칠 남았어?"
+    },
+    {
+     "who": "Inso Bot",
+     "time": "00:11",
+     "text": ":hourglass_flowing_sand: *D-1*  ·  12/11(금) 마감\n*<https://linkareer.com/activity/367521|「2026 비 마이 에이전트(Be My Agent) 공모전」>*\n:wrench: MCP `days_left` · :books: 공모전 시트"
     }
    ]
   }

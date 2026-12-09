@@ -1,12 +1,12 @@
 ■ 공모전 인덱스 (contest)
-  마지막 갱신 2026-12-06 03:25 · 임베딩 bge-m3 · 청크 크기 500자(겹침 50)
-  Document 189개 · 청크 846개
+  마지막 갱신 2026-12-10 00:10 · 임베딩 bge-m3 · 청크 크기 500자(겹침 50)
+  Document 184개 · 청크 820개
   출처별:
-    - 링커리어: Document 189개 · 청크 846개
-  항목(section)별 청크: period 196 · overview 189 · prize 169 · eligibility 166 · theme 99 · criteria 27
+    - 링커리어: Document 184개 · 청크 820개
+  항목(section)별 청크: period 191 · overview 184 · prize 163 · eligibility 160 · theme 95 · criteria 27
   청크 예시 3개 (id · 본문 앞부분 · metadata):
     [contest:365130:overview:0]
-      본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 주최: 비디에이아이(BDAI) 분야: 과학/공학/기술/IT, 과학/공학, 학술 접수 기…
+      본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 주최: 비디에이아이(BDAI) 분야: 과학/공학/기술/IT 접수 기간:…
       metadata: {'source': '링커리어', 'title': '2027 제 2회 Superb AI X BDAI Vision AI 해커톤', 'url': 'https://linkareer.com/activity/365130', 'section': 'overview', 'deadline_ts': 20270110, 'host': '비디에이아이(BDAI)', 'date': '2026-11-18T12:40:00+09:00'}
     [contest:365130:eligibility:0]
       본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 참가 대상: 대학생
@@ -14,3 +14,25 @@
     [contest:365130:prize:0]
       본문: 2027 제 2회 Superb AI X BDAI Vision AI 해커톤 시상 내역: 기타, 상장 수여
       metadata: {'source': '링커리어', 'title': '2027 제 2회 Superb AI X BDAI Vision AI 해커톤', 'url': 'https://linkareer.com/activity/365130', 'section': 'prize', 'deadline_ts': 20270110, 'host': '비디에이아이(BDAI)', 'date': '2026-11-18T12:40:00+09:00'}
+
+■ 소식 인덱스 (news)
+  마지막 갱신 2026-12-10 00:10 · 임베딩 bge-m3 · 청크 크기 500자(겹침 50)
+  Document 1401개 · 청크 1401개
+  출처별:
+    - AI TIMES: Document 672개 · 청크 672개
+    - GeekNews: Document 289개 · 청크 289개
+    - 인공지능신문: Document 174개 · 청크 174개
+    - 아이티데일리: Document 62개 · 청크 62개
+    - AI포스트: Document 61개 · 청크 61개
+    - 데이터넷: Document 56개 · 청크 56개
+    - 디지털투데이: Document 30개 · 청크 30개
+    - IT조선: Document 24개 · 청크 24개
+    - AI매터스: Document 22개 · 청크 22개
+    - 테크42: Document 11개 · 청크 11개
+  청크 예시 2개 (id · 본문 앞부분 · metadata):
+    [news:geek38676]
+      본문: Show GN: Read On Me - 읽고 싶은 책 중 동네 도서관에서 빌릴 수 있는 책을 보여 주는 웹앱 읽고 싶은 책 목록을 도서관 홈페이지에서 한 권씩…
+      metadata: {'source': 'GeekNews', 'title': 'Show GN: Read On Me - 읽고 싶은 책 중 동네 도서관에서 빌릴 수 있는 책을 보여 주는 웹앱', 'url': 'https://news.hada.io/topic?id=38676', 'published_epoch': 1796824320, 'date': '2026-12-09', 'source_name': 'GeekNews'}
+    [news:geek38675]
+      본문: 핵융합 에너지를 향한 플라스마 물리학의 진전 핵융합 실험의 물리 성능은 온도와 연료 밀도 × 가둠 시간을 함께 평가해야 함. 높은 이득을 얻으려면 충분히 높은…
+      metadata: {'source': 'GeekNews', 'title': '핵융합 에너지를 향한 플라스마 물리학의 진전', 'url': 'https://news.hada.io/topic?id=38675', 'published_epoch': 1796823180, 'date': '2026-12-09', 'source_name': 'GeekNews'}

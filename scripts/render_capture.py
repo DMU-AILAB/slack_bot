@@ -16,11 +16,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 FONT_DIRS = [Path.home() / ".local/share/fonts", Path("/mnt/c/Windows/Fonts"), Path("/usr/share/fonts/truetype")]
-EMOJI = {":alarm_clock:": "⏰", ":books:": "📚", ":wrench:": "🔧", ":double_vertical_bar:": "⏸", ":bell:": "🔔", ":point_right:": "👉",
+EMOJI = {":hourglass_flowing_sand:": "⏳", ":alarm_clock:": "⏰", ":books:": "📚", ":wrench:": "🔧", ":double_vertical_bar:": "⏸", ":bell:": "🔔", ":point_right:": "👉",
          ":white_check_mark:": "✅", ":negative_squared_cross_mark:": "❎"}
 SYMBOL_RANGES = ((0x2190, 0x2BFF), (0x1F000, 0x1FFFF), (0x2600, 0x27BF))      # 화살표·기호·이모지는 기호 폰트로
 KST = timezone(timedelta(hours=9))
-NOTE = "※ 실제 실행 출력(2026-12-06)을 그림으로 옮긴 것입니다. 화면 캡처본으로 교체할 수 있습니다."
+NOTE = "※ 실제 실행 출력(2026-12-10)을 그림으로 옮긴 것입니다. 화면 캡처본으로 교체할 수 있습니다."
 
 
 def find_font(*names: str) -> str:
