@@ -111,16 +111,6 @@ def parse_news_message(msg: dict) -> SlackArticle | None:
     return parse_geeknews(text, ts) or parse_aitimes(text, ts)
 
 
-# ---------------------------------------------------------------- 공모전 메시지 (선택)
-def parse_contest_message(msg: dict) -> dict | None:
-    text, urls, images = flatten_blocks(msg.get("blocks"))
-    m = re.match(r"^\*(?P<t>.+?)\*", text.strip()) if text else None
-    act = next((u for u in urls if "linkareer.com/activity/" in u), "")
-    if not (m and act):
-        return None
-    return {"title": norm_text(m["t"]), "url": norm_url(act), "poster": images[0] if images else ""}
-
-
 # ---------------------------------------------------------------- 수집기
 def find_channel_id(client, name: str) -> str | None:
     """채널 ID는 코드에 쓰지 않고 이름으로 조회한다."""

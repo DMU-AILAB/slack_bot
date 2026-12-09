@@ -52,10 +52,6 @@ def kst_today() -> date:
     return kst_now().date()
 
 
-def epoch_to_kst(ts: float) -> datetime:
-    return datetime.fromtimestamp(float(ts), KST)
-
-
 _WEEKDAY = "월화수목금토일"
 
 

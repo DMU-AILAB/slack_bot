@@ -165,10 +165,6 @@ def can_research(s: dict) -> bool:
     return not s.get("unavailable") and s.get("search_round", 0) < 2 and len(s["queries"]) >= 3
 
 
-def step_rewrite(s: dict) -> dict:
-    return {}  # 재검색 질의는 make_queries가 만든 3번째 질의를 쓴다(step_search의 search_round 분기)
-
-
 def _synth_prompt(entries: list[dict]) -> str:
     lines = [f"[{i}] {e['award']} {e['work']} — {e['summary']}" + (f" (기술: {e['tech']})" if e["tech"] else "")
              for i, e in enumerate(entries, 1)]
@@ -213,22 +209,3 @@ def compose(s: dict) -> str:
     else:
         ftxt = "공통 특징을 뽑을 만큼 근거가 겹치지 않았습니다."
     return f"{head}\n\n*수상작*\n{lst}\n\n*공통 특징*\n{ftxt}\n\n{DISCLAIMER}"
-
-
-# ---------------------------------------------------------------- 그래프 없이 실행(테스트·CLI)
-def run_all(question: str) -> dict:
-    s = {"question": question}
-    s.update(step_make_queries(s))
-    while True:
-        s.update(step_search(s))
-        if s.get("unavailable"):
-            break
-        s.update(step_select_pages(s))
-        s.update(step_read_pages(s))
-        s.update(step_extract(s))
-        if enough(s) or not can_research(s):
-            break
-    if enough(s):
-        s.update(step_synthesize(s))
-    s["answer"] = compose(s)
-    return s

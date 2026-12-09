@@ -1,6 +1,7 @@
 """수집·분할·저장 (상세구현명세서 6장). 실패해도 기존 인덱스를 그대로 쓴다."""
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from datetime import timedelta
@@ -100,24 +101,23 @@ def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str,
 
 
 def index_contest() -> str:
+    """시트 행 → 공모전 문서. 상세 페이지는 이미 읽어 둔 본문(세부 질문 때 읽은 것 포함)만 쓰고, 새로 읽지 않는다.
+    비상용 설정을 켰을 때만 색인 때 읽는다: CONTEST_PREFETCH_DETAIL(모집 중 공고 전부), ENRICH_UNKNOWN_DEADLINE(마감일 빈 최근 공고)."""
     rows = sheets.parse_contest_rows(sheets.fetch_csv(config.sheet_url("contest")))
-    today, budget, docs, detail_ok = kst_today(), config.ENRICH_MAX_PER_RUN, [], 0
+    today, budget, docs, fetched = kst_today(), config.ENRICH_MAX_PER_RUN, [], 0
     for r in rows:
-        detail = web.cache_get("contests", r.activity_id)    # 이미 읽어 둔 본문(질문 때 읽은 것 포함)만 쓴다
-        if not config.CONTEST_PREFETCH_DETAIL and not config.ENRICH_UNKNOWN_DEADLINE:
-            docs.extend(contest_docs(r, detail))
-            continue
-        open_known = r.deadline is not None and r.deadline >= today
-        recent_unknown = (config.ENRICH_UNKNOWN_DEADLINE and r.deadline is None and r.collected_at is not None
-                          and (today - r.collected_at.date()).days <= config.ENRICH_BACKFILL_DAYS)
-        if not detail and (open_known or (recent_unknown and budget > 0)):
-            if recent_unknown:
-                budget -= 1
-            detail = web.contest_detail(r.activity_id, r.url)
-            detail_ok += bool(detail)
+        detail = web.cache_get("contests", r.activity_id)
+        if not detail:
+            prefetch = config.CONTEST_PREFETCH_DETAIL and r.deadline is not None and r.deadline >= today
+            enrich = (config.ENRICH_UNKNOWN_DEADLINE and budget > 0 and r.deadline is None and r.collected_at is not None
+                      and (today - r.collected_at.date()).days <= config.ENRICH_BACKFILL_DAYS)
+            if prefetch or enrich:
+                budget -= enrich
+                detail = web.contest_detail(r.activity_id, r.url)
+                fetched += bool(detail)
         docs.extend(contest_docs(r, detail))
     changed, total = upsert_changed("contest", docs)
-    return f"공모전 {len(rows)}건, 문서 {total}개 중 {changed}개 갱신 (상세 페이지 새로 읽음 {detail_ok}건)"
+    return f"공모전 {len(rows)}건, 문서 {total}개 중 {changed}개 갱신 (상세 페이지 새로 읽음 {fetched}건)"
 
 
 # ---------------------------------------------------------------- 소식
@@ -158,14 +158,21 @@ def index_news() -> str:
     recs: dict[str, dict] = {}
     tabs = [(k, config.sheet_url(k)) for k in ("news_inai", "news_aitimes", "news_geeknews")]   # 한 파일의 탭들(탭마다 CSV 주소가 다르다)
     tabs += [(f"news_extra#{i + 1}", u) for i, u in enumerate(re.split(r"[\s,]+", config.sheet_url("news_extra") or "")) if u]
-    for key, u in tabs:
-        if not u:
-            continue
+    tabs = [(k, u) for k, u in tabs if u]
+
+    def fetch(u):
         try:
-            for r in sheets.parse_news_rows(sheets.fetch_csv(u)):
-                recs[_news_key(r.url)] = _news_rec(r)
-        except Exception as e:  # 한 시트 실패가 전체를 막지 않게
-            log.warning("소식 시트 %s 읽기 실패: %s", key, type(e).__name__)
+            return sheets.fetch_csv(u)
+        except Exception as e:  # 한 탭 실패가 전체를 막지 않게
+            return e
+    with ThreadPoolExecutor(max_workers=max(1, min(12, len(tabs)))) as ex:   # 탭 11개를 차례로 받으면 10초 넘게 걸려(그동안 질문이 기다림) 동시에 받는다
+        got = list(ex.map(fetch, [u for _, u in tabs]))
+    for (key, _), res in zip(tabs, got):                # 합치는 순서는 탭 순서 그대로
+        if isinstance(res, Exception):
+            log.warning("소식 시트 %s 읽기 실패: %s", key, type(res).__name__)
+            continue
+        for r in sheets.parse_news_rows(res):
+            recs[_news_key(r.url)] = _news_rec(r)
 
     feed_n = _merge_feed(recs, feeds.load_items()) if config.FEED_POLL_ENABLED else 0   # 봇이 직접 읽은 RSS(켰을 때만)
 

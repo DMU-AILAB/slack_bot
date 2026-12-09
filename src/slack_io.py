@@ -9,7 +9,6 @@ log = logging.getLogger(__name__)
 MSG_READING = "읽는 중…"
 MSG_QUEUED = "읽는 중… ({n}번째 대기)"
 MSG_OLLAMA_DOWN = "모델 서버에 연결하지 못했습니다. Ollama가 켜져 있는지 확인해 주세요."
-MSG_TIMEOUT = "답변이 너무 오래 걸려 중단했습니다."
 MSG_ERROR = "처리 중 오류가 났습니다. 잠시 뒤 다시 시도해 주세요."
 MSG_EXPIRED = "이전 질문의 답변 대기 시간이 지났습니다. 질문을 다시 보내 주세요."
 

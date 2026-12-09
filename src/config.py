@@ -60,7 +60,6 @@ def think_off(model: str) -> bool:
 NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 450~750토큰이라 2048로 충분(NAS 메모리 여유 확보)
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)
-GEN_NUM_PREDICT_CODE = env_int("GEN_NUM_PREDICT_CODE", 900)
 LLM_TIMEOUT_SEC = env_int("LLM_TIMEOUT_SEC", 120)      # 느린 CPU에서는 300 정도로
 
 # --- 검색·분할 ---

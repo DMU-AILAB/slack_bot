@@ -397,3 +397,20 @@ def test_indexing_reads_only_the_sheet_and_cached_pages(tmp_data, monkeypatch):
     assert "참가 대상: 대학생" in texts["contest:51:overview:0"] and "시상: 총 300만 원" in texts["contest:51:overview:0"]
     assert "분야: 과학/공학/기술/IT" in texts["contest:51:overview:0"]
     assert "contest:52:criteria:0" in texts                                    # 읽어 둔 본문은 그대로 색인
+
+
+def test_deadline_enrichment_alone_does_not_prefetch_every_open_contest(tmp_data, monkeypatch):
+    """ENRICH_UNKNOWN_DEADLINE만 켜면 마감일이 빈 최근 공고만 읽는다(모집 중 공고 전부를 읽는 것은 CONTEST_PREFETCH_DETAIL)."""
+    from src import config
+    from src.rag import indexer
+    from src.sources import sheets, web
+    monkeypatch.setattr(config, "CONTEST_PREFETCH_DETAIL", False)
+    monkeypatch.setattr(config, "ENRICH_UNKNOWN_DEADLINE", True)
+    read = []
+    monkeypatch.setattr(web, "contest_detail", lambda aid, url, **k: read.append(aid) or None)
+    rows = [row("61", "모집 중 공고", date(2026, 12, 21), collected=datetime.now(KST)), row("62", "마감일 빈 최근 공고", None, collected=datetime.now(KST))]
+    monkeypatch.setattr(sheets, "fetch_csv", lambda u: [])
+    monkeypatch.setattr(sheets, "parse_contest_rows", lambda r: rows)
+    monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: (0, len(docs)))
+    indexer.index_contest()
+    assert read == ["62"]

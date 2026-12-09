@@ -1,4 +1,4 @@
-"""정기 소식 게시를 손으로 실행/미리보기.  python news_digest.py --job morning|lunch|evening [--post] [--test] [--no-refresh]
+"""정기 소식 게시를 손으로 실행/미리보기.  python news_digest.py --job morning [--post] [--test] [--no-refresh]
 
 기본은 미리보기(슬랙에 쓰지 않고 상태도 바꾸지 않음). --post 를 주면 소식 채널에 실제로 올리고 '했음'으로 기록한다.
 --test: 테스트 채널·data-test 로 실행(운영 채널은 건드리지 않음).
