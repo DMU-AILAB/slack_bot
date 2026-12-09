@@ -32,7 +32,7 @@ def test_contest_normal_mode_unchanged(r):
     assert by_title["의료 AI 해커톤"][5] == "서울대병원"              # F열: 주최(organizationName)
     assert by_title["LangChain Personal Agent Hackathon"][4] == "2026-12-21"   # 확장한 키워드(Agent, Hackathon)
     first = next(p["text"] for p in x["posts"] if "의료" in p["text"])
-    assert "마감 11/30(월)" in first and "D-9" in first and "주최 서울대병원" in first   # 슬랙 메시지에 마감·주최
+    assert "마감 11/30(월)" in first and "(D-9)" in first.splitlines()[0] and "주최 서울대병원" in first   # 디데이는 제목 줄, 마감·주최는 아래
 
 
 def test_contest_syncs_deadline_extension_without_resending(r):
@@ -313,12 +313,13 @@ def test_contest_saves_detail_columns_and_new_layout(r):
                              "과학/공학/기술/IT", "중소기업", "https://aifactory.space/c/1", "2026-12-04 16:28"]
     assert len(x["posts"]) == 2
     soon = next(p["text"] for p in x["posts"] if p["text"].startswith("AI 마감 임박 대회"))
-    assert "D-1 마감 임박" in soon
+    assert "(D-1 마감 임박)" in soon.splitlines()[0]
     post = next(p for p in x["posts"] if p["text"].startswith("LangChain"))
     t = post["text"]
-    assert t.splitlines()[:5] == ["LangChain Agent Hackathon", "마감 12/21(월) · D-30", "대상 누구나",
+    assert t.splitlines()[:5] == ["LangChain Agent Hackathon (D-30)", "마감 12/21(월)", "대상 누구나",
                                   "시상 총 100만 원 · 인턴/정규직채용, 기술 세미나 발표", "주최 인공지능팩토리"]
     b = post["blocks"]
+    assert b[0]["text"]["text"] == "*LangChain Agent Hackathon*  `D-30`"                       # 제목 옆 디데이
     assert [k["type"] for k in b] == ["section", "image", "section", "section", "actions"]   # 제목 → 포스터(크게) → 정보 두 줄(줄마다 섹션) → 버튼
     assert [[f["text"].split("\n")[0] for f in k["fields"]] for k in b[2:4]] == [["*마감*", "*대상*"], ["*시상*", "*주최*"]]
 

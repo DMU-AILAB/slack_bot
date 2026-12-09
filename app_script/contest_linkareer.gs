@@ -350,14 +350,15 @@ function buildMessage_(c, title, link, end, host, d, test) {
   var t = (test ? "🧪 [TEST] " : "") + displayTitle_(title);
   var left = daysLeft_(end);
   var info = [];   // [이름, 값]
-  if (end) info.push(["마감", dayLabel_(end) + (left === null ? "" : left > 3 ? " · D-" + left : left > 0 ? " · *D-" + left + " 마감 임박*" : left === 0 ? " · *오늘 마감*" : " · 마감됨")]);
+  var dday = left === null ? "" : left > 3 ? "D-" + left : left > 0 ? "D-" + left + " 마감 임박" : left === 0 ? "오늘 마감" : "마감됨";
+  if (end) info.push(["마감", dayLabel_(end)]);
   var who = targetLabel_(d.targets);
   if (who) info.push(["대상", who]);
   var prize = [d.prize ? "총 " + wonLabel_(d.prize) : "", d.benefits || ""].filter(function (x) { return x; }).join(" · ");
   if (prize) info.push(["시상", prize]);
   if (host) info.push(["주최", host]);
 
-  var blocks = [{ "type": "section", "text": { "type": "mrkdwn", "text": "*" + t + "*" } }];
+  var blocks = [{ "type": "section", "text": { "type": "mrkdwn", "text": "*" + t + "*" + (dday ? "  `" + dday + "`" : "") } }];   // 디데이는 제목 옆에
   if (c.thumbnailImage && c.thumbnailImage.url) blocks.push({ "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" });
   // 두 칸씩 따로 섹션으로: 한 섹션의 fields 줄 사이는 간격이 없어 붙어 보이고, 섹션 사이에는 슬랙이 간격을 둔다
   for (var i = 0; i < info.length; i += 2) {
@@ -368,7 +369,7 @@ function buildMessage_(c, title, link, end, host, d, test) {
   blocks.push({ "type": "actions", "elements": buttons });
   return {
     // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
-    "text": [t].concat(info.map(function (x) { return x[0] + " " + x[1].replace(/\*/g, ""); })).join("\n") + "\n" + link,
+    "text": [t + (dday ? " (" + dday + ")" : "")].concat(info.map(function (x) { return x[0] + " " + x[1].replace(/\*/g, ""); })).join("\n") + "\n" + link,
     "blocks": blocks
   };
 }
