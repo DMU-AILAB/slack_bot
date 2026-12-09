@@ -270,6 +270,7 @@ function fetchDetail_(id) {
     var apply = String(a.applyDetail || "");
     return {
       start: toDateStr_(a.recruitStartAt),
+      end: toDateStr_(a.recruitCloseAt),
       targets: names(a.targets).join(", "),
       prize: prize,
       benefits: benefits.join(", "),
@@ -284,7 +285,7 @@ function fetchDetail_(id) {
   }
 }
 
-// 이미 쌓인 행 중 G열(참가 대상)이 빈 행을 최근 것부터 BACKFILL_MAX건 채운다. 편집기에서 직접 실행. 남으면 다시 실행.
+// 이미 쌓인 행 중 G열(참가 대상)이 빈 행을 최근 것부터 BACKFILL_MAX건 채운다(비어 있으면 시작일·마감일도). 편집기에서 직접 실행. 남으면 다시 실행.
 function backfillDetails() {
   var sheet = getSheet_();
   ensureHeaders_(sheet);
@@ -302,6 +303,7 @@ function backfillDetails() {
     if (!d.targets && !d.start) continue;      // 지워진 공고 등: 건너뜀
     var rowNo = i + 2;
     if (!r[3] && d.start) sheet.getRange(rowNo, 4).setValue(d.start);
+    if (!r[4] && d.end) sheet.getRange(rowNo, 5).setValue(d.end);       // 목록 API에 마감일이 없던 예전 행
     sheet.getRange(rowNo, 7, 1, HEADERS.length - 6).setValues([detailCols_(d)]);
     done++;
   }

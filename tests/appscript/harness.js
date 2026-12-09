@@ -166,6 +166,9 @@ const res = {
   contest_backfill: run({ file: "contest_linkareer.gs", fn: "backfillDetails", props: PROD, sheetName: "시트1", details: { "4": detailHtml("4") },
     rows: [["2026-12-05 12:40", "LangChain", "https://linkareer.com/activity/4", "", "2026-12-21", "인공지능팩토리"],
            ["2026-12-05 12:40", "지워진 공고", "https://linkareer.com/activity/99", "", "", ""]] }),
+  // 마감일이 빈 예전 행: 상세 페이지의 마감일로 E열도 채운다
+  contest_backfill_no_end: run({ file: "contest_linkareer.gs", fn: "backfillDetails", props: PROD, sheetName: "시트1", details: { "4": detailHtml("4", { recruitCloseAt: 1797865199999 }) },
+    rows: [["2026-11-01 12:40", "LangChain", "https://linkareer.com/activity/4", "", "", "인공지능팩토리"]] }),
   contest_wrapper: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "시트1" }),
   news_wrapper: run({ file: "news_aitimes_rss.gs", fn: "testNewsToSlackTestChannel", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록", comCount: 5 }),
   coding_wrapper_sat: run({ file: "coding_notice.gs", fn: "testSendCodingProblems", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, now: SAT, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),

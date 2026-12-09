@@ -328,6 +328,9 @@ def test_contest_backfill_fills_existing_rows(r):
     assert x["setValues"] == [[2, 4, "2026-12-07"]]                    # 빈 시작일
     assert x["rangeSets"] == [[2, 7, [["대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표", "과학/공학/기술/IT", "중소기업",
                                      "https://aifactory.space/c/1", "2026-12-04 16:28"]]]]   # 지워진 공고(99)는 건너뜀
+    assert x["setValues"] == [[2, 4, "2026-12-07"]]                    # 마감일이 이미 있으면 그대로
+    y = r["contest_backfill_no_end"]
+    assert y["setValues"] == [[2, 4, "2026-12-07"], [2, 5, "2026-12-21"]]   # 빈 마감일도 상세 페이지 값으로
 
 
 def test_contest_posts_as_bot_when_token_and_channel_set(r):
