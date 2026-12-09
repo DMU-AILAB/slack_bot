@@ -103,7 +103,7 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
 
 
 # ---------------------------------------------------------------- 메시지 만들기
-FOOTER = "_※ 그 밖의 기사는 봇에게 DM으로 문의 바랍니다. (예: `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`)_"
+FOOTER = "_※ 그 밖의 기사는 `봇에게 DM`으로 문의 바랍니다. (예: `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`)_"
 CARRY_MARK = "🔄"
 CARRY_NOTE = f"_※ {CARRY_MARK} 표시: 지난 정리에 이어 보도가 계속되는 이슈_"
 
@@ -175,7 +175,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     else:
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
 
-    parts.append(FOOTER + ("\n" + CARRY_NOTE if any(c.earlier for c in hot) else ""))   # 🔄가 있을 때만 설명
+    parts.append((CARRY_NOTE + "\n" if any(c.earlier for c in hot) else "") + FOOTER)   # 🔄 설명은 있을 때만, 안내 맨 윗줄에
     # used: 올리지 않은 기사(핵심 밖, 10위 밖, 1건짜리)도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
     return "\n\n".join(parts), used
 

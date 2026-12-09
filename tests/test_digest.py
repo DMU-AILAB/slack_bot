@@ -64,7 +64,7 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
     assert "<https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2), GeekNews(x/3)는 링크 안 함
     assert "1. *앤트로픽 암호 연구 공개* 🔄\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 이어지는 이슈는 제목 옆에 🔄
-    assert text.endswith(digest.FOOTER + "\n" + digest.CARRY_NOTE)                                     # 🔄 설명은 맨 아래 안내에
+    assert text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)                                     # 🔄 설명은 맨 아래 안내의 윗줄
     assert "앤트로픽, 양자내성암호 취약점 발견" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
     assert "https://x/4" not in text and "https://x/5" not in text and set(used) == new                  # 나머지 기사는 올리지 않지만 다룬 것으로 기록
@@ -411,8 +411,8 @@ def test_issue_from_yesterday_is_posted_again_when_two_new_sources_continue_it(f
 
 def test_footer_with_the_carry_note_stays_small_gray_text():
     """맨 아래 안내가 두 줄(🔄 설명 포함)이어도 context 블록(작은 회색 글씨)으로 보낸다."""
-    text = "🔥 *12월 9일 수요일 · 뜨거운 감자*\n\n1. *이슈* 🔄\n   <https://x/1|요약>\n\n" + digest.FOOTER + "\n" + digest.CARRY_NOTE
+    text = "🔥 *12월 9일 수요일 · 뜨거운 감자*\n\n1. *이슈* 🔄\n   <https://x/1|요약>\n\n" + digest.CARRY_NOTE + "\n" + digest.FOOTER
     _, messages = digest.to_blocks(text)
     blocks = messages[0]
-    assert blocks[-1]["type"] == "context" and [e["text"] for e in blocks[-1]["elements"]] == [digest.FOOTER, digest.CARRY_NOTE]
+    assert blocks[-1]["type"] == "context" and [e["text"] for e in blocks[-1]["elements"]] == [digest.CARRY_NOTE, digest.FOOTER]
     assert not any(b["type"] == "section" and "표시는" in b["text"]["text"] for b in blocks)
