@@ -7,7 +7,7 @@ NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 
 ## 예상 자원 (추정, 실측 필요)
 | 항목 | 값 |
 |---|---|
-| 메모리 | `gemma3:1b` 약 1GB + `bge-m3` 약 1.2~1.5GB + 봇·Chroma·OS 1~1.5GB → **약 3.5~4GB로 추정, 4GB에서는 여유가 거의 없음**. 설치 스크립트가 zram(RAM의 50%)을 켜고 봇 `MemoryMax=1500M`으로 맞춤. `NUM_CTX`는 `gemma3:1b`에서는 4096으로 둬도 메모리가 거의 늘지 않음(실측). 실제로는 `free -m`, `ollama ps`로 재서 조정. 부족하면 임베딩을 `qwen3-embedding:0.6b`(639MB)로 바꾸는 비교 평가(`--suite retrieval`)를 먼저 하고, 그래도 부족하면 8GB 모델 권장 |
+| 메모리 | (2026-12-08부터 생성 모델은 `qwen3:1.7b` 약 1.4GB, `NUM_CTX` 2048. NAS에서 `bge-m3`와 함께 올라가는 것을 확인. 아래는 `gemma3:1b` 때의 추정) `gemma3:1b` 약 1GB + `bge-m3` 약 1.2~1.5GB + 봇·Chroma·OS 1~1.5GB → **약 3.5~4GB로 추정, 4GB에서는 여유가 거의 없음**. 설치 스크립트가 zram(RAM의 50%)을 켜고 봇 `MemoryMax=1500M`으로 맞춤. `NUM_CTX`는 `gemma3:1b`에서는 4096으로 둬도 메모리가 거의 늘지 않음(실측). 실제로는 `free -m`, `ollama ps`로 재서 조정. 부족하면 임베딩을 `qwen3-embedding:0.6b`(639MB)로 바꾸는 비교 평가(`--suite retrieval`)를 먼저 하고, 그래도 부족하면 8GB 모델 권장 |
 | 저장소 | 512GB라 모델·인덱스·로그에 충분(전체 1% 미만) |
 | 답변 속도 | 목록형(공모전)은 LLM 없이 1초 안팎. 소식 요약·상세 설명은 수십 초 예상 → `LLM_TIMEOUT_SEC=300` |
 | 첫 인덱싱 | 임베딩 수천 건이 CPU에서 느림 → **노트북에서 먼저 만들어 복사** 권장 (아래 4) |

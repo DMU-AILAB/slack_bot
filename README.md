@@ -34,13 +34,13 @@
 
 | 역할 | 모델 | 비고 |
 |---|---|---|
-| 생성 | `gemma3:1b` | 설정값 `GEN_MODEL` 한 곳에서 바꿉니다 |
-| 임베딩 | `qwen3-embedding:0.6b` | 시상·참가자격 같은 **항목별 찾기가 bge-m3보다 높음**(86.9%→95.6%, 비교는 `docs/최종보고서.md` 2-8). 질문 앞에 지시문을 붙이고 `num_ctx` 1024로 호출(둘 다 `EMBED_MODEL`만 정하면 자동). 바꾸면 봇이 인덱스를 자동으로 다시 만듭니다. 기존 모델 `bge-m3`로 되돌릴 수도 있습니다 |
+| 생성 | `qwen3:1.7b` | 설정값 `GEN_MODEL` 한 곳에서 바꿉니다. 2026-12-08 `gemma3:1b`에서 바꿈(요약의 근거 밖 표현 33%→22%, NAS에서 `bge-m3`와 함께 올라감). `NUM_CTX` 2048 |
+| 임베딩 | `bge-m3` | 현재 운영 설정. `qwen3-embedding:0.6b`도 지원합니다(시상·참가자격 같은 항목별 찾기가 bge-m3보다 높았음 86.9%→95.6%, `docs/최종보고서.md` 2-8. 질문 앞 지시문과 `num_ctx` 1024는 `EMBED_MODEL`만 정하면 자동). 바꾸면 봇이 인덱스를 자동으로 다시 만듭니다 |
 | 도구 선택 | **모델 없음 (규칙)** | `src/toolbox/route.py`가 질문을 규칙으로 도구 호출로 바꿉니다. 도구 선택용 모델(예: `llama3.2:3b`)을 따로 올리지 않아 메모리에 더해지지 않습니다 |
 
 - **선택 근거** (비용·보안·오프라인·VRAM·실행 환경): ① 모든 모델이 로컬이라 호출 비용이 없고 "상용 API 금지"에 맞습니다. ② 추론이 로컬이라 슬랙·시트 내용이 모델 제공사로 가지 않습니다(PC 밖으로 나가는 것은 LangSmith 추적, 수상작 분석 때의 웹 검색어뿐). ③ 상시 실행 대상인 NAS(라즈베리파이 4, GPU 없는 CPU)에서 `gemma3:4b`는 돌아가지 않아 쓰지 않았고(시험하지 않음), 같은 환경에서 돌아가는 `gemma3:1b`로 정했습니다. 12B급은 8GB에 올리기 어려워 처음부터 제외했습니다.
 - **1B의 한계와 설계로 보완한 점**: 1B는 요약·문장 생성 품질이 낮습니다(6장의 틀린 답 참조). 그래서 **목록·링크·날짜·필터·정렬은 코드가 만들고, 모델은 상세 항목 요약에만 쓰며**, 요약이 원문에 없는 숫자·내용을 섞으면 원문을 줄여 쓰도록 했습니다. 모델을 바꿔도 같은 기준으로 비교할 수 있게 `python evals/run_eval.py --model <모델 이름>`을 두었습니다(`docs/EVALUATION.md`).
-- **메모리 계산과 실측** (`num_ctx` 4096 = 봇 설정, 8GB 이내인지 확인):
+- **메모리 계산과 실측** (아래 표는 제출 당시 설정 `gemma3:1b`·`qwen3-embedding:0.6b`, `num_ctx` 4096 기준. 현재 설정 `qwen3:1.7b`(약 1.4GB)·`bge-m3`, `num_ctx` 2048은 NAS 실측으로 함께 올라가는 것을 확인):
 
   | 모델 | 어림(가중치+KV 캐시+오버헤드) | 실측 `ollama ps` SIZE |
   |---|---|---|
@@ -82,7 +82,7 @@ git clone https://github.com/DMU-AILAB/slack_bot.git && cd slack_bot
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-ollama pull gemma3:1b        # 생성 모델
+ollama pull qwen3:1.7b       # 생성 모델
 ollama pull bge-m3
 
 cp .env.example .env         # 키 이름만 있는 파일입니다. 아래 값을 채웁니다 (.env는 커밋 금지)
@@ -97,13 +97,13 @@ python app.py                # 슬랙 봇 실행 (Socket Mode)
 | 변수 | 값 |
 |---|---|
 | `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` | 슬랙 앱 토큰(봇 토큰은 `xoxb`, 앱 토큰은 `xapp`으로 시작). 스코프는 `docs/HANDOVER.md` |
-| `GEN_MODEL`, `EMBED_MODEL`, `OLLAMA_HOST` | `gemma3:1b`, `qwen3-embedding:0.6b`(코드 기본은 `bge-m3`), `http://localhost:11434` |
+| `GEN_MODEL`, `EMBED_MODEL`, `OLLAMA_HOST` | `qwen3:1.7b`, `bge-m3`(둘 다 코드 기본값), `http://localhost:11434` |
 | `LANGSMITH_API_KEY`, `LANGSMITH_TRACING`, `LANGSMITH_PROJECT` | LangSmith 키, `true`, 프로젝트 이름 |
 | `SHEET_CSV_CONTEST` 등 시트 CSV 주소 5개 | 아래 "자료 출처"의 시트 주소(운영진에게 요청). 아는 사람은 시트를 읽을 수 있으니 토큰처럼 취급 |
 
 **자료 출처** (RAG 자료 원본은 저장소에 올리지 않습니다. `data/`는 `.gitignore`): 공모전 = 동아리 구글 시트 `2-공모전`(링커리어 목록 API를 Apps Script가 수집) + 링커리어 활동 상세 페이지(주최·참가 대상·시상). 뉴스 = 구글 시트 `인공지능-소식`(AI TIMES·인공지능신문 RSS) + GeekNews(RSS·슬랙). 시트가 없으면 인덱스를 만들 수 없으므로, 시트 없이 동작을 확인하려면 `pytest`(가짜 임베딩·고정 데이터)를 쓰세요. 자료 설계는 [`CONTEXT.md`](CONTEXT.md).
 
-**시험·검증**: `pytest`(테스트 340개), `python evals/run_eval.py`(라우팅·검색 평가, 모델 호출 없음), `python evals/run_eval.py --suite answers --only c`(공모전 답변 27문항, `docs/EVALUATION.md`). 테스트 채널로 운영과 분리해 시험하려면 `python app.py --test`(채널 `#봇-테스트`, 데이터 `data-test/`).
+**시험·검증**: `pytest`(테스트 348개), `python evals/run_eval.py`(라우팅·검색 평가, 모델 호출 없음), `python evals/run_eval.py --suite answers --only c`(공모전 답변 27문항, `docs/EVALUATION.md`). 테스트 채널로 운영과 분리해 시험하려면 `python app.py --test`(채널 `#봇-테스트`, 데이터 `data-test/`).
 
 ## 6. 한계와 개선 방향
 
