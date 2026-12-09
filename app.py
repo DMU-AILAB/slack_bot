@@ -23,6 +23,7 @@ from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
 from src.rag import indexer
+from src.toolbox import client as tool_client
 from src.tracing import run_config, setup_tracing, untraced
 
 log = logging.getLogger("app")
@@ -65,6 +66,13 @@ def warm_news_cache(sem) -> None:
             log.exception("이슈 요약 미리 만들기 실패: %s", q)
 
 
+def prepare_after_start(sem, delay_sec: int = 20) -> None:
+    """시작 직후 자주 묻는 이슈 답과 MCP 서버를 미리 준비한다(첫 질문도 기다리지 않게)."""
+    time.sleep(delay_sec)
+    warm_news_cache(sem)
+    tool_client.warm()
+
+
 def refresh_loop(sem, interval_sec: int = 300) -> None:
     """자료 갱신을 질문과 별개로 미리 해 둔다. 안 그러면 갱신 주기(기본 60분)가 지난 뒤 첫 질문이 임베딩이 끝날 때까지 기다린다.
     모델을 같이 쓰므로 질문 처리와 같은 잠금(sem)을 잡고, 갱신이 필요한 채널만 갱신한다."""
@@ -75,6 +83,8 @@ def refresh_loop(sem, interval_sec: int = 300) -> None:
                 done = indexer.refresh_all()
                 for name, (ok, msg) in done.items():
                     log.info("정기 갱신 %s: %s", name, msg if ok else f"실패 - {msg}")
+            if done:                                        # 색인이 바뀌었으면 MCP 서버를 미리 다시 띄워 둔다(질문 때 4~5초 기다리지 않게)
+                tool_client.warm()
             if "news" in done:                              # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
                 warm_news_cache(sem)
         except Exception:
@@ -200,7 +210,7 @@ def main() -> int:
         print(banner)
     # 백그라운드 작업은 추적하지 않는다(untraced): LangSmith에는 사용자 질문 처리만 남긴다
     threading.Thread(target=untraced(refresh_loop), args=(_sem,), daemon=True, name="index-refresh").start()
-    threading.Thread(target=untraced(lambda: (time.sleep(20), warm_news_cache(_sem))), daemon=True, name="news-warm").start()
+    threading.Thread(target=untraced(prepare_after_start), args=(_sem,), daemon=True, name="news-warm").start()
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관

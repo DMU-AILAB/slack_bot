@@ -60,6 +60,24 @@ class ToolClient:
                 log.exception("MCP 서버 종료 중 오류")
             self._client = None
 
+    def warm(self) -> bool:
+        """MCP 서버를 미리 띄워 둔다(색인이 바뀌었으면 다시 띄움). 서버 시작에 4~5초가 걸려서, 색인 갱신 직후 백그라운드에서
+        불러 두면 그다음 질문의 도구 호출은 기다리지 않는다(떠 있는 서버 호출은 약 0.02초). 실패해도 질문 때 다시 시도한다."""
+        if not config.MCP_ENABLED:
+            return False
+        try:
+            with self._lock:
+                if self._client is not None and self._stamp != self._state_stamp():
+                    self.close()
+                if self._client is None:
+                    self._start()
+            return True
+        except Exception as e:
+            log.warning("MCP 서버 미리 띄우기 실패: %s", type(e).__name__)
+            with self._lock:
+                self.close()
+            return False
+
     # ---- 호출
     def call(self, name: str, args: dict):
         """(결과, 경로) 를 돌려준다. 경로는 'mcp' 또는 'direct'."""
@@ -110,6 +128,10 @@ _client = ToolClient()
 
 def call(name: str, args: dict):
     return _client.call(name, args)
+
+
+def warm() -> bool:
+    return _client.warm()
 
 
 def close() -> None:

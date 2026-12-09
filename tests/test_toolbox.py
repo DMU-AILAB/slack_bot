@@ -94,3 +94,19 @@ def test_background_work_is_not_traced_but_can_be_turned_on(monkeypatch):
         monkeypatch.setattr(config, "TRACE_BACKGROUND", True)
         job()
     assert seen[0] is False and seen[1] is True
+
+
+def test_warm_restarts_the_server_only_when_the_index_changed(monkeypatch, tmp_data):
+    """색인 갱신 직후 미리 띄워 두면 질문 때 서버 시작(4~5초)을 기다리지 않는다. 바뀐 게 없으면 다시 띄우지 않는다."""
+    import os
+    from src import config
+    from src.toolbox import client as mc
+    monkeypatch.setattr(config, "MCP_ENABLED", True)
+    config.STATE_FILE.write_text("{}", encoding="utf-8")
+    tc, started = mc.ToolClient(), []
+    monkeypatch.setattr(tc, "_start", lambda: (started.append(1), setattr(tc, "_client", object()), setattr(tc, "_stamp", tc._state_stamp())))
+    monkeypatch.setattr(tc, "close", lambda: setattr(tc, "_client", None))
+    assert tc.warm() and tc.warm() and started == [1]                 # 이미 떠 있고 색인 그대로면 다시 띄우지 않음
+    st = config.STATE_FILE.stat().st_mtime + 5
+    os.utime(config.STATE_FILE, (st, st))                            # 색인 갱신
+    assert tc.warm() and started == [1, 1]
