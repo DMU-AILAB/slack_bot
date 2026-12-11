@@ -243,3 +243,12 @@ def test_broad_topic_means_browse_all_open_contests():
     assert q.facets.get("audience") == "대학생" and is_broad(q.topic)
     assert is_broad(analyze("모집 중인 공모전 알려줘", date(2026, 12, 9)).topic)
     assert not is_broad(analyze("의료 데이터 분석 공모전", date(2026, 12, 9)).topic)
+
+
+def test_find_title_prefers_title_with_same_word_order():
+    """'AI 게임 해커톤'은 같은 순서로 이어진 제목을 고른다. 낱말 둘뿐인 주제어('AI 해커톤')는 여전히 목록 검색."""
+    from src.contest.query import find_title
+    titles = {"1": "[HACK:ON] AI 게임 해커톤 2026, 로블록스·마인크래프트로 우리 동네 축제 만들기",
+              "2": "NHN 게임 X AI 해커톤", "3": "2026 AI 해커톤 챌린지", "4": "제2회 AI 해커톤"}
+    assert find_title("AI 게임 해커톤 심사 기준 알려줘", titles, allow_single=True) == "1"
+    assert find_title("AI 해커톤 수상작 특징 분석해줘", titles) is None

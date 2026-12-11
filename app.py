@@ -193,7 +193,7 @@ def main() -> int:
     def on_message(event, client):
         if event.get("channel_type") != "im" or event.get("bot_id") or event.get("subtype"):
             return
-        process(event, client, (event.get("text") or "").strip())
+        process(event, client, strip_mention(event.get("text") or ""))   # DM도 다른 앱 서명 문구·멘션을 지운다
 
     @app.event("app_mention")
     def on_mention(event, client):

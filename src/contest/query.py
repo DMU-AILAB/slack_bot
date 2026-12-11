@@ -235,6 +235,19 @@ def _phrase_match(q: str, title: str) -> bool:
     return False
 
 
+def _longest_run(q: str, title: str) -> int:
+    """질문과 제목에 같은 순서로 이어진 낱말의 최대 개수."""
+    qs, ts = _ordered(q), _ordered(title)
+    best = 0
+    for i in range(len(qs)):
+        for j in range(len(ts)):
+            k = 0
+            while i + k < len(qs) and j + k < len(ts) and qs[i + k] == ts[j + k]:
+                k += 1
+            best = max(best, k)
+    return best
+
+
 def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> str | None:
     """질문에 들어 있는 공모전 이름을 시트 제목과 비교해 activity_id를 돌려준다. 확실하지 않으면 None.
     allow_single: 상세 항목(시상·심사 등)을 물은 질문이면, 질문의 이름 낱말이 하나뿐이어도 제목 하나에만 있으면 그 공고로 본다."""
@@ -260,7 +273,12 @@ def find_title(q: str, titles: dict[str, str], allow_single: bool = False) -> st
         best_score, best = max(scored, key=lambda x: x[0])
         tied = {norm_text(titles[a]).lower() for sc, a in scored if sc == best_score}
         if best_score < 5 and len(tied) > 1:          # 제목 전체가 질문에 없고 서로 다른 제목이 같은 점수면 이름이 아니라 주제어('AI 해커톤')다 → 목록 검색으로 넘긴다
-            best = None
+            # 단, 질문의 낱말 셋 이상이 같은 순서로 이어진 제목이 하나뿐이면 그 공고다
+            # ('AI 게임 해커톤' → 'AI 게임 해커톤 2026'이지 'NHN 게임 X AI 해커톤'이 아님)
+            runs = {a: _longest_run(q, titles[a]) for sc, a in scored if sc == best_score}
+            top = max(runs.values())
+            winners = [a for a, r in runs.items() if r == top]
+            best = winners[0] if top >= 3 and len(winners) == 1 else None
     if best is None and allow_single and len(qt) == 1:
         (tok,) = qt
         if len(tok) >= 3 and tok not in _GENERIC:
