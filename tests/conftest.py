@@ -26,6 +26,13 @@ def slack_msgs():
     return json.loads((FIX / "slack_messages.json").read_text(encoding="utf-8"))
 
 
+@pytest.fixture(autouse=True)
+def _isolated_checkpoint_db(tmp_path, monkeypatch):
+    """질문 처리가 스레드 사용 시각을 기록하므로(thread_memory.touch) 운영 대화 기억 파일을 건드리지 않게 한다."""
+    from src import config
+    monkeypatch.setattr(config, "CHECKPOINT_DB", tmp_path / "checkpoints.sqlite")
+
+
 @pytest.fixture
 def tmp_data(tmp_path, monkeypatch):
     """data/ 를 건드리지 않도록 상태·캐시 경로를 임시 폴더로 바꾼다."""

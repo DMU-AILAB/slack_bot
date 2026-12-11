@@ -101,6 +101,9 @@ HEARTBEAT_INTERVAL_SEC = env_int("HEARTBEAT_INTERVAL_SEC", 300)
 # --- 정기 소식 게시 (평일 아침 한 번 정리) ---
 # 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
+# 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,
+# CPU만 있는 파이에서는 한 번에 수 분 동안 모델을 붙잡아 그동안 들어온 질문이 기다리므로 끈다(deploy/env.pi.example).
+NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
 DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20)]  # (키, 라벨, 시, 분). 하루 한 번: 수집(시트 기록)은 아침·점심·저녁에 돌지만 채널 게시는 평일 아침에 한 번. 수집 스크립트 트리거(정시±15분)보다 늦어야 함
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
 DIGEST_MAX_ISSUES = 10            # 정기 게시에 싣는 뜨거운 감자 최대 수(함께 다룬 매체가 많은 순). 주말에 기사가 몰려도 게시물 길이는 이것으로 묶인다
@@ -137,7 +140,7 @@ SEARCH_CACHE_HOURS = 24
 # --- 슬랙 ---
 MAX_CHARS_PER_MESSAGE = 3500
 PENDING_TTL_MIN = 10
-CHECKPOINT_TTL_DAYS = 7
+CHECKPOINT_TTL_DAYS = 7                     # 이 기간 동안 쓰지 않은 스레드의 대화 기억은 지운다(src/thread_memory.py)
 PROGRESS_MIN_INTERVAL_SEC = 1.0
 
 # 내부 키 → 슬랙 채널 이름. 테스트 때는 환경변수로 바꾼다.

@@ -76,12 +76,16 @@ def _award_focus(text: str, limit: int = 1500) -> str:
     return focus[:limit]
 
 
+PAGE_TEXT_LIMIT = 30_000   # 수상 발표는 이 안에 들어온다. 대화 상태(체크포인트)에 저장되므로 길이를 제한한다
+
+
 def step_read_pages(s: dict) -> dict:
     pages = list(s.get("pages", []))
     for r in s.get("to_read", []):
         html_str = web.fetch_html(r["url"])
         text = web.html_to_text(html_str) if html_str else ""
         body = text if len(text) > 200 else f"{r['title']}\n{r['snippet']}"
+        body = body[:PAGE_TEXT_LIMIT]     # 아주 긴 페이지(목록·첨부 변환본)가 대화 상태에 통째로 저장되지 않게
         pages.append({"url": r["url"], "title": r["title"], "text": body, "focus": _award_focus(body)})
     return {"pages": pages, "to_read": []}
 
@@ -151,7 +155,9 @@ def step_extract(s: dict) -> dict:
             entries.append({"award": str(e.get("award") or ""), "work": str(e["work"]).strip(), "summary": str(e.get("summary") or ""),
                             "tech": str(e.get("tech") or "") if e.get("tech") not in (None, "null") else "",
                             "evidence": str(e["evidence"]), "url": p["url"], "urls": [p["url"]], "title": p["title"]})
-    return {"entries": entries, "extracted_urls": extracted}
+    # 본문은 추출에만 쓰므로 여기서 버린다. 남겨 두면 이 스레드의 이후 체크포인트마다 페이지 본문이 다시 저장된다
+    slim = [{"url": p["url"], "title": p["title"]} for p in s.get("pages", [])]
+    return {"entries": entries, "extracted_urls": extracted, "pages": slim}
 
 
 def _urls(e: dict) -> list[str]:

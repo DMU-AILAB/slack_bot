@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from langgraph.types import Command
 
-from src import config, llm, slack_io
+from src import config, llm, slack_io, thread_memory
 from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
@@ -69,13 +69,15 @@ def warm_news_cache(sem) -> None:
 def prepare_after_start(sem, delay_sec: int = 20) -> None:
     """시작 직후 자주 묻는 이슈 답과 MCP 서버를 미리 준비한다(첫 질문도 기다리지 않게)."""
     time.sleep(delay_sec)
-    warm_news_cache(sem)
+    if config.NEWS_WARM_ENABLED:
+        warm_news_cache(sem)
     tool_client.warm()
 
 
 def refresh_loop(sem, interval_sec: int = 300) -> None:
     """자료 갱신을 질문과 별개로 미리 해 둔다. 안 그러면 갱신 주기(기본 60분)가 지난 뒤 첫 질문이 임베딩이 끝날 때까지 기다린다.
     모델을 같이 쓰므로 질문 처리와 같은 잠금(sem)을 잡고, 갱신이 필요한 채널만 갱신한다."""
+    last_prune = time.time()
     while True:
         time.sleep(interval_sec)
         try:
@@ -85,18 +87,13 @@ def refresh_loop(sem, interval_sec: int = 300) -> None:
                     log.info("정기 갱신 %s: %s", name, msg if ok else f"실패 - {msg}")
             if done:                                        # 색인이 바뀌었으면 MCP 서버를 미리 다시 띄워 둔다(질문 때 4~5초 기다리지 않게)
                 tool_client.warm()
-            if "news" in done:                              # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
+            if "news" in done and config.NEWS_WARM_ENABLED:   # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
                 warm_news_cache(sem)
+            if time.time() - last_prune > 86400:              # 하루에 한 번 오래된 대화 기억 정리
+                thread_memory.prune()
+                last_prune = time.time()
         except Exception:
             log.exception("정기 갱신 실패")
-
-
-def prune_checkpoints() -> None:
-    """체크포인트 DB가 TTL(7일) 동안 한 번도 쓰이지 않았다면 모든 스레드가 만료된 것이므로 삭제한다."""
-    p = config.CHECKPOINT_DB
-    if p.exists() and time.time() - p.stat().st_mtime > config.CHECKPOINT_TTL_DAYS * 86400:
-        p.unlink()
-        log.info("만료된 체크포인트 DB 삭제")
 
 
 def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts: str, ack_ts: str,
@@ -104,6 +101,7 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
     """thread_ts는 대화 상태를 구분하는 키, post_ts는 답을 달 스레드(None이면 스레드 없이 채널에 이어 씀). 생략하면 둘이 같다."""
     post_ts = thread_ts if post_ts is ... else post_ts
     thread_id = f"{channel}:{thread_ts}"
+    thread_memory.touch(thread_id)
     uh = user_hash(user)
     cfg = run_config(None, None, uh, thread_id)
     progress = slack_io.Progress(client, channel, ack_ts)
@@ -152,7 +150,7 @@ def main() -> int:
     if not llm.ollama_alive():
         log.warning("Ollama에 연결할 수 없습니다. 질문이 들어오면 안내 문구로 답합니다.")
 
-    prune_checkpoints()
+    thread_memory.prune(vacuum=True)          # 7일 넘게 쓰지 않은 스레드의 대화 기억만 지우고 파일 크기를 줄인다
     from langgraph.checkpoint.sqlite import SqliteSaver
     saver = SqliteSaver(sqlite3.connect(str(config.CHECKPOINT_DB), check_same_thread=False))
     graph = build_graph(saver)

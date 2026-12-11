@@ -9,6 +9,6 @@ ssh "$DEST" "mkdir -p '$RPATH'"
 rsync -av --delete \
   --exclude '.env' --exclude '.venv' --exclude 'data' --exclude 'data-test' --exclude 'logs' \
   --exclude '__pycache__' --exclude '.pytest_cache' --exclude '.git' --exclude 'evals/results' \
-  --exclude 'NAS_*.pdf' --exclude '.webhooks*' --exclude '*.local' \
+  --exclude 'NAS_*.pdf' --exclude '*.pdf' --exclude 'code_exam' --exclude '미니프로젝트_*.html' --exclude '.omc' --exclude 'captures' --exclude '.webhooks*' --exclude '*.local' \
   ./ "$DEST:$RPATH/"
 echo "동기화 완료 → $DEST:$RPATH  (.env 는 따로 복사하세요)"

@@ -2,7 +2,7 @@
 
 NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 13, aarch64)에서 봇을 **CPU만으로** 상시 실행하는 방법입니다. 모델 서버(Ollama)와 봇이 모두 파이 한 대에서 돕니다. (코딩테스트 기능은 2026-12-08 제거해 Docker가 필요 없습니다.)
 
-> **상태(2026-12-11)**: RAM 4GB 파이(Debian 13, Python 3.13.5)에 설치해 **운영 중**입니다. 패키지는 aarch64 휠로 모두 설치됐고, 파이에서 테스트 350개 통과. 실측: 두 모델을 함께 올리면 사용 약 3.2~3.5GB(가용 300~550MB, 스왑 거의 안 씀), 임베딩 1건 약 1.6초, 새 기사 임베딩 32건 묶음당 약 2분 30초(노트북 색인을 복사한 뒤 새 기사 423건 따라잡기에 31분), 공모전 목록 답 약 2초, 소식 이슈 3가지 요약 약 7분(시작 직후 미리 만들기와 겹친 경우, 이후 같은 질문은 저장분 사용).
+> **상태(2026-12-11)**: RAM 4GB 파이(Debian 13, Python 3.13.5)에 설치해 **운영 중**입니다. 패키지는 aarch64 휠로 모두 설치됐고, 파이에서 테스트 350개 통과. 실측: 두 모델을 함께 올리면 사용 약 3.2~3.5GB(가용 300~550MB, 스왑 거의 안 씀), 임베딩 1건 약 1.6초, 새 기사 임베딩 32건 묶음당 약 2분 30초(노트북 색인을 복사한 뒤 새 기사 423건 따라잡기에 31분), 공모전 목록 답 약 2초, 소식 이슈 3가지 요약 약 7분(생성 모델 호출 1번에 1분 20초~2분 40초). 그래서 파이에서는 이슈 요약 미리 만들기를 끈다(`NEWS_WARM_ENABLED=false`, 같은 질문의 저장분 재사용은 그대로). 대화 기억(`checkpoints.sqlite`)은 7일 넘게 쓰지 않은 스레드만 지우므로 노트북에서 복사할 필요가 없다.
 
 ## 예상 자원 (추정, 실측 필요)
 | 항목 | 값 |
@@ -43,7 +43,7 @@ ssh visionguide@192.168.0.59 'chmod 600 /srv/nas/ailab-bot/app/.env && cat /srv/
 ## 4. 첫 인덱스 (둘 중 하나)
 - **권장**: 노트북에서 운영 설정으로 `python index.py`를 실행한 뒤 `data/`를 복사.
   ```bash
-  rsync -av data/ visionguide@192.168.0.59:/srv/nas/ailab-bot/data/
+  rsync -av --exclude 'checkpoints.sqlite*' data/ visionguide@192.168.0.59:/srv/nas/ailab-bot/data/
   ```
   임베딩 모델(`bge-m3`)이 같아야 합니다. 복사 후 파이에서 `.venv/bin/python index.py`를 한 번 돌려 정상 인식·증분 갱신되는지 확인하세요.
 - 파이에서 직접: `.venv/bin/python index.py` (오래 걸림. `tmux`나 `nohup`으로).
@@ -71,6 +71,7 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 |---|---|
 | 답이 매우 느리거나 시간 초과 | `LLM_TIMEOUT_SEC` 늘리기, `NUM_CTX=2048`, `ollama ps`로 모델이 올라와 있는지 |
 | 메모리 부족으로 서비스 종료 | `dmesg \| grep -i oom`, `MemoryMax` 조정, 스왑/zram 확인 |
+| 로그에 `invalid_auth`(재연결 반복) | 슬랙 앱을 다시 설치·재발급해 토큰이 바뀜 → `.env`의 `SLACK_BOT_TOKEN`·`SLACK_APP_TOKEN`을 새 값으로 바꾸고 `sudo systemctl restart ailab-bot` |
 | 슬랙에서 `not_in_channel` | 채널에서 `/invite @inso_bot` |
 | 답변 끝에 "자료를 갱신하지 못했습니다" | 파이의 인터넷 연결, 시트 공유 설정, 봇 채널 멤버십 |
 
