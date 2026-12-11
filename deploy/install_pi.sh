@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 라즈베리파이 4 (8GB, Debian 13, aarch64)에서 한 번 실행하는 설치 스크립트. 여러 번 실행해도 안전하다.
+# 라즈베리파이 4 (4GB 이상, Debian 13, aarch64)에서 한 번 실행하는 설치 스크립트. 여러 번 실행해도 안전하다.
 #   사용법:  bash deploy/install_pi.sh            (프로젝트 폴더 안에서, sudo 가능한 계정으로)
 # 비밀값은 다루지 않는다. .env 는 따로 복사한다(docs/DEPLOY_PI.md).
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RUN_USER="$(id -un)"
-GEN_MODEL="${GEN_MODEL:-gemma3:1b}"
+GEN_MODEL="${GEN_MODEL:-qwen3:1.7b}"
 EMBED_MODEL="${EMBED_MODEL:-bge-m3}"
 
 echo "== 1/5 시스템 패키지 =="
