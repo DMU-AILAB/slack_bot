@@ -64,6 +64,7 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 로그 | `journalctl -u ailab-bot -n 100 --no-pager` |
 | 코드 갱신 | 노트북에서 `sync_to_pi.sh` → 파이에서 `sudo systemctl restart ailab-bot` |
 | 메모리 | `free -m`, `ollama ps` |
+| 끄고 켜기 | 구글 시트 'AILAB 봇 제어판'의 '제어' 탭 체크박스. 봇은 `bot_answer`(질문 답변)·`bot_digest`(정기 게시)를 1분 안에 따르고, Apps Script는 `coding_send`·`contest_send`·`news_collect`를 다음 실행 때 따른다. `emergency_stop`을 체크하면 전부 멈춤. 봇 `.env`의 `CONTROL_SHEET_CSV`에 '제어' 탭 CSV 주소(링크 보기 공유 필요)를 넣어야 봇이 읽는다 |
 | 재부팅 후 | 서비스가 자동 시작됨(`enable`). Ollama도 자동 |
 
 ## 7. 문제 해결

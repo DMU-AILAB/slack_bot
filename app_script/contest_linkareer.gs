@@ -33,6 +33,7 @@ var LINKAREER_API_URL = "https://api.linkareer.com/graphql?operationName=Activit
 
 // ===================== 메인 =====================
 function fetchAndSendContestToSlack() {
+  if (!isTestMode_() && !controlAllows_("contest_send")) return;   // 제어판(control.gs) 스위치
   Logger.log("▶ 공모전 수집 시작");
   try {
     var target = getTarget_();

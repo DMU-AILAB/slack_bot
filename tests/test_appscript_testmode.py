@@ -405,3 +405,35 @@ def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
     assert "AI매터스" in x["insertedSheets"] and "데이터넷" not in x["insertedSheets"]                    # 없는 탭만 새로 만든다
     assert "테크42" not in x["byTab"] and "테크42" not in x["insertedSheets"]          # 새 기사가 없으면 탭도 만들지 않는다
     assert any("RSS 실패" in l for l in x["logs"])
+
+
+# ---------------------------------------------------------------- 제어판 스위치(control.gs)
+def test_control_sheet_switches_stop_scripts(r):
+    off, on, emerg, bad = r["ctl_contest_off"], r["ctl_contest_on"], r["ctl_contest_emergency"], r["ctl_contest_unreadable"]
+    assert off["posts"] == [] and off["appended"] == [] and any("contest_send" in l for l in off["logs"])
+    assert len(on["posts"]) == 3                                             # 켜져 있으면 평소처럼
+    assert emerg["posts"] == [] and any("비상정지" in l for l in emerg["logs"])   # 비상정지가 개별 스위치보다 우선
+    assert bad["posts"] == [] and bad["appended"] == []                       # 제어판을 읽지 못하면 이번 실행은 건너뜀
+    assert r["ctl_coding_off"]["posts"] == [] and r["ctl_coding_off"]["setValues"] == []
+    assert r["ctl_coding_test_ignores_switch"]["posts"]                       # 시험 함수는 스위치와 무관하게 테스트 웹훅으로
+    news = r["ctl_news_off"]
+    assert news["appended"] == [] and news["posts"] == [] and news["created"] == [] and news["deleted"] == []
+
+
+def test_deploy_injects_control_sheet_id_only_into_the_copy():
+    import subprocess, tempfile, shutil
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "app_script"
+    assert 'var CONTROL_SHEET_ID_ = "";' in (root / "control.gs").read_text(encoding="utf-8")      # 저장소 원본에는 ID가 없다
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        shutil.copytree(root, tmp / "app_script", ignore=shutil.ignore_patterns("node_modules"))
+        d = tmp / "app_script"
+        (d / "control_sheet_id").write_text("abc_DEF-123\n", encoding="utf-8")
+        (d / "projects" / "contest").mkdir(parents=True, exist_ok=True)
+        (d / "projects" / "contest" / ".clasp.json").write_text("{}", encoding="utf-8")
+        subprocess.run(["bash", "deploy.sh", "contest"], cwd=d, env={"PATH": "/usr/bin:/bin", "DRY": "1"}, check=True, capture_output=True)
+        assert 'var CONTROL_SHEET_ID_ = "abc_DEF-123";' in (d / "projects" / "contest" / "control.gs").read_text(encoding="utf-8")
+        assert 'var CONTROL_SHEET_ID_ = "";' in (d / "control.gs").read_text(encoding="utf-8")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

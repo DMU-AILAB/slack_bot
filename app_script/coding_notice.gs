@@ -54,6 +54,7 @@ var PLATFORMS = [
 
 function sendCodingProblem() {
   if (PAUSED_ && !FORCE_TEST_) { Logger.log("⏸ 일시정지 상태라 보내지 않고 트리거를 지웁니다."); stopCodingNotices(); return; }
+  if (!FORCE_TEST_ && !controlAllows_("coding_send")) return;      // 제어판(control.gs) 스위치
   var day = Number(Utilities.formatDate(new Date(), "GMT+9", "u")) % 7; // u: 1(월)~7(일) → 0(일)~6(토)
   if (!isTestMode_() && SEND_DAYS.indexOf(day) === -1) { Logger.log("오늘은 발송 요일이 아닙니다."); return; }  // 테스트 모드는 요일 무관
   sendAll_();

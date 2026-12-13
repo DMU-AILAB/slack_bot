@@ -30,7 +30,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "4", title: "LangChain Personal Agent Hackathon", recruitCloseAt: 1797865199999, organizationName: "인공지능팩토리" },
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
-function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true, other = () => null }) {
+function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true, other = () => null, control = null }) {
   const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
@@ -65,7 +65,10 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = v; out.propSets.push(k); }, deleteProperty: k => { delete store[k]; out.propSets.push("-" + k); } }) },
     MailApp: { sendEmail: (to, subj, body) => { out.mails.push(subj); out.mailTo = to; } }, Session: { getEffectiveUser: () => ({ getEmail: () => "owner@test" }) },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({
+    // 제어판(control.gs): control이 'throw'면 열기 실패, 행 배열이면 '제어' 탭 내용(머리글 포함)
+    SpreadsheetApp: { openById: id => { if (control === "throw") throw new Error("권한 없음");
+        return { getSheetByName: n => (n === "제어" ? { getDataRange: () => ({ getValues: () => control }) } : null) }; },
+      getActiveSpreadsheet: () => ({
       getSheetByName: n => (n in tabsData ? mkSheet(n) : (!sheetName ? defaultSheet : null)),
       insertSheet: n => { out.insertedSheets.push(n); return mkSheet(n); }, getActiveSheet: () => defaultSheet }) },
     UrlFetchApp: { fetch: (url, o) => {
@@ -83,6 +86,7 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       if (act && details[act]) return { getResponseCode: () => 200, getContentText: () => details[act] };
       return { getResponseCode: () => 200, getContentText: () => '<meta property="og:image" content="http://img/x.jpg">' };
     } } });
+  if (file !== "watchdog.gs") vm.runInContext(fs.readFileSync(path.join(SRC, "control.gs"), "utf8"), ctx);   // deploy.sh가 함께 올리는 제어판 스위치
   vm.runInContext(fs.readFileSync(path.join(SRC, file), "utf8") + "\n" + extra, ctx);
   try { const ret = vm.runInContext(fn + "()", ctx); if (ret && ret.text) out.returned = JSON.parse(ret.text); } catch (e) { out.logs.push("THROW " + e.message); }
   return out;
@@ -134,6 +138,19 @@ function watchdogScenarios() {
 }
 
 const res = {
+  ctl_contest_off: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "시트1",
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["contest_send", "공모전", false]] }),
+  ctl_contest_on: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "시트1",
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["contest_send", "공모전", true]] }),
+  ctl_contest_emergency: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "시트1",
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", true], ["contest_send", "공모전", true]] }),
+  ctl_contest_unreadable: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "시트1", control: "throw" }),
+  ctl_coding_off: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ },
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["coding_send", "코딩", false]] }),
+  ctl_coding_test_ignores_switch: run({ file: "coding_notice.gs", fn: "testSendCodingProblems", props: { ...PROD, ...TEST, CONTROL_SHEET_ID: "ctl" }, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ },
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["coding_send", "코딩", false]] }),
+  ctl_news_off: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "전송기록",
+    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["news_collect", "뉴스", false]] }),
   contest_normal: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1" }),
   contest_test: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, ...TEST, sentIdsArray: '["1","2"]' }, sheetName: "시트1" }),
   contest_test_no_webhook: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { TEST_MODE: "true", ...PROD }, sheetName: "시트1" }),

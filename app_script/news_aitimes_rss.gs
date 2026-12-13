@@ -49,6 +49,7 @@ var SITE_ORDER = ["com", "kr"];
 // ===================== 메인 =====================
 function collectNews() {
   if (PAUSED_ && !FORCE_TEST_ && !TAB_PREFIX_) { stopNewsCollection(); return; }      // 시험 함수(test…)는 정지 중에도 돌 수 있다: 운영 탭·트리거를 건드리지 않는다
+  if (!FORCE_TEST_ && !TAB_PREFIX_ && !controlAllows_("news_collect")) return;       // 제어판(control.gs) 스위치
   var props = PropertiesService.getScriptProperties();
   var tabTest = !!TAB_PREFIX_;                      // 시트 시험: '테스트_' 탭에만 기록. 슬랙·트리거·중복 방지 기록은 건드리지 않는다
   var testMode = isTestMode_() && !tabTest;         // 슬랙 시험(테스트 웹훅으로만 전송, 시트 기록 없음)

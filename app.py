@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from langgraph.types import Command
 
-from src import config, llm, model_gate, slack_io, thread_memory
+from src import config, control, llm, model_gate, slack_io, thread_memory
 from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
@@ -202,6 +202,10 @@ def main() -> int:
             thread_ts, post_ts = "dm", None
         else:
             post_ts = thread_ts
+        if not control.allows("bot_answer"):      # 제어판에서 봇 답변을 꺼 두면 질문을 처리하지 않고 안내만 한다
+            log.info("제어판에서 봇 답변이 꺼져 있어 안내만 함")
+            client.chat_postMessage(channel=channel, text=slack_io.MSG_PAUSED, **({"thread_ts": post_ts} if post_ts else {}))
+            return
         run_in_conversation(f"{channel}:{thread_ts}", lambda first: client.chat_postMessage(
             channel=channel, text=first, **({"thread_ts": post_ts} if post_ts else {}))["ts"],
             lambda ack_ts: handle(graph, client, channel, user, text, ts, thread_ts, ack_ts, post_ts))

@@ -28,6 +28,18 @@ for n in "${targets[@]}"; do
   [ -f "$d/.clasp.json" ] || { echo "❌ $d/.clasp.json 없음"; exit 1; }
   rm -f "$d"/*.gs
   cp "${SRC[$n]}" "$d/"
+  if [ "$n" != "watchdog" ]; then       # 제어판 스위치(control.gs)를 함께 올리고, 제어판 ID를 넣는다(ID 파일은 커밋하지 않음)
+    cp control.gs "$d/"
+    if [ -s control_sheet_id ]; then
+      id=$(tr -d ' \n\r' < control_sheet_id)
+      [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "❌ control_sheet_id 형식 오류"; exit 1; }
+      sed -i "s/^var CONTROL_SHEET_ID_ = \"\";/var CONTROL_SHEET_ID_ = \"$id\";/" "$d/control.gs"
+      grep -q '^var CONTROL_SHEET_ID_ = "[A-Za-z0-9_-]\+";' "$d/control.gs" || { echo "❌ 제어판 ID 넣기 실패"; exit 1; }
+      echo "   🎛 제어판 스위치 연결"
+    else
+      echo "   … control_sheet_id 없음: 제어판 없이 올립니다(스위치 무시)"
+    fi
+  fi
   if [ "${PAUSED:-0}" = "1" ] && { [ "$n" = "news" ] || [ "$n" = "coding" ]; }; then
     sed -i 's/^var PAUSED_ = false;/var PAUSED_ = true;/' "$d/${SRC[$n]}"
     grep -q '^var PAUSED_ = true;' "$d/${SRC[$n]}" || { echo "❌ PAUSED_ 치환 실패"; exit 1; }

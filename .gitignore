@@ -35,3 +35,5 @@ code_exam/
 # ===== 편집기 (지금은 없지만 생기면 올리지 않도록) =====
 .idea/
 .vscode/
+# 제어판 시트 ID (deploy.sh가 control.gs에 넣는다)
+app_script/control_sheet_id

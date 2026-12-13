@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from src import config, llm
+from src import config, control, llm
 from src.common.text import KST as day_tz, kst_now
 from src.news import cluster as cl
 from src.news import flow
@@ -281,6 +281,10 @@ def scheduler_loop(client, lock: threading.Lock, stop: threading.Event | None = 
             done = set(load_state().get("done", {}).get(now.date().isoformat(), []))
             for job in due_jobs(now, done):
                 if time.monotonic() - last_try.get(job, -1e9) < RETRY_SEC:
+                    continue
+                if not control.allows("bot_digest"):     # 제어판에서 꺼져 있으면 게시하지 않는다(늦은 허용 시간 안에 다시 켜면 그때 게시)
+                    last_try[job] = time.monotonic()
+                    log.info("정기 게시 %s: 제어판에서 꺼져 있어 건너뜀", job)
                     continue
                 last_try[job] = time.monotonic()
                 with lock:                      # 정기 갱신·미리 만들기와 차례로(모델 호출 자체는 model_gate가 질문과 직렬화)
