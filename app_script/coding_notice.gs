@@ -20,6 +20,9 @@
 //   testSendCodingProblems 테스트 웹훅으로 1회(요일 무관, 시트 변경 없음)
 //   testBaekjoon           다음에 보낼 백준 문제를 로그로만 확인(전송·시트 변경 없음)
 
+// 일시정지: deploy.sh에서 PAUSED=1로 올리면 true가 된다(저장소 원본은 false). 트리거가 불러도 보내지 않고 시간 트리거를 지운다.
+var PAUSED_ = false;
+
 var SEND_DAYS = [1, 2, 3, 4, 5];        // 0:일 1:월 … 6:토 — 평일
 
 var PLATFORMS = [
@@ -50,6 +53,7 @@ var PLATFORMS = [
 ];
 
 function sendCodingProblem() {
+  if (PAUSED_ && !FORCE_TEST_) { Logger.log("⏸ 일시정지 상태라 보내지 않고 트리거를 지웁니다."); stopCodingNotices(); return; }
   var day = Number(Utilities.formatDate(new Date(), "GMT+9", "u")) % 7; // u: 1(월)~7(일) → 0(일)~6(토)
   if (!isTestMode_() && SEND_DAYS.indexOf(day) === -1) { Logger.log("오늘은 발송 요일이 아닙니다."); return; }  // 테스트 모드는 요일 무관
   sendAll_();
@@ -161,6 +165,7 @@ function escape_(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt
 var TRIGGER_FNS_ = ["sendCodingProblem", "sendDailyProgrammers", "sendDailySWEA"];
 
 function startCodingNotices() {
+  if (PAUSED_) { Logger.log("⏸ 일시정지 상태로 배포되어 있어 시작하지 않습니다. PAUSED 없이 다시 배포하세요."); return; }
   deleteClockTriggers_();
   ScriptApp.newTrigger("sendCodingProblem").timeBased().everyDays(1).atHour(9).create();
   Logger.log("▶ 매일 9시대 트리거 1개 생성(발송은 SEND_DAYS 요일만)");
