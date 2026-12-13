@@ -283,7 +283,7 @@ def scheduler_loop(client, lock: threading.Lock, stop: threading.Event | None = 
                 if time.monotonic() - last_try.get(job, -1e9) < RETRY_SEC:
                     continue
                 last_try[job] = time.monotonic()
-                with lock:                      # Ollama는 한 번에 하나만 처리하므로 질문 처리와 직렬화
+                with lock:                      # 정기 갱신·미리 만들기와 차례로(모델 호출 자체는 model_gate가 질문과 직렬화)
                     run_job(job, client)
         except llm.LLMUnavailable:
             log.warning("정기 게시: 모델 서버에 연결하지 못해 %d초 뒤 다시 시도", RETRY_SEC)

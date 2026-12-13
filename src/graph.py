@@ -163,7 +163,8 @@ def w_synth(s: BotState) -> dict:
 
 
 def w_compose(s: BotState) -> dict:
-    return {"answer": winners.compose(s), "last_channel": "contest", "last_results": [
+    # 수상작 목록은 공고가 아니라 작품이다. 'contest'로 남기면 '그럼 시상은?'·'첫 번째 마감은?'이 작품 이름을 공고 이름으로 잘못 이어받는다.
+    return {"answer": winners.compose(s), "last_channel": "winners", "last_results": [
         {"id": e["url"], "title": e["work"], "url": e["url"]} for e in s.get("entries", [])[:8]]}
 
 

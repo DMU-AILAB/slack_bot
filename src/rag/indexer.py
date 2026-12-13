@@ -233,8 +233,23 @@ def ensure_embedding_model() -> bool:
         return True
 
 
-def refresh_channel(name: str) -> tuple[bool, str]:
-    """(성공 여부, 메시지). 실패해도 예외를 밖으로 던지지 않는다."""
+_refresh_locks: dict[str, threading.Lock] = {}
+
+
+def refresh_channel(name: str, wait: bool = True) -> tuple[bool, str]:
+    """(성공 여부, 메시지). 실패해도 예외를 밖으로 던지지 않는다.
+    같은 채널을 두 곳(정기 갱신, 질문 처리)에서 동시에 갱신하지 않는다. wait=False면 이미 갱신 중일 때 기다리지 않고
+    기존 색인으로 답하게 한다(질문이 갱신 끝날 때까지 몇 분씩 기다리지 않게)."""
+    lock = _refresh_locks.setdefault(name, threading.Lock())
+    if not lock.acquire(blocking=wait):
+        return True, f"{name} 갱신 중(기존 색인 사용)"
+    try:
+        return _refresh_channel(name)
+    finally:
+        lock.release()
+
+
+def _refresh_channel(name: str) -> tuple[bool, str]:
     try:
         ensure_embedding_model()
         msg = CHANNELS[name]()
@@ -254,7 +269,7 @@ def refresh_if_stale(name: str) -> bool:
     """질문 처리 전에 호출. 갱신이 필요한데 실패했으면 False(답변 끝에 안내문을 붙임)."""
     if not state.is_stale(name):
         return True
-    return refresh_channel(name)[0]
+    return refresh_channel(name, wait=False)[0]
 
 
 def rebuild() -> None:

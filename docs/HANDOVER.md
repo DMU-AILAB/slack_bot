@@ -404,7 +404,7 @@ tests/                  단위·통합 테스트(+ Apps Script를 Node로 모의
 | `app.py`가 바로 종료되며 "필수 환경변수가 없습니다" | `.env` 누락·오타 | 출력된 변수 이름을 `.env`에 채움(3.4의 확인 명령) |
 | 슬랙 DM에 답이 없음 | 봇 프로세스가 꺼져 있음, Socket Mode·`message.im` 구독·Messages Tab 설정 누락 | `app.py`(NAS면 `systemctl status ailab-bot`) 확인 → 3.2 설정 재확인 |
 | "[슬랙 봇] 봇이 멈췄습니다" 메일 | 봇 신호가 12시간 끊김(봇·NAS·네트워크) | NAS에서 `systemctl status ailab-bot`, `journalctl -u ailab-bot -n 50`. 노트북에서 시험하고 끈 뒤라면 정상 |
-| "모델 서버에 연결하지 못했습니다" | Ollama가 꺼짐 | `ollama serve` 또는 `curl localhost:11434/api/tags` |
+| "답을 만드는 모델이 응답하지 않습니다" | Ollama가 꺼짐, 또는 메모리 부족으로 모델이 강제 종료됨(`dmesg -T \| grep -i "out of memory"`) | `ollama serve` 또는 `curl localhost:11434/api/tags` |
 | 시작 로그에 "슬랙 채널 '…'를 찾지 못함" | 봇 미초대, 비공개 채널인데 `groups:*` 스코프 없음 | 채널에 봇 초대, 스코프 추가 후 앱 재설치 |
 | 공모전 답변이 "마감일 확인 필요"뿐 | Apps Script 미실행, 시트 마감일 비어 있음 | 링커리어 스크립트 로그·`debugShowFields()` 확인, 편집기에서 `backfillDetails()` 실행 |
 | 소식에 최신 기사가 없음 | 뉴스 트리거 미설정·실패, RSS 변경 | 답변 끝의 "기사가 끊긴 매체"(마지막 기사가 3일보다 오래된 매체만 표시) 확인 → 트리거와 실행 로그 |

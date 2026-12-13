@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from langgraph.types import Command
 
-from src import config, llm, slack_io, thread_memory
+from src import config, llm, model_gate, slack_io, thread_memory
 from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
@@ -27,8 +27,11 @@ from src.toolbox import client as tool_client
 from src.tracing import run_config, setup_tracing, untraced
 
 log = logging.getLogger("app")
-_sem = threading.Semaphore(1)       # Ollama는 한 번에 하나만 잘 돌아가므로 직렬화
-_waiting = 0
+# 모델 호출은 src.model_gate가 호출 단위로 직렬화한다. 질문 전체를 한 줄로 세우지 않으므로, 긴 요약이 도는 중에도
+# 목록 질문은 모델 호출 사이에 끼어 바로 답한다. 같은 대화(스레드·DM)의 질문만 차례로 처리한다(대화 상태가 섞이지 않게).
+_bg_lock = threading.Lock()         # 정기 갱신·이슈 요약 미리 만들기·정기 게시끼리만 차례로
+_conv_locks: dict[str, threading.Lock] = {}
+_waiting: dict[str, int] = {}
 _wait_lock = threading.Lock()
 _seen: "OrderedDict[str, float]" = OrderedDict()   # 슬랙 재전송 이벤트 중복 방지
 
@@ -56,7 +59,7 @@ WARM_QUESTIONS = ("최근 7일 중요한 이슈 3가지", "이번 주 중요한 
 
 
 def warm_news_cache(sem) -> None:
-    """이슈 요약(모델을 여러 번 불러 15~70초)을 미리 만든다. 질문마다 잠금을 풀었다 잡아, 그 사이에 들어온 질문이 오래 기다리지 않게 한다."""
+    """이슈 요약(모델을 여러 번 불러 15~70초)을 미리 만든다. sem은 백그라운드 작업끼리의 잠금이고, 질문은 모델 호출 사이에 끼어든다."""
     from src.news import flow as news_flow
     for q in WARM_QUESTIONS:
         try:
@@ -76,7 +79,8 @@ def prepare_after_start(sem, delay_sec: int = 20) -> None:
 
 def refresh_loop(sem, interval_sec: int = 300) -> None:
     """자료 갱신을 질문과 별개로 미리 해 둔다. 안 그러면 갱신 주기(기본 60분)가 지난 뒤 첫 질문이 임베딩이 끝날 때까지 기다린다.
-    모델을 같이 쓰므로 질문 처리와 같은 잠금(sem)을 잡고, 갱신이 필요한 채널만 갱신한다."""
+    sem은 백그라운드 작업(갱신·미리 만들기·정기 게시)끼리만 차례로 돌게 하는 잠금이다. 질문은 막지 않는다:
+    임베딩은 작은 묶음마다 모델 잠금(model_gate)을 풀어 그 사이 질문이 끼어든다. 갱신이 필요한 채널만 갱신한다."""
     last_prune = time.time()
     while True:
         time.sleep(interval_sec)
@@ -105,6 +109,7 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
     uh = user_hash(user)
     cfg = run_config(None, None, uh, thread_id)
     progress = slack_io.Progress(client, channel, ack_ts)
+    token = model_gate.listener.set(progress.model_event)
     try:
         snap = graph.get_state(cfg)
         resume = False
@@ -137,6 +142,27 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
     except Exception:
         log.exception("처리 실패 user=%s q=%s", uh, short_q(text))
         slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_ERROR)
+    finally:
+        model_gate.listener.reset(token)
+
+
+def run_in_conversation(key: str, post_ack, run) -> None:
+    """같은 대화(key)의 질문만 차례로 처리한다. 다른 대화의 질문은 기다리지 않는다(모델 호출만 model_gate에서 차례로).
+    post_ack(첫 문구) → 안내 메시지 ts, run(ack_ts)로 실제 처리."""
+    with _wait_lock:
+        lock = _conv_locks.setdefault(key, threading.Lock())
+        _waiting[key] = _waiting.get(key, 0) + 1
+        pos = _waiting[key]
+    try:
+        ack_ts = post_ack(slack_io.MSG_READING if pos == 1 else slack_io.MSG_QUEUED.format(n=pos - 1))
+        with lock:
+            run(ack_ts)
+    finally:
+        with _wait_lock:
+            _waiting[key] -= 1
+            if not _waiting[key]:
+                _waiting.pop(key, None)
+                _conv_locks.pop(key, None)
 
 
 def main() -> int:
@@ -167,7 +193,6 @@ def main() -> int:
     app = App(token=config.env("SLACK_BOT_TOKEN"))
 
     def process(event, client, text):
-        global _waiting
         if not text or _duplicate(event.get("client_msg_id") or event["ts"]):
             return
         channel, user, ts = event["channel"], event["user"], event["ts"]
@@ -177,17 +202,9 @@ def main() -> int:
             thread_ts, post_ts = "dm", None
         else:
             post_ts = thread_ts
-        with _wait_lock:
-            _waiting += 1
-            pos = _waiting
-        first = slack_io.MSG_READING if pos == 1 else slack_io.MSG_QUEUED.format(n=pos - 1)
-        ack = client.chat_postMessage(channel=channel, text=first, **({"thread_ts": post_ts} if post_ts else {}))
-        try:
-            with _sem:
-                handle(graph, client, channel, user, text, ts, thread_ts, ack["ts"], post_ts)
-        finally:
-            with _wait_lock:
-                _waiting -= 1
+        run_in_conversation(f"{channel}:{thread_ts}", lambda first: client.chat_postMessage(
+            channel=channel, text=first, **({"thread_ts": post_ts} if post_ts else {}))["ts"],
+            lambda ack_ts: handle(graph, client, channel, user, text, ts, thread_ts, ack_ts, post_ts))
 
     @app.event("message")
     def on_message(event, client):
@@ -207,14 +224,14 @@ def main() -> int:
         log.warning(banner)
         print(banner)
     # 백그라운드 작업은 추적하지 않는다(untraced): LangSmith에는 사용자 질문 처리만 남긴다
-    threading.Thread(target=untraced(refresh_loop), args=(_sem,), daemon=True, name="index-refresh").start()
-    threading.Thread(target=untraced(prepare_after_start), args=(_sem,), daemon=True, name="news-warm").start()
+    threading.Thread(target=untraced(refresh_loop), args=(_bg_lock,), daemon=True, name="index-refresh").start()
+    threading.Thread(target=untraced(prepare_after_start), args=(_bg_lock,), daemon=True, name="news-warm").start()
     if config.FEED_POLL_ENABLED:
         from src.sources import feeds
         threading.Thread(target=feeds.poll_loop, daemon=True, name="news-feeds").start()    # 네트워크만 쓰므로 모델 잠금과 무관
     if config.DIGEST_ENABLED:
         from src.news import digest
-        threading.Thread(target=untraced(digest.scheduler_loop), args=(app.client, _sem), daemon=True, name="news-digest").start()
+        threading.Thread(target=untraced(digest.scheduler_loop), args=(app.client, _bg_lock), daemon=True, name="news-digest").start()
     else:
         log.info("정기 소식 게시는 꺼져 있습니다 (켜려면 .env에 DIGEST_ENABLED=true)")
     handler = SocketModeHandler(app, config.env("SLACK_APP_TOKEN"))

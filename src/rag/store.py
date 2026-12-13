@@ -8,15 +8,27 @@ from src import config
 
 log = logging.getLogger(__name__)
 HASH_FILE = config.CACHE_DIR / "index_hash.json"
+EMBED_LOCK_BATCH = 8
 
 
 @lru_cache(maxsize=1)
 def embeddings():
     from langchain_ollama import OllamaEmbeddings
 
+    from src.model_gate import GATE
+
     class _Embeddings(OllamaEmbeddings):
         def embed_query(self, text: str) -> list[float]:        # 질문에만 지시문을 붙인다(문서 임베딩은 그대로)
-            return super().embed_query(config.EMBED_QUERY_PREFIX + text)
+            with GATE.hold(urgent=True):                        # 질문 임베딩은 짧으므로 긴 생성 호출보다 먼저
+                return super().embed_query(config.EMBED_QUERY_PREFIX + text)
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            # 색인 갱신의 문서 임베딩은 작은 묶음마다 잠금을 풀어, 그 사이 질문이 끼어들 수 있게 한다(파이에서 8건 약 30~40초)
+            out: list[list[float]] = []
+            for i in range(0, len(texts), EMBED_LOCK_BATCH):
+                with GATE.hold():
+                    out += super().embed_documents(texts[i:i + EMBED_LOCK_BATCH])
+            return out
 
     extra = {"num_ctx": config.EMBED_NUM_CTX} if config.EMBED_NUM_CTX else {}
     return _Embeddings(model=config.EMBED_MODEL, base_url=config.OLLAMA_HOST, **extra)

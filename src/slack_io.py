@@ -8,7 +8,12 @@ log = logging.getLogger(__name__)
 
 MSG_READING = "읽는 중…"
 MSG_QUEUED = "읽는 중… ({n}번째 대기)"
-MSG_OLLAMA_DOWN = "모델 서버에 연결하지 못했습니다. Ollama가 켜져 있는지 확인해 주세요."
+MSG_OLLAMA_DOWN = "답을 만드는 모델이 응답하지 않습니다. 잠시 뒤(1~2분) 다시 질문해 주세요. 계속되면 운영자에게 알려 주세요."
+# 모델 호출 단계별 안내(질문이나 자료 내용은 넣지 않는다)
+MODEL_EVENT_LABELS = {
+    "wait": "다른 질문의 답을 만드는 중이라 잠시 기다리는 중…",
+    "generate": "답을 생성하는 중… (모델이 문장을 쓰는 단계라 몇 분 걸릴 수 있습니다)",
+}
 MSG_ERROR = "처리 중 오류가 났습니다. 잠시 뒤 다시 시도해 주세요."
 MSG_EXPIRED = "이전 질문의 답변 대기 시간이 지났습니다. 질문을 다시 보내 주세요."
 
@@ -80,9 +85,17 @@ class Progress:
         label = PROGRESS_LABELS.get(node)
         if not label:
             return
-        text = label + (f" {extra}" if extra else "")
+        self._send(label + (f" {extra}" if extra else ""))
+
+    def model_event(self, event: str) -> None:
+        """모델 잠금에서 오는 알림('wait', 'generate'). 기다림·생성 시작은 사용자가 알아야 하므로 간격 제한 없이 바로 보인다."""
+        label = MODEL_EVENT_LABELS.get(event)
+        if label:
+            self._send(label, force=True)
+
+    def _send(self, text: str, force: bool = False) -> None:
         now = time.time()
-        if text == self.last_text or now - self.last_sent < config.PROGRESS_MIN_INTERVAL_SEC:
+        if text == self.last_text or (not force and now - self.last_sent < config.PROGRESS_MIN_INTERVAL_SEC):
             return
         try:
             self.client.chat_update(channel=self.channel, ts=self.ack_ts, text=text)

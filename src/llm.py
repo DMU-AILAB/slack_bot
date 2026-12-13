@@ -5,6 +5,7 @@ import re
 from functools import lru_cache
 
 from src import config
+from src.model_gate import GATE
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +40,8 @@ def generate(prompt: str, *, system: bool = True, temperature: float = config.GE
     """model: 비우면 config.GEN_MODEL. 특정 작업만 다른 모델로 돌릴 때(예: 같은 사건 확인) 넘긴다."""
     text = (SYSTEM_RULES + "\n" + prompt) if system else prompt
     try:
-        res = _chat(temperature, num_predict, json_mode, model).invoke(text, config={"run_name": run_name})
+        with GATE.hold(kind="generate"):
+            res = _chat(temperature, num_predict, json_mode, model).invoke(text, config={"run_name": run_name})
         return (res.content or "").strip()
     except Exception as e:
         name = type(e).__name__
