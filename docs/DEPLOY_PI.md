@@ -2,7 +2,7 @@
 
 NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 13, aarch64)에서 봇을 **CPU만으로** 상시 실행하는 방법입니다. 모델 서버(Ollama)와 봇이 모두 파이 한 대에서 돕니다. (코딩테스트 기능은 2026-12-08 제거해 Docker가 필요 없습니다.)
 
-> **상태(2026-12-11)**: RAM 4GB 파이(Debian 13, Python 3.13.5)에 설치해 **운영 중**입니다. 패키지는 aarch64 휠로 모두 설치됐고, 파이에서 테스트 350개 통과. 실측: 두 모델을 함께 올리면 사용 약 3.2~3.5GB(가용 300~550MB, 스왑 거의 안 씀), 임베딩 1건 약 1.6초, 새 기사 임베딩 32건 묶음당 약 2분 30초(노트북 색인을 복사한 뒤 새 기사 423건 따라잡기에 31분), 공모전 목록 답 약 2초, 소식 이슈 3가지 요약 약 7분(생성 모델 호출 1번에 1분 20초~2분 40초). 그래서 파이에서는 이슈 요약 미리 만들기를 끈다(`NEWS_WARM_ENABLED=false`, 같은 질문의 저장분 재사용은 그대로). 대화 기억(`checkpoints.sqlite`)은 7일 넘게 쓰지 않은 스레드만 지우므로 노트북에서 복사할 필요가 없다.
+> **상태(2026-12-11)**: RAM 4GB 파이(Debian 13, Python 3.13.5)에 설치해 **운영 중**입니다. 패키지는 aarch64 휠로 모두 설치됐고, 파이에서 테스트 350개 통과. 실측: 두 모델을 함께 올리면 사용 약 3.2~3.5GB(가용 300~550MB, 스왑 거의 안 씀), 임베딩 1건 약 1.6초, 새 기사 임베딩 32건 묶음당 약 2분 30초(노트북 색인을 복사한 뒤 새 기사 423건 따라잡기에 31분), 공모전 목록 답 약 2초, 소식 이슈 3가지 요약 약 7분(생성 모델 호출 1번에 1분 20초~2분 40초). 그래서 파이에서는 이슈 요약 미리 만들기를 끈다(`NEWS_WARM_ENABLED=false`, 같은 질문의 저장분 재사용은 그대로). 대화 기억(`checkpoints.sqlite`)은 7일 넘게 쓰지 않은 스레드만 지우므로 노트북에서 복사할 필요가 없다. 두 모델을 함께 올리면 수상작 분석 중 메모리 부족으로 생성 모델이 강제 종료돼(12-11), 모델 파일을 SSD(`/srv/nas/ollama/models`)로 옮기고 한 번에 하나만 올린다(`OLLAMA_MAX_LOADED_MODELS=1`). 모델 교체 약 8초(SD 카드 30~35초), 수상작 분석 중 최저 가용 메모리 1,326MB(12-13).
 
 ## 예상 자원 (추정, 실측 필요)
 | 항목 | 값 |
@@ -14,7 +14,7 @@ NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 
 
 ## 0. 사전 준비
 - 파이를 8GB 모델로 교체하고 같은 SD 카드/SSD로 부팅. IP `192.168.0.59` 유지(공유기 DHCP 예약 권장).
-- 노트북이 같은 Wi-Fi(`204_WIFI`)에 있거나 Tailscale로 연결.
+- 노트북이 같은 Wi-Fi(`204_WIFI`)에 있거나 Tailscale로 연결(파이의 Tailscale 주소는 관리 콘솔에서 확인. 스크립트에 `sync_to_pi.sh visionguide@<주소>`처럼 넘긴다).
 - SSH는 **키 인증**으로 쓰고 비밀번호 로그인은 끕니다 (`ssh-copy-id`, 이후 `/etc/ssh/sshd_config`의 `PasswordAuthentication no`). 방화벽(UFW)도 켭니다: `sudo ufw allow 22,80,139,445/tcp && sudo ufw enable`. Ollama(11434)는 `127.0.0.1`에만 열려 있어 외부에서 접근되지 않습니다.
 
 ## 1. 코드 보내기 (노트북에서)
@@ -70,6 +70,7 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 증상 | 확인 |
 |---|---|
 | 답이 매우 느리거나 시간 초과 | `LLM_TIMEOUT_SEC` 늘리기, `NUM_CTX=2048`, `ollama ps`로 모델이 올라와 있는지 |
+| 답이 "모델 서버에 연결하지 못했습니다" | `sudo dmesg -T \| grep -i 'out of memory'` — 모델이 메모리 부족으로 강제 종료됐는지. `OLLAMA_MAX_LOADED_MODELS=1`인지 확인 |
 | 메모리 부족으로 서비스 종료 | `dmesg \| grep -i oom`, `MemoryMax` 조정, 스왑/zram 확인 |
 | 로그에 `invalid_auth`(재연결 반복) | 슬랙 앱을 다시 설치·재발급해 토큰이 바뀜 → `.env`의 `SLACK_BOT_TOKEN`·`SLACK_APP_TOKEN`을 새 값으로 바꾸고 `sudo systemctl restart ailab-bot` |
 | 슬랙에서 `not_in_channel` | 채널에서 `/invite @inso_bot` |

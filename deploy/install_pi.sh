@@ -25,7 +25,8 @@ echo "== 3/5 Ollama =="
 if ! command -v ollama >/dev/null; then
   curl -fsSL https://ollama.com/install.sh | sh
 fi
-sudo mkdir -p /etc/systemd/system/ollama.service.d
+sudo mkdir -p /etc/systemd/system/ollama.service.d /srv/nas/ollama/models
+sudo chown -R ollama:ollama /srv/nas/ollama
 sudo cp "$APP_DIR/deploy/ollama-override.conf" /etc/systemd/system/ollama.service.d/override.conf
 sudo systemctl daemon-reload
 sudo systemctl enable --now ollama
