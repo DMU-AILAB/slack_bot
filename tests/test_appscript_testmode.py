@@ -69,66 +69,43 @@ def test_news_normal_vs_test(r):
     assert all("[TEST]" in p["text"] for p in t["posts"]) and t["appended"] == [] and t["propSets"] == []
 
 
-# ---------------------------------------------------------------- 코딩테스트
-def test_coding_sends_three_platforms_in_one_message_on_weekdays(r):
-    assert r["coding_sat_normal"]["posts"] == []                                    # 토요일은 보내지 않음
-    for key in ("coding_tue_normal", "coding_old_trigger_name"):                    # 평일 하루 한 메시지(예전 트리거 이름으로 불려도 같음)
-        n = r[key]
-        assert hooks(n) == {"https://hooks.test/PROD"} and len(n["posts"]) == 1, key
-        t = n["posts"][0]["text"]
-        assert "오늘의 코딩테스트 문제" in t and "181937번" in t and "contestProbId=AV5def" in t and "acmicpc.net/problem/2438" in t, key
-        assert "프로그래머스 [레벨 1]" in t and "SWEA [레벨 2]" in t and "백준 [새싹] 2438번 : 별 찍기 - 1" in t, key
-        b = n["posts"][0]["blocks"]
-        secs = [k for k in b if k["type"] == "section"]
-        assert [k["text"]["text"].split("*")[1] for k in secs] == ["프로그래머스", "SWEA", "백준"], key
-        assert all(k["accessory"]["text"]["text"] == "풀러 가기" for k in secs), key
-        assert n["setValues"] == [[3, 6, "완료"], [3, 6, "완료"], [3, 6, "완료"]], key   # 세 탭 모두 보낸 행(3행)에 완료
-        assert n["appended"] == [], key                                             # 행을 새로 붙이지 않는다
-    blk = [k for k in r["coding_tue_normal"]["posts"][0]["blocks"] if k["type"] == "section"][2]["text"]["text"]
-    assert "분류: 구현 · 맞힌 사람 214,946명" in blk
+# ---------------------------------------------------------------- 코딩테스트 (게시는 봇, 스크립트는 목록 웹 앱)
+def test_coding_list_returns_rows_not_done_per_platform(r):
+    x = r["coding_list"]
+    assert x["posts"] == [] and x["setValues"] == []
+    p = x["returned"]["platforms"]
+    assert [(i["row"], i["num"]) for i in p["programmers"]] == [(3, "181937")]          # '완료' 행은 빼고
+    assert p["swea"][0]["hash"] == "AV5def" and p["swea"][0]["tier"] == "D3"
+    assert [i["num"] for i in p["baekjoon"]] == ["2438", "1271"]
 
 
-def test_coding_baekjoon_goes_through_the_tab_in_order(r):
-    b = r["coding_boj_bronze"]                                                      # 새싹을 다 보냈으면 다음 행(브론즈 5)
-    assert "백준 [브론즈 5] 1271번 : 엄청난 부자2" in b["posts"][0]["text"] and [4, 6, "완료"] in b["setValues"]
+def test_coding_done_marks_the_row_with_that_number(r):
+    x = r["coding_done"]
+    assert x["returned"]["ok"] and sorted(x["setValues"]) == [[3, 6, "완료"], [4, 6, "완료"]]   # SWEA 6330(3행), 백준 1271(4행)
+    assert x["returned"]["notfound"] == [{"platform": "programmers", "num": "999"}]
+    assert x["posts"] == []
 
 
-def test_coding_baekjoon_exhausted_still_sends_other_two(r):
-    x = r["coding_boj_done"]
-    t = x["posts"][0]["text"]
-    assert "181937번" in t and "AV5def" in t and "acmicpc" not in t and "백준: 오늘은 보낼 문제가 없습니다." in t
-    e = r["coding_all_empty"]                                                       # 셋 다 없으면 시트에 추가하라는 안내만
-    assert len(e["posts"]) == 1 and "보낼 코딩 문제가 없습니다" in e["posts"][0]["text"] and e["setValues"] == []
+def test_coding_hook_token(r):
+    bad = r["coding_bad_token"]
+    assert bad["returned"] == {"ok": False, "error": "bad token"} and bad["setValues"] == []
+    assert r["coding_claims_token"]["returned"]["ok"] and "CODING_HOOK_TOKEN" in r["coding_claims_token"]["propSets"]   # 처음 온 긴 토큰을 등록
+    assert r["coding_short_token"]["returned"]["ok"] is False and r["coding_short_token"]["propSets"] == []
 
 
-def test_coding_test_mode_sends_without_marking(r):
-    t = r["coding_test_mode"]                                                       # 토요일이어도 테스트는 보냄
-    assert hooks(t) == {"https://hooks.test/TEST"} and len(t["posts"]) == 1 and t["setValues"] == [] and t["appended"] == []
-    assert "[TEST]" in t["posts"][0]["text"]
-    p = r["coding_boj_probe"]                                                       # testBaekjoon: 로그만, 전송·시트 변경 없음
-    assert p["posts"] == [] and p["rangeSets"] == [] and any("다음 백준 문제: 2438번 별 찍기 - 1 [새싹] (3행)" in l for l in p["logs"])
-
-
-def test_start_coding_notices_replaces_old_trigger(r):
-    x = r["coding_start"]
-    assert x["deleted"] == ["sendDailyProgrammers/CLOCK"]                           # 다른 함수의 트리거는 그대로
-    assert [(c["fn"], c["every"], c["hour"]) for c in x["created"]] == [("sendCodingProblem", 1, 9)]
+def test_coding_old_trigger_sends_nothing_and_removes_its_triggers(r):
+    x = r["coding_old_trigger"]
+    assert x["posts"] == [] and x["setValues"] == []
+    assert sorted(x["deleted"]) == ["sendCodingProblem/CLOCK", "sendDailyProgrammers/CLOCK"]      # 다른 함수의 트리거는 그대로
+    assert any("다음: 2438번 별 찍기 - 1" in l for l in r["coding_show_next"]["logs"])
 
 
 # ---------------------------------------------------------------- 편집기에서 고르는 test… 함수
 def test_test_functions_enable_test_mode_without_property(r):
-    for key in ("news_wrapper", "coding_wrapper_sat"):
-        x = r[key]
-        assert x["posts"], key
-        assert hooks(x) == {"https://hooks.test/TEST"}, key                        # 운영 웹훅으로는 가지 않음
-        assert x["appended"] == [] and x["setValues"] == [] and x["propSets"] == [], key   # 운영 데이터 변경 없음
-        assert all("[TEST]" in p["text"] for p in x["posts"]), key
-
-
-def test_test_function_missing_test_webhook_sends_nothing(r):
-    # 운영 웹훅만 있고 테스트 웹훅이 없으면 운영 채널로 새어 나가지 않는다(coding_after_wrapper는 테스트 웹훅 없음)
-    x = r["coding_after_wrapper_tue_normal"]
-    assert x["posts"] == [] and any("SLACK_WEBHOOK_URL_TEST" in l for l in x["logs"])
+    x = r["news_wrapper"]
+    assert x["posts"] and hooks(x) == {"https://hooks.test/TEST"}                  # 운영 웹훅으로는 가지 않음
+    assert x["appended"] == [] and x["setValues"] == [] and x["propSets"] == []    # 운영 데이터 변경 없음
+    assert all("[TEST]" in p["text"] for p in x["posts"])
 
 
 # ---------------------------------------------------------------- 뉴스 트리거 설정 함수
@@ -377,8 +354,6 @@ def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
 def test_control_sheet_switches_stop_scripts(r):
     off = r["ctl_contest_off"]                                               # contest_send는 봇의 게시 스위치: 수집(시트 기록)은 계속
     assert off["posts"] == [] and len(off["appended"]) == 3
-    assert r["ctl_coding_off"]["posts"] == [] and r["ctl_coding_off"]["setValues"] == []
-    assert r["ctl_coding_test_ignores_switch"]["posts"]                       # 시험 함수는 스위치와 무관하게 테스트 웹훅으로
     news = r["ctl_news_off"]
     assert news["appended"] == [] and news["posts"] == [] and news["created"] == [] and news["deleted"] == []
 

@@ -243,6 +243,11 @@ def main() -> int:
         threading.Thread(target=untraced(notice.loop), args=(app.client,), daemon=True, name="contest-notice").start()
     else:
         log.info("공모전 게시는 꺼져 있습니다 (켜려면 .env에 CONTEST_POST_ENABLED=true)")
+    if config.CODING_POST_ENABLED:             # 웹 앱으로 시트만 읽고 모델을 쓰지 않으므로 잠금과 무관
+        from src.coding import notice as coding_notice
+        threading.Thread(target=untraced(coding_notice.loop), args=(app.client,), daemon=True, name="coding-notice").start()
+    else:
+        log.info("코딩 문제 게시는 꺼져 있습니다 (켜려면 .env에 CODING_POST_ENABLED=true)")
     handler = SocketModeHandler(app, config.env("SLACK_APP_TOKEN"))
     if config.HEARTBEAT_URL and config.HEARTBEAT_TOKEN and not TEST_MODE:    # 테스트로 켠 봇이 운영 봇의 멈춤을 가리지 않게
         from src import heartbeat

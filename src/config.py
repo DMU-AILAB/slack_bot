@@ -106,6 +106,16 @@ DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
 CONTEST_POST_ENABLED = (env("CONTEST_POST_ENABLED", "false") or "false").lower() == "true"
 CONTEST_POLL_MIN = env_int("CONTEST_POLL_MIN", 10)          # 시트에서 새 공고를 확인하는 간격(모델을 쓰지 않음)
 CONTEST_CATCHUP_DAYS = env_int("CONTEST_CATCHUP_DAYS", 3)   # 봇이 꺼져 있던 동안 기록된 공고도 이 기간 안이면 켜질 때 올린다
+# --- 코딩테스트 오늘의 문제 (문제 목록은 시트, 게시는 봇: src/coding/notice.py) ---
+# 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs의 doPost)을 거쳐 읽고, 보낸 문제는 NAS에 남긴 뒤 시트에도 '완료'를 적는다.
+CODING_POST_ENABLED = (env("CODING_POST_ENABLED", "false") or "false").lower() == "true"
+CODING_HOOK_URL = env("CODING_HOOK_URL", "") or ""          # 웹 앱 주소(로그에 남기지 않는다)
+CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 앱이 처음 받은 토큰을 등록한다
+CODING_CHANNEL_NAME = env("CODING_CHANNEL_NAME", "2026-코딩테스트") or "2026-코딩테스트"
+CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
+CODING_WEEKDAYS = (0, 1, 2, 3, 4)
+CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜져도 이 시간 안이면 그날 문제를 보낸다(그 뒤면 건너뜀)
+CODING_POLL_MIN = 5
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다
 CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,

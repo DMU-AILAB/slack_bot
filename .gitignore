@@ -21,6 +21,8 @@ evals/results/
 # ===== Apps Script (clasp) =====
 # 스크립트 ID (app_script/projects/*/.clasp.json)
 .clasp.json
+# 웹 앱 배포 ID(주소가 된다, app_script/projects/*/.deploy_id)
+.deploy_id
 # deploy.sh 가 app_script/*.gs 를 복사해 만든 사본(원본은 app_script/*.gs)
 app_script/projects/*/*.gs
 

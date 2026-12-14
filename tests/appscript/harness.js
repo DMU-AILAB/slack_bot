@@ -137,13 +137,25 @@ function watchdogScenarios() {
   };
 }
 
+function codingScenarios() {
+  const TK = "c".repeat(32), C = { file: "coding_notice.gs", now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } };
+  const post = body => `function ping_() { return doPost({ postData: { contents: ${JSON.stringify(JSON.stringify(body))} } }); }`;
+  return {
+    coding_list: run({ ...C, props: { CODING_HOOK_TOKEN: TK }, extra: post({ token: TK, action: "list", limit: 5 }), fn: "ping_" }),
+    coding_done: run({ ...C, props: { CODING_HOOK_TOKEN: TK }, extra: post({ token: TK, action: "done", items: [{ platform: "baekjoon", num: "1271" }, { platform: "swea", num: 6330 }, { platform: "programmers", num: "999" }] }), fn: "ping_" }),
+    coding_bad_token: run({ ...C, props: { CODING_HOOK_TOKEN: TK }, extra: post({ token: "x".repeat(32), action: "done", items: [{ platform: "swea", num: "6330" }] }), fn: "ping_" }),
+    coding_claims_token: run({ ...C, props: {}, extra: post({ token: TK, action: "list" }), fn: "ping_" }),
+    coding_short_token: run({ ...C, props: {}, extra: post({ token: "short", action: "list" }), fn: "ping_" }),
+    // 예전 발송 트리거가 불러도 슬랙에 보내지 않고 자기 시간 트리거만 지운다
+    coding_old_trigger: run({ ...C, props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD" }, fn: "sendDailyProgrammers",
+      triggers: [{ fn: "sendCodingProblem", type: "CLOCK" }, { fn: "sendDailyProgrammers", type: "CLOCK" }, { fn: "other", type: "CLOCK" }] }),
+    coding_show_next: run({ ...C, fn: "showNextProblems" }),
+  };
+}
+
 const res = {
   ctl_contest_off: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "시트1",
     control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["contest_send", "공모전", false]] }),
-  ctl_coding_off: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ },
-    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["coding_send", "코딩", false]] }),
-  ctl_coding_test_ignores_switch: run({ file: "coding_notice.gs", fn: "testSendCodingProblems", props: { ...PROD, ...TEST, CONTROL_SHEET_ID: "ctl" }, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ },
-    control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["coding_send", "코딩", false]] }),
   ctl_news_off: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: { ...PROD, CONTROL_SHEET_ID: "ctl" }, sheetName: "전송기록",
     control: [["키", "항목", "켜짐"], ["emergency_stop", "비상정지", false], ["news_collect", "뉴스", false]] }),
   contest_normal: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1" }),
@@ -158,18 +170,8 @@ const res = {
   contest_test_fail: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: { ...PROD, ...TEST, failCount: "1" }, sheetName: "시트1", lk: JSON.stringify({ errors: [{ message: "x" }] }) }),
   news_normal: run({ file: "news_aitimes_rss.gs", geekIds: [], extra: 'var MAX_SLACK_POSTS=10;', fn: "collectNews", props: PROD, sheetName: "전송기록" }),
   news_test: run({ file: "news_aitimes_rss.gs", fn: "collectNews", props: { ...PROD, ...TEST, sentArticleKeys: '["com101","com102","com103","com104","com105"]' }, sheetName: "전송기록", comCount: 5 }),
-  coding_sat_normal: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: PROD, now: SAT, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
-  coding_tue_normal: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: PROD, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
-  coding_old_trigger_name: run({ file: "coding_notice.gs", fn: "sendDailyProgrammers", props: PROD, now: MON, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
   // 백준: 탭에 번호만 적힌 행이 있으면 그 문제(빈 칸은 solved.ac로 채움) / 이미 보낸 문제는 건너뜀 / 5문제를 보냈으면 다음 티어(브론즈 4)
-  coding_boj_bronze: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: PROD, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ.map((r, i) => (i < 2 ? r.slice(0, 5).concat("완료") : r)) } }),
   // solved.ac가 막혀도(403) 나머지 두 문제는 보낸다
-  coding_boj_done: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: PROD, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ_DONE } }),
-  coding_all_empty: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: PROD, now: TUE, sheetName: "Programmers", rows: [PRG[0]], tabRows: { SWEA: [SW[0]], Baekjoon: BOJ_DONE } }),
-  coding_test_mode: run({ file: "coding_notice.gs", fn: "sendCodingProblem", props: { ...PROD, ...TEST }, now: SAT, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
-  coding_boj_probe: run({ file: "coding_notice.gs", fn: "testBaekjoon", props: PROD, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
-  coding_start: run({ file: "coding_notice.gs", fn: "startCodingNotices", sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW },
-    triggers: [{ fn: "sendDailyProgrammers", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }] }),
   // 속성 TEST_MODE 없이 test… 함수만으로 테스트 모드가 켜지는지(운영 속성: 테스트 웹훅만 있음)
   // 참가 대상이 청소년뿐이면 채널에 보내지 않고 시트에만 기록, 대학생이 함께 있으면 보낸다
   contest_youth_only: run({ file: "contest_linkareer.gs", fn: "fetchAndSendContestToSlack", props: PROD, sheetName: "시트1", lk: LK_DETAIL,
@@ -185,8 +187,6 @@ const res = {
     rows: [["2026-11-01 12:40", "LangChain", "https://linkareer.com/activity/4", "", "", "인공지능팩토리"]] }),
   contest_wrapper: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "시트1" }),
   news_wrapper: run({ file: "news_aitimes_rss.gs", fn: "testNewsToSlackTestChannel", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록", comCount: 5 }),
-  coding_wrapper_sat: run({ file: "coding_notice.gs", fn: "testSendCodingProblems", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, now: SAT, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
-  coding_after_wrapper_tue_normal: run({ file: "coding_notice.gs", fn: "testSendCodingProblems", extra: "FORCE_TEST_ = false;", props: PROD, now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } }),
   news_setup_triggers: run({ file: "news_aitimes_rss.gs", fn: "startNewsCollection", sheetName: "전송기록",
     triggers: [{ fn: "fetchAITimesAndSendToSlack", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "ON_OPEN" }] }),
   // 코드를 올린 뒤 첫 실행: 트리거를 스스로 갱신하고(1회), 이미 갱신했다면 다시 하지 않는다
@@ -248,5 +248,6 @@ const res = {
       : /aimatters/.test(url) ? `<rss><channel><item><title>주식 시장 동향</title><link>https://aimatters.co.kr/news-report/64888/?utm_source=rss</link><description>AI 전문지라 그대로</description></item></channel></rss>` : null) }),
   // 봇 감시(watchdog.gs): 신호 받기 · 멈춤/문제/복구 메일 · 트리거 설정
   ...watchdogScenarios(),
+  ...codingScenarios(),
 };
 console.log(JSON.stringify(res));

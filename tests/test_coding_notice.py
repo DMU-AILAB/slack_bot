@@ -1,0 +1,138 @@
+"""코딩 문제 게시(src/coding/notice.py): 평일 하루 한 번, NAS 기록이 기준, 시트 '완료'는 웹 앱으로 따라 적고 실패하면 다시."""
+from datetime import date, datetime
+
+import pytest
+
+from src import config, control
+from src.coding import notice
+from src.common.text import KST
+
+TUE_9 = datetime(2026, 12, 15, 9, 5, tzinfo=KST)
+
+PRG = [{"row": 3, "num": "42576", "title": "완주하지 못한 선수", "tier": "Lv. 1", "d": 55278, "e": 0.5}]
+SW = [{"row": 3, "num": "1204", "title": "최빈수 구하기", "tier": "D2", "d": 1204, "e": "70.21%", "hash": "AV5def"}]
+BOJ = [{"row": 2, "num": "2438", "title": "별 찍기 - 1", "tier": "sprout", "d": "구현", "e": "214946"},
+       {"row": 3, "num": "1271", "title": "엄청난 부자2", "tier": "B5", "d": "수학", "e": 28018}]
+
+
+class Client:
+    def __init__(self, member=True):
+        self.member, self.sent = member, []
+
+    def conversations_info(self, channel):
+        return {"channel": {"id": channel, "is_member": self.member}}
+
+    def chat_postMessage(self, **kw):
+        self.sent.append(kw)
+        return {"ts": "1.0"}
+
+
+@pytest.fixture
+def hk(tmp_data, monkeypatch):
+    """웹 앱 모의: list는 cands를, done은 marked로. fail=True면 done이 실패."""
+    h = {"cands": {"programmers": list(PRG), "swea": list(SW), "baekjoon": list(BOJ)}, "done": [], "fail": False}
+
+    def hook(action, **kw):
+        if action == "list":
+            return {"ok": True, "platforms": h["cands"]}
+        if h["fail"]:
+            raise notice.HookError("웹 앱 요청 실패(done): ConnectionError")
+        h["done"].append(kw["items"])
+        return {"ok": True, "marked": kw["items"], "notfound": []}
+
+    monkeypatch.setattr(notice, "hook", hook)
+    monkeypatch.setattr(notice.slack_history, "find_channel_id", lambda c, name: "C1")
+    monkeypatch.setattr(control, "allows", lambda key: True)
+    monkeypatch.setattr(notice, "_off_logged", None)
+    return h
+
+
+def test_posts_once_on_weekday_records_on_nas_then_marks_sheet(hk):
+    c = Client()
+    assert notice.check_and_post(c, TUE_9)
+    assert not notice.check_and_post(c, TUE_9.replace(minute=30))            # 같은 날 두 번 보내지 않음
+    assert len(c.sent) == 1
+    st = notice.load_state()
+    assert [(x["platform"], x["num"]) for x in st["sent"]] == [("programmers", "42576"), ("swea", "1204"), ("baekjoon", "2438")]
+    assert st["days"] == ["2026-12-15"] and st["unsynced"] == []
+    assert hk["done"] == [[{"platform": "programmers", "num": "42576"}, {"platform": "swea", "num": "1204"}, {"platform": "baekjoon", "num": "2438"}]]
+
+
+def test_not_before_time_not_on_weekend_not_too_late(hk):
+    c = Client()
+    assert not notice.check_and_post(c, TUE_9.replace(hour=8, minute=59))
+    assert not notice.check_and_post(c, datetime(2026, 12, 19, 10, 0, tzinfo=KST))        # 토요일
+    assert not notice.check_and_post(c, TUE_9.replace(hour=17, minute=1))                  # 09:00 + 480분 지남
+    assert notice.check_and_post(c, TUE_9.replace(hour=16, minute=59))                     # 늦게 켜져도 그 안이면 보냄
+    assert len(c.sent) == 1
+
+
+def test_sheet_failure_does_not_resend_and_is_retried(hk):
+    hk["fail"] = True
+    c = Client()
+    assert notice.check_and_post(c, TUE_9)
+    st = notice.load_state()
+    assert len(st["unsynced"]) == 3 and len(st["sent"]) == 3
+    # 다음 날: 시트가 아직 '완료'가 아니어서 같은 행이 다시 와도 NAS 기록으로 건너뛴다
+    hk["fail"] = False
+    assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
+    assert notice.check_and_post(c, TUE_9.replace(day=16))
+    t = c.sent[1]["text"]
+    assert "42576" not in t and "백준 [브론즈 5] 1271번 : 엄청난 부자2" in t
+    assert "프로그래머스, SWEA: 오늘은 보낼 문제가 없습니다." in t
+
+
+def test_switch_off_or_not_in_channel_posts_nothing_and_keeps_day_open(hk, monkeypatch):
+    monkeypatch.setattr(control, "allows", lambda key: key != "coding_send")
+    c = Client()
+    assert not notice.check_and_post(c, TUE_9) and c.sent == []
+    monkeypatch.setattr(control, "allows", lambda key: True)
+    with pytest.raises(notice.NotInChannel):
+        notice.check_and_post(Client(member=False), TUE_9)
+    st = notice.load_state()
+    assert st["sent"] == [] and st["days"] == []                             # 초대 후 다시 켜면 그날 보낸다
+    assert notice.check_and_post(c, TUE_9.replace(minute=40))
+
+
+def test_all_empty_posts_nothing_and_closes_the_day(hk):
+    hk["cands"] = {"programmers": [], "swea": [], "baekjoon": None}
+    c = Client()
+    assert not notice.check_and_post(c, TUE_9) and c.sent == []
+    assert notice.load_state()["days"] == ["2026-12-15"]
+
+
+def test_message_layout_matches_old_script():
+    picks, empty = notice.pick({"programmers": PRG, "swea": SW, "baekjoon": BOJ}, set())
+    m = notice.build_message(picks, empty, date(2026, 12, 15))
+    t = m["text"]
+    assert t.startswith("오늘의 코딩테스트 문제 · 12/15(화)")
+    assert "프로그래머스 [레벨 1] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
+    assert "SWEA [레벨 1] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
+    assert "백준 [새싹] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
+    secs = [b for b in m["blocks"] if b["type"] == "section"]
+    assert [s["text"]["text"].split("*")[1] for s in secs] == ["프로그래머스", "SWEA", "백준"]
+    assert all(s["accessory"]["text"]["text"] == "풀러 가기" for s in secs)
+    assert "참여 55,278명 · 정답률 50.00%" in secs[0]["text"]["text"] and "정답률 70.21%" in secs[1]["text"]["text"]
+    assert "분류: 구현 · 맞힌 사람 214,946명" in secs[2]["text"]["text"]
+    assert notice.build_message(picks, empty, date(2026, 12, 15), test=True)["text"].startswith("🧪 [TEST] ")
+
+
+def test_labels_and_keys():
+    assert notice.level_label("baekjoon", "S3") == "실버 3" and notice.level_label("swea", "d1") == "레벨 0"
+    assert notice.level_label("programmers", "") == "레벨 -" and notice._key("baekjoon", 1000.0) == "baekjoon:1000"
+
+
+def test_forget_and_status(hk, capsys):
+    notice.check_and_post(Client(), TUE_9)
+    notice.main(["--forget", "baekjoon", "2438"])
+    st = notice.load_state()
+    assert [x["num"] for x in st["sent"]] == ["42576", "1204"]
+    s = notice.status_text(st, hk["cands"])
+    assert "백준: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
+    assert "프로그래머스: 1문제 보냄, 마지막 2026-12-15 42576번 완주하지 못한 선수 / 다음 없음" in s
+
+
+def test_hook_requires_url_and_long_token(monkeypatch):
+    monkeypatch.setattr(config, "CODING_HOOK_URL", "")
+    with pytest.raises(notice.HookError):
+        notice.hook("list")

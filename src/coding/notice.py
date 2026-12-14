@@ -1,0 +1,356 @@
+"""코딩테스트 오늘의 문제: 시트의 문제 목록에서 플랫폼별로 하나씩 골라 코딩테스트 채널에 올린다 (목록은 시트, 게시는 봇).
+
+- 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs)을 거쳐 읽는다(시트를 공개 공유하지 않아도 된다).
+- 평일 CODING_POST_AT 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩 모아 메시지 하나로 올린다.
+  '보내지 않은 것' = 시트에 '완료'가 아니고 NAS 기록에도 없는 것. 사람이 시트에 '완료'를 적어 두면 그 문제는 건너뛴다.
+- 보낸 문제는 data/coding_notice_state.json에 남긴다(기준 기록). 그 뒤 웹 앱으로 시트 F열에도 '완료'를 적는다.
+  시트 쓰기가 실패하면 unsynced에 남겨 다음 주기에 다시 적는다(같은 문제를 다시 보내지는 않는다).
+- 봇이 늦게 켜져도 CODING_LATE_MIN 안이면 그날 문제를 보낸다. 제어판의 coding_send가 꺼져 있으면 보내지 않는다.
+
+명령줄:
+  python -m src.coding.notice --status                       보낸 기록 요약과 다음 문제(상태 변경 없음)
+  python -m src.coding.notice --preview                      다음에 보낼 메시지를 글로 출력(상태 변경 없음)
+  python -m src.coding.notice --test-post --channel 봇-테스트   다음 메시지를 [TEST]로 그 채널에 올림(상태 변경 없음)
+  python -m src.coding.notice --forget programmers 42576     NAS 기록에서 지움(다시 보내려면 시트의 '완료'도 지운다)
+  python -m src.coding.notice --sync                         시트에 아직 적지 못한 '완료'를 지금 적음
+"""
+import argparse
+import json
+import logging
+import re
+import threading
+from datetime import date, datetime, timedelta
+
+import requests
+
+from src import config, control
+from src.common.text import kst_now
+from src.sources import slack_history
+
+log = logging.getLogger(__name__)
+
+WEEKDAY_KO = "월화수목금토일"
+PLATFORMS = [   # (키, 표시 이름) — 메시지 순서
+    ("programmers", "프로그래머스"),
+    ("swea", "SWEA"),
+    ("baekjoon", "백준"),
+]
+LABELS = dict(PLATFORMS)
+
+
+class NotInChannel(RuntimeError):
+    """봇이 코딩테스트 채널에 없거나 채널을 찾지 못해 올릴 수 없다."""
+
+
+class HookError(RuntimeError):
+    """코딩 웹 앱 요청 실패(주소·토큰 값은 메시지에 넣지 않는다)."""
+
+
+# ---------------------------------------------------------------- 웹 앱
+def hook(action: str, **kw) -> dict:
+    if not config.CODING_HOOK_URL or len(config.CODING_HOOK_TOKEN) < 32:
+        raise HookError("CODING_HOOK_URL 또는 CODING_HOOK_TOKEN(32자 이상)이 없습니다")
+    try:
+        r = requests.post(config.CODING_HOOK_URL, json={"token": config.CODING_HOOK_TOKEN, "action": action, **kw},
+                          timeout=config.HTTP_TIMEOUT_SEC * 3)   # Apps Script는 시트를 열어 응답이 느릴 수 있다
+        data = r.json()
+    except Exception as e:
+        raise HookError(f"웹 앱 요청 실패({action}): {type(e).__name__}") from None
+    if not data.get("ok"):
+        raise HookError(f"웹 앱이 거절({action}): {data.get('error', r.status_code)}")
+    return data
+
+
+def list_candidates(limit: int = 20) -> dict[str, list[dict] | None]:
+    return hook("list", limit=limit)["platforms"]
+
+
+# ---------------------------------------------------------------- 상태
+def _state_path():
+    return config.DATA_DIR / "coding_notice_state.json"
+
+
+def load_state() -> dict:
+    try:
+        st = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    st.setdefault("sent", [])
+    st.setdefault("days", [])
+    st.setdefault("unsynced", [])
+    return st
+
+
+def save_state(st: dict) -> None:
+    st["days"] = st["days"][-60:]
+    _state_path().parent.mkdir(parents=True, exist_ok=True)
+    tmp = _state_path().with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_state_path())
+
+
+def _key(platform: str, num) -> str:
+    s = str(num).strip()
+    if s.endswith(".0") and s[:-2].isdigit():   # 시트 숫자 칸이 42576.0으로 올 때
+        s = s[:-2]
+    return f"{platform}:{s}"
+
+
+def sent_keys(st: dict) -> set[str]:
+    return {_key(x["platform"], x["num"]) for x in st["sent"]}
+
+
+# ---------------------------------------------------------------- 고르기
+def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]]:
+    """플랫폼마다 보내지 않은 첫 행. (고른 것 [(플랫폼, 행)], 보낼 게 없는 플랫폼 이름)."""
+    picks, empty = [], []
+    for key, label in PLATFORMS:
+        rows = cands.get(key) or []
+        row = next((r for r in rows if _key(key, r["num"]) not in sent), None)
+        if row:
+            picks.append((key, row))
+        else:
+            empty.append(label)
+    return picks, empty
+
+
+# ---------------------------------------------------------------- 메시지 (예전 coding_notice.gs와 같은 모양)
+def level_label(platform: str, tier) -> str:
+    t = str(tier or "").strip()
+    if not t:
+        return "레벨 -"
+    if platform == "programmers":
+        m = re.search(r"\d+", t)
+        return f"레벨 {m.group()}" if m else t
+    if platform == "swea":
+        u = t.upper()
+        if u.startswith("D") and u[1:].isdigit():
+            return f"레벨 {int(u[1:]) - 1}"
+        return u
+    if t.lower() == "sprout":
+        return "새싹"
+    names = {"B": "브론즈", "S": "실버", "G": "골드", "P": "플래티넘", "D": "다이아몬드", "R": "루비"}
+    if len(t) >= 2 and t[0].upper() in names and t[1:].strip().isdigit():
+        return f"{names[t[0].upper()]} {t[1:].strip()}"
+    return t
+
+
+def percent(v) -> str:
+    s = str(v).strip()
+    if "%" in s:
+        return s
+    try:
+        return f"{float(s) * 100:.2f}%"
+    except ValueError:
+        return s
+
+
+def _count(v) -> str:
+    try:
+        return f"{int(float(str(v).replace(',', ''))):,}"
+    except ValueError:
+        return ""
+
+
+def url_for(platform: str, r: dict) -> str:
+    num = _key(platform, r["num"]).split(":", 1)[1]
+    if platform == "programmers":
+        return f"https://school.programmers.co.kr/learn/courses/30/lessons/{num}"
+    if platform == "swea":
+        return f"https://swexpertacademy.com/main/code/problem/problemDetail.do?contestProbId={r.get('hash', '')}"
+    return f"https://www.acmicpc.net/problem/{num}"
+
+
+def stats(platform: str, r: dict) -> str:
+    out = []
+    if platform == "baekjoon":
+        if str(r.get("d") or "").strip():
+            out.append(f"분류: {str(r['d']).strip()}")
+        if _count(r.get("e")):
+            out.append(f"맞힌 사람 {_count(r['e'])}명")
+    else:
+        if _count(r.get("d")):
+            out.append(f"참여 {_count(r['d'])}명")
+        if str(r.get("e") or "").strip():
+            out.append(f"정답률 {percent(r['e'])}")
+    return " · ".join(out)
+
+
+def _esc(s: str) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("|", "｜")
+
+
+def today_label(d: date) -> str:
+    return f"{d.month:02d}/{d.day:02d}({WEEKDAY_KO[d.weekday()]})"
+
+
+def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, test: bool = False) -> dict:
+    header = ("🧪 [TEST] " if test else "") + "오늘의 코딩테스트 문제 · " + today_label(today)
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": header, "emoji": True}},
+              {"type": "context", "elements": [{"type": "mrkdwn", "text": "세 문제 중 하나를 골라 풀어 보세요."}]}]
+    lines = [header]
+    for key, r in picks:
+        url, level = url_for(key, r), level_label(key, r.get("tier"))
+        title = f"{_key(key, r['num']).split(':', 1)[1]}번 : {r.get('title', '')}"
+        st = stats(key, r)
+        blocks.append({"type": "divider"})
+        blocks.append({"type": "section",
+                       "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`\n<{url}|{_esc(title)}>" + (f"\n{st}" if st else "")},
+                       "accessory": {"type": "button", "text": {"type": "plain_text", "text": "풀러 가기"}, "url": url, "action_id": f"open_{key}"}})
+        lines.append(f"{LABELS[key]} [{level}] {title} {url}")
+    if empty:
+        note = ", ".join(empty) + ": 오늘은 보낼 문제가 없습니다."
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": note}]})
+        lines.append(note)
+    return {"text": "\n".join(lines), "blocks": blocks}   # text는 알림 미리보기용
+
+
+# ---------------------------------------------------------------- 게시
+def channel_for(client, name: str) -> str:
+    cid = slack_history.find_channel_id(client, name)
+    if not cid:
+        raise NotInChannel(f"채널 '{name}'를 찾지 못했습니다(채널 이름·봇 초대 확인)")
+    try:
+        ch = client.conversations_info(channel=cid)["channel"]
+    except Exception as e:
+        log.warning("코딩 게시 사전 확인 실패(게시 단계에서 다시 확인): %s", e)
+        return cid
+    if ch.get("is_member") is False:
+        raise NotInChannel(f"봇이 채널 '{name}'에 없습니다. 채널에서 /invite 로 봇을 초대하세요")
+    return cid
+
+
+def due(now: datetime) -> bool:
+    """오늘이 보낼 요일이고, 보낼 시각 이후 CODING_LATE_MIN 안인가."""
+    if now.weekday() not in config.CODING_WEEKDAYS:
+        return False
+    at = now.replace(hour=config.CODING_POST_AT[0], minute=config.CODING_POST_AT[1], second=0, microsecond=0)
+    return at <= now <= at + timedelta(minutes=config.CODING_LATE_MIN)
+
+
+def sync(st: dict | None = None) -> int:
+    """시트에 아직 적지 못한 '완료'를 적는다. 적은 수를 돌려준다."""
+    st = st or load_state()
+    if not st["unsynced"]:
+        return 0
+    res = hook("done", items=st["unsynced"])
+    gone = {_key(x["platform"], x["num"]) for x in res.get("marked", []) + res.get("notfound", [])}
+    for x in res.get("notfound", []):
+        log.warning("코딩 완료 표시: 시트에서 %s %s번을 찾지 못함(건너뜀)", LABELS.get(x["platform"], x["platform"]), x["num"])
+    st["unsynced"] = [x for x in st["unsynced"] if _key(x["platform"], x["num"]) not in gone]
+    save_state(st)
+    return len(res.get("marked", []))
+
+
+_off_logged: str | None = None
+
+
+def check_and_post(client, now: datetime | None = None) -> bool:
+    """보낼 때가 되었으면 오늘의 문제를 올린다. 올렸으면 True."""
+    global _off_logged
+    now = now or kst_now()
+    st = load_state()
+    today = now.date().isoformat()
+    if today in st["days"] or not due(now):
+        return False
+    if not control.allows("coding_send"):
+        if _off_logged != today:
+            log.info("코딩 문제: 제어판에서 꺼져 있어 오늘은 보내지 않음")
+            _off_logged = today
+        return False
+    picks, empty = pick(list_candidates(), sent_keys(st))
+    if not picks:
+        log.error("코딩 문제: 세 플랫폼 모두 보낼 문제가 없습니다. 시트에 문제를 추가하세요")
+        st["days"].append(today)        # 오늘은 더 시도하지 않는다
+        save_state(st)
+        return False
+    cid = channel_for(client, config.CODING_CHANNEL_NAME)
+    msg = build_message(picks, empty, now.date())
+    client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
+    for key, r in picks:
+        num = _key(key, r["num"]).split(":", 1)[1]
+        st["sent"].append({"date": today, "platform": key, "num": num, "title": r.get("title", ""), "level": level_label(key, r.get("tier"))})
+        st["unsynced"].append({"platform": key, "num": num})
+        log.info("코딩 문제 게시: %s %s번 %s", LABELS[key], num, r.get("title", ""))
+    st["days"].append(today)
+    save_state(st)                      # 기준 기록을 먼저 남기고 시트는 그다음(실패해도 다시 보내지 않음)
+    try:
+        sync(st)
+    except HookError as e:
+        log.warning("코딩 완료 표시를 시트에 적지 못함(다음 주기에 다시): %s", e)
+    return True
+
+
+def loop(client, stop: threading.Event | None = None) -> None:
+    stop = stop or threading.Event()
+    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, #%s", *config.CODING_POST_AT, config.CODING_CHANNEL_NAME)
+    while not stop.is_set():
+        try:
+            if load_state()["unsynced"]:
+                sync()
+            check_and_post(client)
+        except NotInChannel as e:
+            log.error("코딩 문제 게시 못 함: %s", e)
+        except HookError as e:
+            log.warning("코딩 문제: %s (다음 주기에 다시)", e)
+        except Exception:
+            log.exception("코딩 문제 게시 실패(다음 주기에 다시 시도)")
+        stop.wait(config.CODING_POLL_MIN * 60)
+
+
+# ---------------------------------------------------------------- 명령줄
+def status_text(st: dict, cands: dict | None) -> str:
+    lines = []
+    for key, label in PLATFORMS:
+        mine = [x for x in st["sent"] if x["platform"] == key]
+        last = f"마지막 {mine[-1]['date']} {mine[-1]['num']}번 {mine[-1]['title']}" if mine else "보낸 문제 없음"
+        nxt = ""
+        if cands is not None:
+            picks, _ = pick({key: cands.get(key)}, sent_keys(st))
+            nxt = f" / 다음 {picks[0][1]['num']}번 {picks[0][1].get('title', '')}" if picks else " / 다음 없음"
+        lines.append(f"{label}: {len(mine)}문제 보냄, {last}{nxt}")
+    lines.append(f"보낸 날: {len(st['days'])}일 (마지막 {st['days'][-1] if st['days'] else '-'})")
+    lines.append(f"시트에 아직 적지 못한 완료: {len(st['unsynced'])}건")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description="코딩 문제 게시 상태 확인·시험(--forget 외에는 상태를 바꾸지 않음)")
+    ap.add_argument("--status", action="store_true")
+    ap.add_argument("--preview", action="store_true")
+    ap.add_argument("--test-post", action="store_true")
+    ap.add_argument("--channel", default="봇-테스트")
+    ap.add_argument("--forget", nargs=2, metavar=("PLATFORM", "NUM"))
+    ap.add_argument("--sync", action="store_true")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    st = load_state()
+    if a.forget:
+        k = _key(*a.forget)
+        before = len(st["sent"])
+        st["sent"] = [x for x in st["sent"] if _key(x["platform"], x["num"]) != k]
+        st["unsynced"] = [x for x in st["unsynced"] if _key(x["platform"], x["num"]) != k]
+        save_state(st)
+        print(f"{k}: NAS 기록 {before - len(st['sent'])}건 지움. 다시 보내려면 시트의 '완료'도 지우세요")
+        return
+    if a.sync:
+        print(f"시트에 완료 {sync(st)}건 적음")
+        return
+    cands = list_candidates() if (a.status or a.preview or a.test_post) else None
+    if a.status:
+        print(status_text(st, cands))
+    if a.preview or a.test_post:
+        picks, empty = pick(cands, sent_keys(st))
+        msg = build_message(picks, empty, kst_now().date(), test=a.test_post)
+        if a.preview:
+            print(msg["text"])
+        if a.test_post:
+            from slack_sdk import WebClient
+            client = WebClient(token=config.env("SLACK_BOT_TOKEN"))
+            client.chat_postMessage(channel=channel_for(client, a.channel), text=msg["text"], blocks=msg["blocks"],
+                                    unfurl_links=False, unfurl_media=False)
+            print(f"#{a.channel}에 올렸습니다")
+
+
+if __name__ == "__main__":
+    main()
