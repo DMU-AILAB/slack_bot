@@ -137,7 +137,7 @@ def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fak
         m["published_epoch"] = int(now.timestamp()) - 7200 + i * 60
     posted = []
     monkeypatch.setattr(digest, "collect", lambda s, u: (metas, emb))
-    monkeypatch.setattr(digest, "post", lambda client, text: posted.append(text))
+    monkeypatch.setattr(digest, "post", lambda client, text, start=0: posted.append(text))
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
     assert digest.run_job("morning", object(), now=now)
     st = digest.load_state()
@@ -416,3 +416,46 @@ def test_footer_with_the_carry_note_stays_small_gray_text():
     blocks = messages[0]
     assert blocks[-1]["type"] == "context" and [e["text"] for e in blocks[-1]["elements"]] == [digest.CARRY_NOTE, digest.FOOTER]
     assert not any(b["type"] == "section" and "표시는" in b["text"]["text"] for b in blocks)
+
+
+class _Client:
+    """conversations.info와 chat.postMessage만 흉내 낸다. fail_at번째 게시에서 not_in_channel처럼 실패."""
+    def __init__(self, member=True, fail_at=None):
+        self.member, self.fail_at, self.sent = member, fail_at, []
+
+    def conversations_info(self, channel):
+        return {"channel": {"id": channel, "is_member": self.member}}
+
+    def chat_postMessage(self, **kw):
+        if self.fail_at is not None and len(self.sent) == self.fail_at:
+            self.fail_at = None
+            raise RuntimeError("not_in_channel")
+        self.sent.append(kw)
+        return {"ts": "1.0"}
+
+
+def test_not_in_channel_is_found_before_the_slow_summary(tmp_data, monkeypatch):
+    monkeypatch.setattr(digest.indexer, "channel_id", lambda name: "C1")
+    built = []
+    monkeypatch.setattr(digest, "build", lambda *a, **k: built.append(1) or ("x", []))
+    monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: built.append("refresh") or (True, "ok"))
+    with pytest.raises(digest.NotInChannel):
+        digest.run_job("morning", _Client(member=False), now=at(1, 9, 20))
+    assert built == [] and digest.load_state().get("done", {}) == {}
+
+
+def test_failed_post_is_retried_without_rebuilding_and_continues_after_sent_parts(tmp_data, monkeypatch):
+    monkeypatch.setattr(digest.indexer, "channel_id", lambda name: "C1")
+    monkeypatch.setattr(digest, "_pending", {})
+    builds = []
+    monkeypatch.setattr(digest, "build", lambda *a, **k: builds.append(1) or ("🔥 *제목*\n\n1. *이슈*\n   요약", ["https://x/1"]))
+    monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
+    monkeypatch.setattr(digest, "to_blocks", lambda text: ("제목", [[{"n": 1}], [{"n": 2}]]))   # 두 메시지로 나뉘는 긴 글
+    c = _Client(fail_at=1)                                    # 첫 메시지는 올라가고 둘째에서 실패
+    with pytest.raises(digest.PostFailed):
+        digest.run_job("morning", c, now=at(1, 9, 20))
+    assert len(c.sent) == 1 and "morning" not in digest.load_state().get("done", {}).get("2026-12-01", [])
+    assert digest.run_job("morning", c, now=at(1, 9, 30))     # 재시도: 다시 만들지 않고 둘째 메시지부터
+    assert builds == [1] and [m["blocks"] for m in c.sent] == [[{"n": 1}], [{"n": 2}]]
+    st = digest.load_state()
+    assert st["done"]["2026-12-01"] == ["morning"] and st["posted_urls"] == ["https://x/1"] and digest._pending == {}

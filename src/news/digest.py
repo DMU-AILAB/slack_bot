@@ -210,13 +210,50 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     return title, messages
 
 
-def post(client, text: str) -> None:
+class NotInChannel(RuntimeError):
+    """봇이 소식 채널에 없어 게시할 수 없다(2026-12-14: 요약을 28분 만든 뒤에야 not_in_channel로 실패했다)."""
+
+
+class PostFailed(RuntimeError):
+    """게시 도중 실패. sent는 이미 올라간 메시지 수(긴 글은 여러 메시지로 나뉜다)."""
+    def __init__(self, sent: int, cause: Exception):
+        super().__init__(f"{sent}개 올린 뒤 실패: {cause}")
+        self.sent = sent
+
+
+# 게시만 실패한 글. 다시 시도할 때 요약을 처음부터 다시 만들지 않고 이것을 올린다(같은 날, 같은 작업만).
+_pending: dict[str, dict] = {}
+
+
+def preflight(client) -> None:
+    """요약을 만들기 전에 게시할 수 있는지 확인한다(채널을 찾고, 봇이 들어가 있는지).
+    conversations.info 자체가 실패하면(권한·일시 오류) 막지 않고 게시 단계에 맡긴다."""
+    info_fn = getattr(client, "conversations_info", None)
+    if info_fn is None:
+        return
+    cid = indexer.channel_id("news")
+    if not cid:
+        raise NotInChannel(f"소식 채널 '{config.CHANNEL_NAMES['news']}'를 찾지 못했습니다(채널 이름·봇 초대 확인)")
+    try:
+        ch = info_fn(channel=cid)["channel"]
+    except Exception as e:
+        log.warning("정기 게시 사전 확인 실패(게시 단계에서 다시 확인): %s", e)
+        return
+    if ch.get("is_member") is False:
+        raise NotInChannel(f"봇이 소식 채널 '{config.CHANNEL_NAMES['news']}'에 없습니다. 채널에서 /invite 로 봇을 초대하세요")
+
+
+def post(client, text: str, start: int = 0) -> None:
+    """start번째 메시지부터 올린다(앞서 일부만 올라갔을 때 이어서). 실패하면 PostFailed(올린 수 포함)."""
     cid = indexer.channel_id("news")
     if not cid:
         raise RuntimeError("소식 채널을 찾지 못했습니다(봇이 채널에 초대되어 있는지 확인)")
     fallback, messages = to_blocks(text)
-    for blocks in messages:                          # text는 알림·검색에 쓰이는 대체 텍스트(블록을 못 보여 줄 때도 이것이 나온다)
-        client.chat_postMessage(channel=cid, text=fallback, blocks=blocks, unfurl_links=False, unfurl_media=False)
+    for i, blocks in enumerate(messages[start:], start):   # text는 알림·검색에 쓰이는 대체 텍스트(블록을 못 보여 줄 때도 이것이 나온다)
+        try:
+            client.chat_postMessage(channel=cid, text=fallback, blocks=blocks, unfurl_links=False, unfurl_media=False)
+        except Exception as e:
+            raise PostFailed(i, e) from e
 
 
 def build(job: str, now: datetime | None = None, state: dict | None = None) -> tuple[str | None, list[str]]:
@@ -244,6 +281,13 @@ def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True
             schedule_only: bool = False) -> str | None:
     """작업 하나를 실행한다. do_post=False면 메시지만 만들어 돌려준다(상태 변경 없음)."""
     now = now or kst_now()
+    day = now.date().isoformat()
+    if do_post:
+        preflight(client)                       # 오래 걸리는 요약 전에 게시할 수 있는지부터
+        pend = _pending.get(job)
+        if pend and pend["day"] == day:         # 게시만 실패했던 글: 다시 만들지 않고 남은 메시지부터 올린다
+            log.info("정기 게시 %s: 앞서 만든 글을 다시 올림(%d번째 메시지부터)", job, pend["sent"] + 1)
+            return _post_and_record(job, client, now, pend["text"], pend["used"], pend["sent"])
     if refresh:
         if config.FEED_POLL_ENABLED:            # 봇이 RSS도 직접 읽도록 켠 경우에만: 요약 전에 모든 피드를 한 번씩 새로 읽는다
             try:
@@ -257,14 +301,26 @@ def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True
     text, used = build(job, now, {} if schedule_only else st)       # 과거 시점 미리보기(--at)는 저장된 게시 기록을 무시
     if not do_post:
         return text
+    return _post_and_record(job, client, now, text, used, 0)
+
+
+def _post_and_record(job: str, client, now: datetime, text: str | None, used: list[str], start: int) -> str | None:
+    day = now.date().isoformat()
     if text:
-        post(client, text)
+        try:
+            post(client, text, start=start)
+        except PostFailed as e:
+            _pending[job] = {"day": day, "text": text, "used": used, "sent": e.sent}
+            raise
+        _pending.pop(job, None)
+        st = load_state()
         st["posted_urls"] = st.get("posted_urls", []) + used
         st["last_headline_epoch"] = int(now.timestamp())
         log.info("정기 게시 완료: %s (%d자)", job, len(text))
     else:
+        st = load_state()
         log.info("정기 게시 건너뜀(새 기사 없음): %s", job)
-    st.setdefault("done", {}).setdefault(now.date().isoformat(), []).append(job)
+    st.setdefault("done", {}).setdefault(day, []).append(job)
     save_state(st)
     return text
 
@@ -291,6 +347,8 @@ def scheduler_loop(client, lock: threading.Lock, stop: threading.Event | None = 
                     run_job(job, client)
         except llm.LLMUnavailable:
             log.warning("정기 게시: 모델 서버에 연결하지 못해 %d초 뒤 다시 시도", RETRY_SEC)
+        except NotInChannel as e:
+            log.error("정기 게시 못 함: %s (%d초 뒤 다시 확인)", e, RETRY_SEC)
         except Exception:
             log.exception("정기 게시 실패")
         stop.wait(tick)
