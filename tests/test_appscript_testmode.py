@@ -22,24 +22,25 @@ def hooks(x):
 
 
 # ---------------------------------------------------------------- 공모전
-def test_contest_normal_mode_unchanged(r):
+def test_contest_only_records_to_the_sheet_and_posts_nothing(r):
+    """수집은 Apps Script, 게시는 봇(2026-12-14). 시트 A~N열(N 포스터)에 기록하고 슬랙에는 아무것도 보내지 않는다."""
     x = r["contest_normal"]
-    assert hooks(x) == {"https://hooks.test/PROD"} and len(x["posts"]) == 3      # 1, 2, 4번 (TRAIN·그림책은 키워드 없음/단어 경계로 제외)
-    assert len(x["appended"]) == 3 and "sentIdsArray" in x["propSets"]
+    assert x["posts"] == [] and len(x["appended"]) == 3                       # 1, 2, 4번 (TRAIN·그림책은 키워드 없음/단어 경계로 제외)
+    assert all(len(row) == 14 for row in x["appended"]) and x["headerRow"]["시트1"][13] == "포스터"
     by_title = {row[1]: row for row in x["appended"]}
     assert by_title["의료 AI 해커톤"][4] == "2026-11-30"          # API의 recruitCloseAt(ms) → KST 날짜
     assert by_title["데이터 경진대회 (~12/31)"][4] == "2026-12-31"  # API 필드가 없으면 제목의 (~12/31)로 보완
     assert by_title["의료 AI 해커톤"][5] == "서울대병원"              # F열: 주최(organizationName)
+    assert by_title["의료 AI 해커톤"][13] == "http://p/1.png"       # N열: 포스터(봇이 메시지에 크게 보여 줌)
     assert by_title["LangChain Personal Agent Hackathon"][4] == "2026-12-21"   # 확장한 키워드(Agent, Hackathon)
-    first = next(p["text"] for p in x["posts"] if "의료" in p["text"])
-    assert "마감 11/30(월)" in first and "(D-9)" in first.splitlines()[0] and "주최 서울대병원" in first   # 디데이는 제목 줄, 마감·주최는 아래
+    assert [row[1] for row in x["appended"]][0] == "LangChain Personal Agent Hackathon"   # 오래된 것부터 기록
 
 
 def test_contest_syncs_deadline_extension_without_resending(r):
     x = r["contest_sync"]
     assert [1, 5, "2026-11-30"] not in x["setValues"] and [2, 5, "2026-11-30"] in x["setValues"]   # 마감 연장 반영
     assert [2, 6, "서울대병원"] in x["setValues"] and [1, 6, "주최"] in x["setValues"]               # 주최·헤더 보충
-    assert all("의료" not in p["text"] for p in x["posts"])                                          # 이미 보낸 공고는 다시 보내지 않음
+    assert not any("의료" in a[1] for a in x["appended"])                                            # 이미 기록한 공고는 다시 기록하지 않음
 
 
 def test_contest_failure_alert_after_two_consecutive_fails(r):
@@ -52,17 +53,11 @@ def test_contest_failure_alert_after_two_consecutive_fails(r):
     assert t["mails"] == [] and t["posts"] == [] and "failCount" not in t["propSets"]                # 테스트 모드는 기록·알림 없음
 
 
-def test_contest_test_mode_isolated(r):
-    x = r["contest_test"]
-    assert hooks(x) == {"https://hooks.test/TEST"}                                  # 테스트 웹훅으로만
-    assert x["posts"] and all("[TEST]" in p["text"] for p in x["posts"])
-    assert x["appended"] == [] and x["propSets"] == []                              # 시트·기록 변경 없음
-    assert len(x["posts"]) == 3                                                     # 이미 보낸 ID여도 다시 보냄(중복 무시)
-
-
-def test_contest_test_mode_without_test_webhook_sends_nothing(r):
-    x = r["contest_test_no_webhook"]
-    assert x["posts"] == [] and any("SLACK_WEBHOOK_URL_TEST" in l for l in x["logs"])
+def test_contest_test_mode_only_logs(r):
+    for key in ("contest_test", "contest_wrapper"):                            # 속성 TEST_MODE든 test… 함수든
+        x = r[key]
+        assert x["posts"] == [] and x["appended"] == [] and x["propSets"] == [], key   # 시트·기록 변경 없음, 슬랙 없음
+        assert sum(l.startswith("🧪 기록할 공고:") for l in x["logs"]) == 3, key                    # 이미 기록한 ID여도 보여 줌
 
 
 # ---------------------------------------------------------------- 뉴스
@@ -122,7 +117,7 @@ def test_start_coding_notices_replaces_old_trigger(r):
 
 # ---------------------------------------------------------------- 편집기에서 고르는 test… 함수
 def test_test_functions_enable_test_mode_without_property(r):
-    for key in ("contest_wrapper", "news_wrapper", "coding_wrapper_sat"):
+    for key in ("news_wrapper", "coding_wrapper_sat"):
         x = r[key]
         assert x["posts"], key
         assert hooks(x) == {"https://hooks.test/TEST"}, key                        # 운영 웹훅으로는 가지 않음
@@ -300,26 +295,16 @@ def test_sheet_test_function_adds_only_new_articles_when_run_again(r):
     assert x["posts"] == [] and x["propSets"] == []
 
 
-def test_contest_saves_detail_columns_and_new_layout(r):
-    """새 공고마다 상세 페이지를 읽어 시트 G~M열(대상·시상 규모·혜택·분야·주최 유형·접수 링크·등록일)과 시작일을 채우고,
-    메시지는 제목/마감/대상/시상/주최 한 줄씩. 마감이 임박한 공고도 그대로 보낸다(표시만 'D-N 마감 임박')."""
+def test_contest_saves_detail_columns(r):
+    """새 공고마다 상세 페이지를 읽어 시트 G~M열(대상·시상 규모·혜택·분야·주최 유형·접수 링크·등록일)과 시작일을 채운다.
+    메시지 모양은 봇(tests/test_contest_notice.py)에서 검사한다."""
     x = r["contest_detail"]
-    assert x["headerRow"]["시트1"][6:] == ["참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"]
+    assert x["headerRow"]["시트1"][6:] == ["참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일", "포스터"]
     rows = {row[2][-1]: row for row in x["appended"]}
-    assert set(rows) == {"4", "6"} and all(len(row) == 13 for row in rows.values())
-    assert rows["4"][3:] == ["2026-12-07", "2026-12-21", "인공지능팩토리", "대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표",
-                             "과학/공학/기술/IT", "중소기업", "https://aifactory.space/c/1", "2026-12-04 16:28"]
-    assert len(x["posts"]) == 2
-    soon = next(p["text"] for p in x["posts"] if p["text"].startswith("AI 마감 임박 대회"))
-    assert "(D-1 마감 임박)" in soon.splitlines()[0]
-    post = next(p for p in x["posts"] if p["text"].startswith("LangChain"))
-    t = post["text"]
-    assert t.splitlines()[:5] == ["LangChain Agent Hackathon (D-30)", "마감 12/21(월)", "대상 누구나",
-                                  "시상 총 100만 원 · 인턴/정규직채용, 기술 세미나 발표", "주최 인공지능팩토리"]
-    b = post["blocks"]
-    assert b[0]["text"]["text"] == "*LangChain Agent Hackathon*  `D-30`"                       # 제목 옆 디데이
-    assert [k["type"] for k in b] == ["section", "image", "section", "section", "actions"]   # 제목 → 포스터(크게) → 정보 두 줄(줄마다 섹션) → 버튼
-    assert [[f["text"].split("\n")[0] for f in k["fields"]] for k in b[2:4]] == [["*마감*", "*대상*"], ["*시상*", "*주최*"]]
+    assert set(rows) == {"4", "6"} and all(len(row) == 14 for row in rows.values())
+    assert rows["4"][3:13] == ["2026-12-07", "2026-12-21", "인공지능팩토리", "대상 제한 없음", 100, "인턴/정규직채용, 기술 세미나 발표",
+                               "과학/공학/기술/IT", "중소기업", "https://aifactory.space/c/1", "2026-12-04 16:28"]
+    assert x["posts"] == []
 
 
 def test_contest_backfill_fills_existing_rows(r):
@@ -330,24 +315,6 @@ def test_contest_backfill_fills_existing_rows(r):
     assert x["setValues"] == [[2, 4, "2026-12-07"]]                    # 마감일이 이미 있으면 그대로
     y = r["contest_backfill_no_end"]
     assert y["setValues"] == [[2, 4, "2026-12-07"], [2, 5, "2026-12-21"]]   # 빈 마감일도 상세 페이지 값으로
-
-
-def test_contest_posts_as_bot_when_token_and_channel_set(r):
-    """봇 토큰과 채널 ID가 있으면 chat.postMessage로 봇 계정 게시(버튼은 링크 두 개뿐)."""
-    x = r["contest_bot"]
-    assert {(p["url"], p["channel"], p["auth"], p["unfurl"]) for p in x["posts"]} == {("https://slack.com/api/chat.postMessage", "CPROD", "Bearer xoxb-test", False)}
-    post = next(p for p in x["posts"] if p["text"].startswith("LangChain"))
-    assert [b["text"]["text"] for b in post["blocks"][-1]["elements"]] == ["상세 내용 보기", "접수 페이지"]
-    assert len(x["appended"]) == 2
-
-
-def test_contest_bot_test_mode_and_fallbacks(r):
-    t = r["contest_bot_test"]
-    assert {p["channel"] for p in t["posts"]} == {"CTEST"} and t["appended"] == [] and t["propSets"] == []
-    assert hooks(r["contest_bot_no_channel"]) == {"https://hooks.test/PROD"}                  # 채널 ID가 없으면 웹훅
-    assert any("SLACK_CHANNEL_ID" in l for l in r["contest_bot_no_channel"]["logs"])
-    f = r["contest_bot_fail"]                                                               # 봇 게시 실패(ok:false)는 기록하지 않아 다음에 재시도
-    assert f["posts"] and f["appended"] == [] and any("not_in_channel" in l for l in f["logs"])
 
 
 # ---------------------------------------------------------------- 봇 감시(watchdog.gs)
@@ -387,13 +354,12 @@ def test_watchdog_setup_replaces_only_its_trigger_and_leaves_token_alone(r):
     assert r["wd_test_mail"]["mails"] == ["[슬랙 봇] 감시 메일 시험"] and r["wd_test_mail"]["mailTo"] == "owner@test"
 
 
-def test_contest_skips_posting_when_only_below_college_can_join(r):
+def test_contest_skips_rows_that_only_below_college_can_join(r):
     y = r["contest_youth_only"]
-    assert not any("LangChain" in (p["text"] or "") for p in y["posts"])           # 청소년만: 채널에 보내지 않음
-    assert not any("LangChain" in a[1] for a in y["appended"])                     # 시트에도 넣지 않는다
+    assert not any("LangChain" in a[1] for a in y["appended"])                     # 청소년만: 시트에 넣지 않는다(봇도 올리지 않음)
     assert any("대학생 참가 불가" in l for l in y["logs"]) and "sentIdsArray" in y["propSets"]   # ID만 기억(다음에 다시 읽지 않게)
     both = r["contest_youth_and_college"]
-    assert any("LangChain" in (p["text"] or "") for p in both["posts"])            # 대학생이 함께 있으면 보냄
+    assert any("LangChain" in a[1] for a in both["appended"])                      # 대학생이 함께 있으면 기록
 
 
 def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
@@ -409,11 +375,8 @@ def test_other_feeds_each_get_their_own_tab_with_ai_filter(r):
 
 # ---------------------------------------------------------------- 제어판 스위치(control.gs)
 def test_control_sheet_switches_stop_scripts(r):
-    off, on, emerg, bad = r["ctl_contest_off"], r["ctl_contest_on"], r["ctl_contest_emergency"], r["ctl_contest_unreadable"]
-    assert off["posts"] == [] and off["appended"] == [] and any("contest_send" in l for l in off["logs"])
-    assert len(on["posts"]) == 3                                             # 켜져 있으면 평소처럼
-    assert emerg["posts"] == [] and any("비상정지" in l for l in emerg["logs"])   # 비상정지가 개별 스위치보다 우선
-    assert bad["posts"] == [] and bad["appended"] == []                       # 제어판을 읽지 못하면 이번 실행은 건너뜀
+    off = r["ctl_contest_off"]                                               # contest_send는 봇의 게시 스위치: 수집(시트 기록)은 계속
+    assert off["posts"] == [] and len(off["appended"]) == 3
     assert r["ctl_coding_off"]["posts"] == [] and r["ctl_coding_off"]["setValues"] == []
     assert r["ctl_coding_test_ignores_switch"]["posts"]                       # 시험 함수는 스위치와 무관하게 테스트 웹훅으로
     news = r["ctl_news_off"]

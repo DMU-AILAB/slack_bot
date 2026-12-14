@@ -101,6 +101,11 @@ HEARTBEAT_INTERVAL_SEC = env_int("HEARTBEAT_INTERVAL_SEC", 300)
 # --- 정기 소식 게시 (평일 아침 한 번 정리) ---
 # 여러 대에서 켜 두면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 DIGEST_ENABLED=true
 DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
+# --- 공모전 게시 (수집은 Apps Script가 시트에, 게시는 봇이: src/contest/notice.py) ---
+# 정기 소식처럼 여러 대에서 켜면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 CONTEST_POST_ENABLED=true
+CONTEST_POST_ENABLED = (env("CONTEST_POST_ENABLED", "false") or "false").lower() == "true"
+CONTEST_POLL_MIN = env_int("CONTEST_POLL_MIN", 10)          # 시트에서 새 공고를 확인하는 간격(모델을 쓰지 않음)
+CONTEST_CATCHUP_DAYS = env_int("CONTEST_CATCHUP_DAYS", 3)   # 봇이 꺼져 있던 동안 기록된 공고도 이 기간 안이면 켜질 때 올린다
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다
 CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,

@@ -64,6 +64,8 @@ class ContestRow:
     prize_man: int = 0    # 시트 H열 '시상 규모(만원)'
     benefits: str = ""    # 시트 I열 '혜택'(인턴/정규직채용, 기술 세미나 발표 …)
     interests: str = ""   # 시트 J열 '분야'(과학/공학/기술/IT …)
+    apply_url: str = ""   # 시트 L열 '접수 링크'(링커리어 밖의 접수 페이지)
+    poster: str = ""      # 시트 N열 '포스터'(이미지 주소). 2026-12-14부터 기록, 예전 행은 빈 값
 
 
 def parse_contest_rows(rows: list[dict]) -> list[ContestRow]:
@@ -84,7 +86,7 @@ def parse_contest_rows(rows: list[dict]) -> list[ContestRow]:
         pm = re.sub(r"[^\d]", "", r.get("시상 규모(만원)", "") or "")
         out.append(ContestRow(m[1], title, url, collected, start, deadline, src, norm_text(r.get("주최", "")),
                               norm_text(r.get("참가 대상", "")), int(pm) if pm else 0, norm_text(r.get("혜택", "")),
-                              norm_text(r.get("분야", ""))))
+                              norm_text(r.get("분야", "")), (r.get("접수 링크", "") or "").strip(), (r.get("포스터", "") or "").strip()))
     if skipped:
         log.warning("공모전 시트: 주소가 올바르지 않아 건너뛴 행 %d건", skipped)
     return out

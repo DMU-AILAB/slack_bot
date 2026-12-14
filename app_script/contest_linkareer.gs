@@ -1,18 +1,15 @@
 // ============================================================
-// 링커리어 공모전 수집 → 슬랙 전송 + 시트 기록
+// 링커리어 공모전 수집 → 시트 기록 (슬랙 게시는 NAS 봇이 한다: src/contest/notice.py)
 // 시트 열: A 수집시간 | B 공모전 제목 | C 주소 | D 시작일 | E 마감일 | F 주최
-//         G 참가 대상 | H 시상 규모(만원) | I 혜택 | J 분야 | K 주최 유형 | L 접수 링크 | M 등록일
+//         G 참가 대상 | H 시상 규모(만원) | I 혜택 | J 분야 | K 주최 유형 | L 접수 링크 | M 등록일 | N 포스터
 // 목록 API에는 마감일·주최·포스터만 있어서, 새 공고마다 상세 페이지(__NEXT_DATA__)를 한 번 읽어 D, G~M열을 채운다.
 // 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
+// 봇은 시트에서 아직 올리지 않은 행을 찾아 #2-공모전에 올린다(봇이 꺼져 있던 동안의 행도 켜지면 따라잡음).
+// 그래서 이 스크립트에는 슬랙 토큰·웹훅이 없다(2026-12-14: 토큰을 두 곳에 두었다가 한쪽만 바뀌어 사흘간 조용히 실패).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
-//   SLACK_BOT_TOKEN   : (선택) 봇 토큰(xoxb-…). 채널 ID와 함께 있으면 웹훅 대신 봇 계정으로 게시한다
-//   SLACK_CHANNEL_ID  : 봇 토큰으로 게시할 채널 ID (공모전 채널)
-//   SLACK_CHANNEL_ID_TEST : (테스트 모드용) 봇 토큰으로 게시할 테스트 채널 ID
-//   SLACK_WEBHOOK_URL : 봇 토큰이 없을 때 쓰는 슬랙 웹훅 주소 (코드에 직접 쓰지 않는다)
-//   TEST_MODE              : (선택) "true"이면 테스트 모드. 아래 '테스트 모드' 참고
-//   SLACK_WEBHOOK_URL_TEST : (테스트 모드용) 테스트 채널 웹훅 주소
 //   SLACK_WEBHOOK_URL_ALERT: (선택) 수집 실패 알림을 받을 웹훅 주소. 없으면 스크립트 소유자에게 메일
+//   TEST_MODE              : (선택) "true"이면 테스트 모드(시트·기록을 바꾸지 않고 기록할 공고를 로그로만)
 // ============================================================
 
 var SHEET_NAME = "시트1";               // 기록할 탭 이름. 없으면 활성 시트 사용
@@ -24,21 +21,22 @@ var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data",
 // 대상이 비어 있으면(상세 읽기 실패) 보낸다. '직장인/일반인'은 대학생도 참가할 수 있어 보낸다.
 var BELOW_COLLEGE = ["청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"];
 var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
-var TEST_MAX_SEND = 3;                  // 테스트 모드에서 보내는 최신 공고 수
+var TEST_MAX_SEND = 3;                  // 테스트 모드에서 로그로 보여 주는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
 var BACKFILL_MAX = 40;                  // backfillDetails() 한 번에 상세를 읽을 최대 행 수
-var HEADERS = ["수집시간", "공모전 제목", "주소", "시작일", "마감일", "주최", "참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일"];
+var HEADERS = ["수집시간", "공모전 제목", "주소", "시작일", "마감일", "주최", "참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일", "포스터"];
+var DETAIL_COLS = 7;                    // detailCols_가 채우는 G~M열 수
 
 var LINKAREER_API_URL = "https://api.linkareer.com/graphql?operationName=ActivityList_Activities&variables=%7B%22filterBy%22%3A%7B%22status%22%3A%22OPEN%22%2C%22activityTypeID%22%3A%223%22%2C%22categoryIDs%22%3A%5B%2235%22%5D%2C%22simpleApplyFilter%22%3Anull%7D%2C%22pageSize%22%3A20%2C%22page%22%3A1%2C%22activityOrder%22%3A%7B%22field%22%3A%22CREATED_AT%22%2C%22direction%22%3A%22DESC%22%7D%7D&extensions=%7B%22persistedQuery%22%3A%7B%22version%22%3A1%2C%22sha256Hash%22%3A%222c08975fee8ab40c8a099c9a78adf8c4a9da63ce605f2cce4e49d4b26c99eba4%22%7D%7D";
 
 // ===================== 메인 =====================
+// 트리거가 부르는 이름은 예전 그대로 둔다(이제 보내지 않고 시트에 기록만 한다).
+// 제어판 스위치(contest_send)는 봇의 게시를 정한다. 수집은 시트에 쓰기만 하므로 스위치와 무관하게 돈다.
 function fetchAndSendContestToSlack() {
-  if (!isTestMode_() && !controlAllows_("contest_send")) return;   // 제어판(control.gs) 스위치
   Logger.log("▶ 공모전 수집 시작");
   try {
-    var target = getTarget_();
-    if (!target) return;
     var testMode = isTestMode_();
+    if (testMode) Logger.log("🧪 TEST_MODE: 시트·기록을 바꾸지 않고 기록할 공고를 로그로만 보여 줍니다.");
 
     var sheet = getSheet_();
     if (!testMode) ensureHeaders_(sheet);
@@ -47,7 +45,6 @@ function fetchAndSendContestToSlack() {
     if (!testMode) recordSuccess_();
     Logger.log("받은 공고 수: " + activities.length);
 
-    // 이미 기록한 공고의 마감일·주최를 최신 값으로 맞춘다(주최 측이 마감을 연장하는 경우)
     if (!testMode) syncExistingRows_(sheet, activities);
 
     var matching = activities.filter(function (a) { return isMatch_(a.title || ""); });
@@ -55,45 +52,41 @@ function fetchAndSendContestToSlack() {
     if (matching.length === 0) return;
 
     var props = PropertiesService.getScriptProperties();
-    var sentIds = JSON.parse(props.getProperty("sentIdsArray") || "[]");
-    var sheetLinks = existingLinks_(sheet); // 속성이 지워져도 시트 기준으로 중복 방지
-    var sentCount = 0;
+    var seenIds = JSON.parse(props.getProperty("sentIdsArray") || "[]");   // 대학생 참가 불가로 건너뛴 ID(다음에 상세를 다시 읽지 않게)
+    var sheetLinks = existingLinks_(sheet);
+    var added = 0;
 
-    // 테스트 모드: 최신 N건을 중복 여부와 관계없이 테스트 웹훅으로만 보낸다
     var queue = (testMode ? matching.slice(0, TEST_MAX_SEND) : matching.slice()).reverse(); // 오래된 것부터
     for (var j = 0; j < queue.length; j++) {
       var c = queue[j];
       var link = "https://linkareer.com/activity/" + c.id;
-      if (!testMode && (sentIds.indexOf(String(c.id)) !== -1 || sheetLinks[link])) continue;
+      if (!testMode && (seenIds.indexOf(String(c.id)) !== -1 || sheetLinks[link])) continue;
 
       var title = c.title || "새로운 AI/데이터 공모전";
-      var detail = fetchDetail_(c.id);           // 실패하면 빈 객체: 목록 API 값만으로 보낸다
+      var detail = fetchDetail_(c.id);           // 실패하면 빈 객체: 목록 API 값만으로 기록한다
       Utilities.sleep(1500);
       var dates = extractDates_(c, title);
       if (detail.start) dates.start = detail.start;
       var host = hostOf_(c);
       if (!forCollege_(detail.targets)) {
-        Logger.log("⏭ 대학생 참가 불가(대상: " + detail.targets + ")라 전송·기록 생략: " + title);
-        if (!testMode) sentIds.push(String(c.id));
+        Logger.log("⏭ 대학생 참가 불가(대상: " + detail.targets + ")라 기록 생략: " + title);
+        if (!testMode) seenIds.push(String(c.id));
         continue;
       }
-      var ok = postSlack_(target, buildMessage_(c, title, link, dates.end, host, detail, testMode));
-      if (!ok) continue; // 전송 실패 시 기록하지 않아 다음 실행에서 다시 시도
-
-      if (!testMode) {
-        sheet.appendRow([nowStr_(), title, link, dates.start, dates.end, host].concat(detailCols_(detail)));
-        sentIds.push(String(c.id));
-      }
-      sentCount++;
-      Logger.log("✅ 전송·기록: " + title + " | 마감 " + (dates.end || "-") + " | 주최 " + (host || "-"));
-      Utilities.sleep(1500);
+      var poster = c.thumbnailImage && c.thumbnailImage.url ? String(c.thumbnailImage.url) : "";
+      var row = [nowStr_(), title, link, dates.start, dates.end, host].concat(detailCols_(detail), [poster]);
+      if (testMode) { Logger.log("🧪 기록할 공고: " + title + " | 마감 " + (dates.end || "-") + " | 주최 " + (host || "-")); added++; continue; }
+      sheet.appendRow(row);
+      sheetLinks[link] = true;
+      added++;
+      Logger.log("✅ 기록: " + title + " | 마감 " + (dates.end || "-") + " | 주최 " + (host || "-"));
     }
 
-    if (!testMode && sentIds.length) {
-      if (sentIds.length > SENT_IDS_KEEP) sentIds = sentIds.slice(-SENT_IDS_KEEP);
-      props.setProperty("sentIdsArray", JSON.stringify(sentIds));
+    if (!testMode && seenIds.length) {
+      if (seenIds.length > SENT_IDS_KEEP) seenIds = seenIds.slice(-SENT_IDS_KEEP);
+      props.setProperty("sentIdsArray", JSON.stringify(seenIds));
     }
-    Logger.log("■ 완료: 새로 보낸 공고 " + sentCount + "건");
+    Logger.log("■ 완료: 새로 기록한 공고 " + added + "건(슬랙 게시는 봇이 함)");
   } catch (e) {
     Logger.log("❌ 에러: " + e.toString());
     if (!isTestMode_()) recordFailure_(e.toString());
@@ -162,24 +155,13 @@ function existingLinks_(sheet) {
   return map;
 }
 
-// target: 웹훅 주소(문자열) 또는 {token, channel}(봇 계정으로 chat.postMessage) 또는 {webhook}
-function postSlack_(target, payload) {
+// 수집 실패 알림 웹훅(SLACK_WEBHOOK_URL_ALERT) 전용. 공고 게시는 봇이 한다.
+function postAlert_(url, payload) {
   try {
-    if (target && target.token) {
-      var body = JSON.parse(JSON.stringify(payload));
-      body.channel = target.channel; body.unfurl_links = false; body.unfurl_media = false;
-      var r = UrlFetchApp.fetch("https://slack.com/api/chat.postMessage", { "method": "post", "contentType": "application/json; charset=utf-8",
-        "headers": { "Authorization": "Bearer " + target.token }, "payload": JSON.stringify(body), "muteHttpExceptions": true });
-      var res = {};
-      try { res = JSON.parse(r.getContentText()); } catch (e) { }
-      if (r.getResponseCode() !== 200 || !res.ok) { Logger.log("❌ 슬랙 전송 실패(봇): HTTP " + r.getResponseCode() + " " + (res.error || "")); return false; }
-      return true;
-    }
-    var url = typeof target === "string" ? target : target.webhook;
     var w = UrlFetchApp.fetch(url, { "method": "post", "contentType": "application/json", "payload": JSON.stringify(payload), "muteHttpExceptions": true });
-    if (w.getResponseCode() !== 200) { Logger.log("❌ 슬랙 전송 실패: HTTP " + w.getResponseCode()); return false; }
+    if (w.getResponseCode() !== 200) { Logger.log("❌ 알림 전송 실패: HTTP " + w.getResponseCode()); return false; }
     return true;
-  } catch (e) { Logger.log("❌ 슬랙 전송 예외: " + e.toString()); return false; }
+  } catch (e) { Logger.log("❌ 알림 전송 예외: " + e.toString()); return false; }
 }
 
 // 시작일/마감일을 API 응답에서 찾고, 없으면 제목의 (~M/D) 표기로 보완한다.
@@ -321,7 +303,7 @@ function backfillDetails() {
     var rowNo = i + 2;
     if (!r[3] && d.start) sheet.getRange(rowNo, 4).setValue(d.start);
     if (!r[4] && d.end) sheet.getRange(rowNo, 5).setValue(d.end);       // 목록 API에 마감일이 없던 예전 행
-    sheet.getRange(rowNo, 7, 1, HEADERS.length - 6).setValues([detailCols_(d)]);
+    sheet.getRange(rowNo, 7, 1, DETAIL_COLS).setValues([detailCols_(d)]);
     done++;
   }
   Logger.log("■ 상세 보완 " + done + "건" + (left ? ", 남은 행 " + left + "건(다시 실행)" : ""));
@@ -342,70 +324,7 @@ function ensureHeaders_(sheet) {
 
 function nowStr_() { return Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd HH:mm"); }
 
-// ===================== 슬랙 메시지 =====================
-// 제목 → 포스터(크게) → 마감·대상 / 시상·주최(이름표를 굵게 한 2열 칸, 줄마다 섹션) → 버튼. 값이 없는 칸은 뺀다.
-// test: 제목 앞에 테스트 표시
-function buildMessage_(c, title, link, end, host, d, test) {
-  var t = (test ? "🧪 [TEST] " : "") + displayTitle_(title);
-  var left = daysLeft_(end);
-  var info = [];   // [이름, 값]
-  var dday = left === null ? "" : left > 3 ? "D-" + left : left > 0 ? "D-" + left + " 마감 임박" : left === 0 ? "오늘 마감" : "마감됨";
-  if (end) info.push(["마감", dayLabel_(end)]);
-  var who = targetLabel_(d.targets);
-  if (who) info.push(["대상", who]);
-  var prize = [d.prize ? "총 " + wonLabel_(d.prize) : "", d.benefits || ""].filter(function (x) { return x; }).join(" · ");
-  if (prize) info.push(["시상", prize]);
-  if (host) info.push(["주최", host]);
-
-  var blocks = [{ "type": "section", "text": { "type": "mrkdwn", "text": "*" + t + "*" + (dday ? "  `" + dday + "`" : "") } }];   // 디데이는 제목 옆에
-  if (c.thumbnailImage && c.thumbnailImage.url) blocks.push({ "type": "image", "image_url": c.thumbnailImage.url, "alt_text": "공모전 포스터" });
-  // 두 칸씩 따로 섹션으로: 한 섹션의 fields 줄 사이는 간격이 없어 붙어 보이고, 섹션 사이에는 슬랙이 간격을 둔다
-  for (var i = 0; i < info.length; i += 2) {
-    blocks.push({ "type": "section", "fields": info.slice(i, i + 2).map(function (x) { return { "type": "mrkdwn", "text": "*" + x[0] + "*\n" + x[1] }; }) });
-  }
-  var buttons = [{ "type": "button", "text": { "type": "plain_text", "text": "상세 내용 보기" }, "url": link, "action_id": "open_detail" }];
-  if (d.applyUrl && d.applyUrl !== link) buttons.push({ "type": "button", "text": { "type": "plain_text", "text": "접수 페이지" }, "url": d.applyUrl, "action_id": "open_apply" });
-  blocks.push({ "type": "actions", "elements": buttons });
-  return {
-    // text는 알림 미리보기와 conversations.history에서 읽는 대체 문구 (봇 수집용)
-    "text": [t + (dday ? " (" + dday + ")" : "")].concat(info.map(function (x) { return x[0] + " " + x[1].replace(/\*/g, ""); })).join("\n") + "\n" + link,
-    "blocks": blocks
-  };
-}
-
-// 표시용 제목: 끝의 (~M/D)와 『』「」 괄호, 맨 앞 [주최] 꼬리표를 뗀다. 시트에는 원래 제목을 그대로 기록한다.
-function displayTitle_(t) {
-  var s = String(t).replace(/\s*\(~\s*\d{1,2}\/\d{1,2}\)\s*$/, "").replace(/[『』「」]/g, "");
-  var body = s.replace(/^\s*(\[[^\]]{1,30}\]\s*)+/, "");
-  return (body.length >= 6 ? body : s).replace(/\s+/g, " ").trim();
-}
-
-function targetLabel_(t) {
-  return String(t || "").replace(/대상\s*제한\s*없음/, "누구나");
-}
-
-function wonLabel_(man) {
-  var n = Number(man);
-  var eok = Math.floor(n / 10000), rest = n % 10000;
-  var parts = [];
-  if (eok) parts.push(eok.toLocaleString() + "억");
-  if (rest) parts.push(rest.toLocaleString() + "만");
-  return parts.join(" ") + " 원";
-}
-
-function daysLeft_(end) {
-  var m = String(end || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return null;
-  var t = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd").split("-");
-  return Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(+t[0], +t[1] - 1, +t[2])) / 86400000);
-}
-
-function dayLabel_(end) {
-  var m = String(end).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  var wd = ["일", "월", "화", "수", "목", "금", "토"][new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()];
-  var thisYear = Utilities.formatDate(new Date(), "GMT+9", "yyyy");
-  return (m[1] !== thisYear ? m[1] + "/" : "") + m[2] + "/" + m[3] + "(" + wd + ")";
-}
+// 슬랙 메시지 모양(제목·디데이·포스터·마감/대상/시상/주최·버튼)은 봇의 src/contest/notice.py가 만든다.
 
 function recordSuccess_() {
   var props = PropertiesService.getScriptProperties();
@@ -422,41 +341,20 @@ function recordFailure_(reason) {
   var msg = "⚠ 공모전 수집이 " + n + "회 연속 실패했습니다. 원인: " + String(reason).substring(0, 200) +
             "\n링커리어 API 쿼리 해시(persistedQuery) 만료나 응답 형식 변경일 수 있습니다. Apps Script 실행 로그를 확인해 주세요.";
   var alertHook = props.getProperty("SLACK_WEBHOOK_URL_ALERT");
-  if (alertHook) { postSlack_(alertHook, { "text": msg }); return; }
+  if (alertHook) { postAlert_(alertHook, { "text": msg }); return; }
   try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), "[공모전 수집] 연속 실패", msg); }
   catch (e) { Logger.log("알림 메일 전송 실패: " + e.toString()); }
 }
 
 // ===================== 테스트 모드 =====================
-// 편집기에서 testFetchAndSendContestToSlack() 를 실행하면 속성을 바꾸지 않고도 테스트 모드로 1회 실행된다.
-// (또는 스크립트 속성 TEST_MODE=true) SLACK_WEBHOOK_URL_TEST(테스트 채널 웹훅)로만 보내고,
-// 시트 기록, 중복 방지 기록, '완료' 표시를 하지 않는다. 운영 데이터가 바뀌지 않는다.
+// 편집기에서 testFetchAndSendContestToSlack() 를 실행하면 속성을 바꾸지 않고도 테스트 모드로 1회 실행된다
+// (또는 스크립트 속성 TEST_MODE=true). 최신 공고 몇 건을 읽어 기록할 내용을 로그로만 보여 주고,
+// 시트·중복 방지 기록·실패 횟수는 바꾸지 않는다. 슬랙에는 아무것도 보내지 않는다(게시 시험은 봇에서).
 var FORCE_TEST_ = false;   // test… 함수가 true로 켠다(실행이 끝나면 사라지므로 운영 실행에는 영향 없음)
 function isTestMode_() {
   return FORCE_TEST_ || PropertiesService.getScriptProperties().getProperty("TEST_MODE") === "true";
 }
 
-// 보낼 곳: 봇 토큰과 채널 ID가 있으면 봇 계정({token, channel}), 없으면 웹훅({webhook}). 테스트 모드는 테스트 채널로만.
-function getTarget_() {
-  var props = PropertiesService.getScriptProperties();
-  var test = isTestMode_();
-  var token = props.getProperty("SLACK_BOT_TOKEN");
-  var chKey = test ? "SLACK_CHANNEL_ID_TEST" : "SLACK_CHANNEL_ID";
-  var channel = props.getProperty(chKey);
-  if (token && channel) {
-    if (test) Logger.log("🧪 TEST_MODE: 테스트 채널로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
-    return { token: token, channel: channel };
-  }
-  if (token) Logger.log("⚠ SLACK_BOT_TOKEN은 있지만 " + chKey + "이(가) 없어 웹훅으로 보냅니다.");
-  var key = test ? "SLACK_WEBHOOK_URL_TEST" : "SLACK_WEBHOOK_URL";
-  var url = props.getProperty(key);
-  if (!url) { Logger.log("❌ 스크립트 속성 " + key + "이(가) 설정되지 않았습니다."); return null; }
-  if (test) Logger.log("🧪 TEST_MODE: 테스트 웹훅으로만 전송하고 시트·기록·완료 표시는 변경하지 않습니다.");
-  return { webhook: url };
-}
-
-// 편집기 함수 목록에서 골라 실행하는 테스트 진입점: 테스트 웹훅으로만 보내고 시트·기록·완료 표시를 바꾸지 않는다.
-// 사전 조건: 스크립트 속성 SLACK_CHANNEL_ID_TEST(+SLACK_BOT_TOKEN) 또는 SLACK_WEBHOOK_URL_TEST
 function testFetchAndSendContestToSlack() {
   FORCE_TEST_ = true;
   fetchAndSendContestToSlack();
