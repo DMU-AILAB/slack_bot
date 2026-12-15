@@ -385,3 +385,17 @@ def test_deploy_injects_control_sheet_id_only_into_the_copy():
         assert 'var CONTROL_SHEET_ID_ = "";' in (d / "control.gs").read_text(encoding="utf-8")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- 뉴스 시트 정리
+def test_news_rows_older_than_90_days_are_deleted_bottom_up(r):
+    x = r["news_prune"]
+    assert x["deletedRows"] == [["AI포스트", 5, 1], ["AI포스트", 2, 2]]                    # 연속 구간을 아래부터(행 번호가 밀리지 않게)
+    assert x["titlesAfter"]["AI포스트"] == ["새1", "시각 모름", "수집은 옛날, 발행은 최근"]   # 시각을 모르면 남기고, 발행이 최근이면 남긴다
+    assert x["titlesAfter"]["GeekNews"] == ["새 글"]
+
+
+def test_news_rows_are_pruned_once_a_day_from_collect(r):
+    assert r["news_prune_daily_once"]["deletedRows"] == []                              # 오늘 이미 정리함
+    first = r["news_prune_daily_first"]
+    assert first["deletedRows"] == [["AI TIMES", 2, 1]] and "PRUNED_DAY" in first["propSets"]

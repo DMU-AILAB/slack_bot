@@ -31,7 +31,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
 function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true, other = () => null, control = null }) {
-  const out = { posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
+  const out = { deletedRows: [], posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
   const tabsData = { ...(sheetName ? { [sheetName]: rows } : {}), ...tabRows };
@@ -40,8 +40,10 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
     appendRow: r => { if (r[0] === "수집시간") out.headers.push(name); else { out.appended.push(r); (out.byTab[name] = out.byTab[name] || []).push(r); data.push(r); } },
     getLastRow: () => (data.length === 0 && (emptyTabs || []).includes(name) ? 0 : data.length + 1),
     // 1행은 머리글(헤더 행은 data에 넣지 않고 따로 둔다), 2행부터 data
+    deleteRows: (start, n) => { out.deletedRows.push([name, start, n]); data.splice(start - 2, n); },
     getRange: (r, c, nr, nc) => ({
-      getValues: () => (r === 1 ? [(out.headerRow[name] || []).slice(c - 1, c - 1 + (nc || 99))] : data.map(x => x.slice(c - 1, c - 1 + (nc || x.length)))),
+      getValues: () => (r === 1 ? [(out.headerRow[name] || []).slice(c - 1, c - 1 + (nc || 99))]
+        : data.slice(r - 2, nr ? r - 2 + nr : undefined).map(x => x.slice(c - 1, c - 1 + (nc || x.length)))),
       setValues: vs => { if (r === 1) out.headerRow[name] = vs[0]; else out.rangeSets.push([r, c, vs]); },
       getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) }; })());
   const defaultSheet = mkSheet(sheetName || "default");
@@ -89,6 +91,7 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
   if (file !== "watchdog.gs") vm.runInContext(fs.readFileSync(path.join(SRC, "control.gs"), "utf8"), ctx);   // deploy.sh가 함께 올리는 제어판 스위치
   vm.runInContext(fs.readFileSync(path.join(SRC, file), "utf8") + "\n" + extra, ctx);
   try { const ret = vm.runInContext(fn + "()", ctx); if (ret && ret.text) out.returned = JSON.parse(ret.text); } catch (e) { out.logs.push("THROW " + e.message); }
+  out.titlesAfter = Object.fromEntries(Object.entries(tabsData).map(([k, v]) => [k, v.map(r => r[1])]));
   return out;
 }
 
@@ -191,6 +194,16 @@ const res = {
   contest_backfill_no_end: run({ file: "contest_linkareer.gs", fn: "backfillDetails", props: PROD, sheetName: "시트1", details: { "4": detailHtml("4", { recruitCloseAt: 1797865199999 }) },
     rows: [["2026-11-01 12:40", "LangChain", "https://linkareer.com/activity/4", "", "", "인공지능팩토리"]] }),
   contest_wrapper: run({ file: "contest_linkareer.gs", fn: "testFetchAndSendContestToSlack", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "시트1" }),
+  // 90일 지난 행 정리(기준 시각 2026-11-21 12:00 KST → 2026-08-23 이전은 오래됨): 연속 구간을 아래부터 지우고, 시각을 모르는 행은 남긴다
+  news_prune: run({ file: "news_aitimes_rss.gs", fn: "pruneOldRows", props: PROD, sheetName: "AI포스트",
+    rows: [["2026-08-01 10:00", "옛1", "u1", "", "2026-08-01 09:00"], ["2026-08-02 10:00", "옛2", "u2", "", ""],
+           ["2026-11-20 10:00", "새1", "u3", "", "2026-11-20 09:00"], ["2026-08-03 10:00", "옛3", "u4", "", "2026-08-03 09:00"],
+           ["", "시각 모름", "u5", "", ""], ["2026-08-20 10:00", "수집은 옛날, 발행은 최근", "u6", "", "2026-11-19 09:00"]],
+    tabRows: { "GeekNews": [["2026-11-21 10:00", "새 글", "g1", "", ""]] } }),
+  news_prune_daily_once: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: { ...PROD, TRIGGERS_VERSION: "hourly-v5|collectNews|1", PRUNED_DAY: "2026-11-21" },
+    sheetName: "AI TIMES", rssCount: 0, rows: [["2026-08-01 10:00", "옛1", "u1", "", ""]] }),
+  news_prune_daily_first: run({ file: "news_aitimes_rss.gs", geekIds: [], fn: "collectNews", props: { ...PROD, TRIGGERS_VERSION: "hourly-v5|collectNews|1" },
+    sheetName: "AI TIMES", rssCount: 0, rows: [["2026-08-01 10:00", "옛1", "u1", "", ""]] }),
   news_wrapper: run({ file: "news_aitimes_rss.gs", fn: "testNewsToSlackTestChannel", props: { SLACK_WEBHOOK_URL: "https://hooks.test/PROD", SLACK_WEBHOOK_URL_TEST: "https://hooks.test/TEST" }, sheetName: "전송기록", comCount: 5 }),
   news_setup_triggers: run({ file: "news_aitimes_rss.gs", fn: "startNewsCollection", sheetName: "전송기록",
     triggers: [{ fn: "fetchAITimesAndSendToSlack", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "CLOCK" }, { fn: "sendDailyOther", type: "CLOCK" }, { fn: "sendAiTimesNews", type: "ON_OPEN" }] }),

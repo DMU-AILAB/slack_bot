@@ -4,7 +4,7 @@
 //   A 수집시간 | B 기사 제목 | C 주소 | D 요약(RSS 설명) | E 발행시각
 // 기타 매체(OTHER_FEEDS)는 봇의 RSS 수집(src/sources/feeds.py FEEDS)과 같은 목록이다. AI 전문지가 아닌 곳은 AI 관련 기사만 적는다.
 // 새 기사는 모두 시트에 기록한다. 슬랙에는 기본으로 올리지 않는다(MAX_SLACK_POSTS = 0).
-// 채널에는 봇이 평일 아침·점심·저녁에 그 시간대 새 기사를 정리해 올린다(src/news/digest.py).
+// 채널에는 봇이 평일 09:00에 새 기사를 정리해 올린다(src/news/digest.py). 90일 지난 행은 하루 한 번 지운다(pruneOldRows).
 // 예전처럼 기사를 슬랙에 바로 올리려면 MAX_SLACK_POSTS 를 10 정도로 되돌린다.
 //
 // 스크립트 속성 (프로젝트 설정 > 스크립트 속성)
@@ -21,6 +21,7 @@
 //   showNewsTriggers           현재 트리거 현황을 로그로 확인
 //   testNewsToTestTabs         시트 시험: '테스트_' 탭에만 기록(운영 탭·슬랙·트리거는 그대로)
 //   testNewsToSlackTestChannel 슬랙 시험: 테스트 웹훅으로 최신 3건만 보냄(시트·트리거는 그대로)
+//   pruneOldRows               90일 지난 행을 바로 정리(평소에는 collectNews가 하루 한 번 한다)
 // 아래 두 이름은 예전 트리거가 부르던 이름이라 호환용으로만 남긴다(트리거가 새 이름으로 바뀌면 필요 없다).
 function sendAiTimesNews() { collectNews(); }
 function fetchAITimesAndSendToSlack() { collectNews(); }
@@ -76,6 +77,7 @@ function collectNews() {
       if (ctx.sent.length > SENT_IDS_KEEP) ctx.sent = ctx.sent.slice(-SENT_IDS_KEEP);
       props.setProperty("sentArticleKeys", JSON.stringify(ctx.sent));
     }
+    if (!testMode && !tabTest && !only) pruneOldRowsDaily_();   // 하루 한 번, 90일 지난 행 정리
     Logger.log("■ 완료: 새 기사 " + total + "건" + (testMode ? "(슬랙 테스트, 시트 기록 없음)" : tabTest ? " '" + TAB_PREFIX_ + "' 탭에 기록(운영 탭은 그대로)" : " 시트에 기록"));
   } catch (e) {
     Logger.log("❌ 에러: " + e.toString());
@@ -167,6 +169,67 @@ function parseGeekNews_(xml) {
     out.push({ id: idm[1], title: decode_(title.trim()), link: "https://news.hada.io/topic?id=" + idm[1], summary: summary, published: toDateTime_(pub) });
   }
   return out;
+}
+
+// ===================== 오래된 행 정리 =====================
+// 매체 탭에서 KEEP_DAYS(90일)보다 오래된 행을 지운다. 봇도 90일 지난 기사는 색인하지 않는다(src/config.py NEWS_KEEP_DAYS).
+// 기준은 발행시각(E)과 수집시간(A) 중 늦은 쪽이고, 둘 다 읽을 수 없는 행은 남긴다. 머리글(1행)은 건드리지 않는다.
+// collectNews가 하루 한 번(PRUNED_DAY) 부른다. 편집기에서 pruneOldRows()를 실행하면 바로 한 번 정리한다.
+var KEEP_DAYS = 90;
+
+function pruneOldRowsDaily_() {
+  var props = PropertiesService.getScriptProperties();
+  var today = Utilities.formatDate(new Date(), "GMT+9", "yyyy-MM-dd");
+  if (props.getProperty("PRUNED_DAY") === today) return;
+  try {
+    pruneOldRows();
+    props.setProperty("PRUNED_DAY", today);
+  } catch (e) { Logger.log("⚠ 오래된 행 정리 실패(다음 실행 때 다시): " + e.toString()); }
+}
+
+function pruneOldRows() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var cutoff = new Date().getTime() - KEEP_DAYS * 86400000;
+  var names = [TABS.kr, TABS.com, TABS.gn, LEGACY_TAB_COM].concat(OTHER_FEEDS.map(function (f) { return f.name; }));
+  var total = 0;
+  names.forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) return;
+    var n = pruneSheet_(sh, cutoff);
+    if (n) Logger.log("🧹 " + name + ": " + KEEP_DAYS + "일 지난 행 " + n + "개 삭제");
+    total += n;
+  });
+  Logger.log("■ 오래된 행 정리 완료: " + total + "개 삭제");
+  return total;
+}
+
+// 지울 행을 연속 구간으로 묶어 아래쪽부터 지운다(위에서부터 지우면 아래 행 번호가 바뀐다). 지운 행 수를 돌려준다.
+function pruneSheet_(sheet, cutoff) {
+  var last = sheet.getLastRow();
+  if (last < 2) return 0;
+  var vals = sheet.getRange(2, 1, last - 1, 5).getValues();
+  var runs = [], start = -1;
+  for (var i = 0; i <= vals.length; i++) {
+    var old = i < vals.length && isOldRow_(vals[i], cutoff);
+    if (old && start < 0) start = i;
+    if (!old && start >= 0) { runs.push([start + 2, i - start]); start = -1; }
+  }
+  var n = 0;
+  for (var j = runs.length - 1; j >= 0; j--) { sheet.deleteRows(runs[j][0], runs[j][1]); n += runs[j][1]; }
+  return n;
+}
+
+function isOldRow_(row, cutoff) {
+  var t = Math.max(cellTime_(row[0]), cellTime_(row[4]));
+  return t > 0 && t < cutoff;
+}
+
+// 시트 칸의 시각(날짜 값 또는 'yyyy-MM-dd HH:mm' 한국 시각 글자) → 밀리초. 읽지 못하면 0.
+function cellTime_(v) {
+  if (v instanceof Date) return isNaN(v.getTime()) ? 0 : v.getTime();
+  var m = String(v || "").trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (!m) return 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], (+m[4] || 0) - 9, +m[5] || 0);
 }
 
 // ===================== 그 밖의 매체 (RSS → 매체 이름 탭) =====================
