@@ -65,7 +65,7 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, used = digest.period_message(metas, emb, new, DAY)
-    assert text.startswith("*12월 1일 화요일*\n\n*🔥 뜨거운 감자*\n\n1. ")                                # 날짜 한 줄, 그 아래 묶음 제목, 집계 줄 없음
+    assert text.startswith("*12월 1일 화요일*\n\n" + digest.NO_HOT2 + "\n\n*🔥 뜨거운 감자*\n\n1. ")                                # 날짜 한 줄, 그 아래 묶음 제목, 집계 줄 없음
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
     assert "<https://x/2|요약문>" in text and "https://x/3" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2) 하나만
@@ -88,7 +88,7 @@ def test_summary_uses_only_articles_of_this_period(fake_llm, monkeypatch):
 def test_follow_up_single_is_not_summarized(fake_llm):
     metas, emb = _ctx()
     text, _ = digest.period_message(metas, emb, {"https://x/1"}, DAY)
-    assert "요약문" not in text and "여러 매체가 함께 다룬 이슈가 없습니다" in text     # 이 시간대 기사가 1건이면 요약하지 않는다
+    assert "요약문" not in text and digest.NO_HOT1 in text     # 이 시간대 기사가 1건이면 요약하지 않는다
 
 
 def test_window_is_the_previous_weekday_morning():
@@ -124,7 +124,7 @@ def test_period_skips_when_nothing_new_and_skips_clusters_without_new_articles(f
 def test_a_day_without_overlapping_issues_says_so(fake_llm):
     metas = [{"title": f"단일 기사 {i}", "url": f"https://x/s{i}", "source_name": "AI TIMES", "published_epoch": 100 + i, "summary": f"설명 {i}"} for i in range(20)]
     text, _ = digest.period_message(metas, np.eye(20) + 0.0, {m["url"] for m in metas}, DAY)
-    assert "_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._" in text and "이슈 0건" not in text          # 1건짜리로 채우지 않는다
+    assert digest.NO_HOT1 in text and digest.NO_HOT2 not in text and "이슈 0건" not in text          # 1건짜리로 채우지 않는다
     assert "— 설명" not in text and "https://x/" not in text and text.endswith(digest.FOOTER)            # 기사 목록 없이 안내만
 
 
@@ -231,7 +231,7 @@ def test_non_ai_geeknews_pairs_are_not_summarized_by_the_model(monkeypatch):
     m = lambda i: {"title": f"개발 글 {i}", "url": f"https://x/{i}", "source_name": "GeekNews", "published_epoch": 100 + i, "summary": "설명", "ai_related": False}
     metas = [m(1), m(2)]
     text, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, DAY)
-    assert not called and "여러 매체가 함께 다룬 이슈가 없습니다" in text
+    assert not called and digest.NO_HOT1 in text
 
 
 def test_cluster_summary_drops_leading_label_prefix(monkeypatch):
@@ -288,7 +288,7 @@ def test_pairs_from_a_single_source_are_not_hot_issues(fake_llm):
     metas = [m(1, "GeekNews"), m(2, "GeekNews"), m(3, "AI TIMES"), m(4, "AI TIMES")]
     emb = np.array([[1.0, 0], [0.99, 0.05], [0, 1.0], [0.05, 0.99]])                     # GeekNews 둘, AI TIMES 둘이 각각 묶임
     text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
-    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and "요약문" not in text
+    assert digest.NO_HOT1 in text and "요약문" not in text
 
 
 def test_story_cluster_is_split_into_events_each_counted_separately(fake_llm):
@@ -312,14 +312,14 @@ def test_core_split_keeps_all_articles_recorded_as_used(fake_llm, monkeypatch):
     m = lambda i, src: {"title": f"AI {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
     metas = [m(1, "AI TIMES"), m(2, "데이터넷"), m(3, "IT조선")]
     text, used = digest.period_message(metas, np.eye(3), {x["url"] for x in metas}, DAY)
-    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text and set(used) == {x["url"] for x in metas}   # 핵심이 1건으로 쪼개지면 이슈 아님, 기사는 다룬 것으로 기록
+    assert digest.NO_HOT1 in text and set(used) == {x["url"] for x in metas}   # 핵심이 1건으로 쪼개지면 이슈 아님, 기사는 다룬 것으로 기록
 
 
 def test_issue_covered_by_only_two_outlets_is_not_hot(fake_llm):
     m = lambda i, src: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
     metas = [m(1, "데이터넷"), m(2, "아이티데일리")]                       # 보도자료를 두 매체가 받아쓴 경우 등
     text, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, DAY)
-    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text
+    assert digest.NO_HOT1 in text
 
 
 def test_hot_issues_rank_by_number_of_outlets_and_are_capped(fake_llm, monkeypatch):
@@ -375,7 +375,7 @@ def test_model_check_merges_split_parts_of_the_same_event(fake_llm, monkeypatch)
     asked = []
     monkeypatch.setattr(sm, "same_event", lambda x, y: asked.append((x["url"], y["url"])) or True)
     monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", False)
-    assert "여러 매체가 함께 다룬 이슈가 없습니다" in digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)[0]
+    assert digest.NO_HOT1 in digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)[0]
     monkeypatch.setattr(config, "DIGEST_EVENT_CHECK", True)
     text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
     assert "1. *" in text and len(asked) == 1                           # 합치면 3곳이 되는 쌍 하나만 물음
@@ -539,6 +539,10 @@ def test_no_big_issue_keeps_the_plain_list(fake_llm):
     metas, emb = _ctx()
     text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2", "https://x/3"}, DAY)
     assert "🔥🔥" not in text and "*🔥 뜨거운 감자*" in text
+    assert text.index(digest.NO_HOT2) < text.index(digest.HOT1_HEADING)                  # 대형 이슈가 없다는 한 줄을 먼저
+    _, (b,) = digest.to_blocks(text)
+    t = [x["text"]["text"] for x in b if x["type"] == "section"]
+    assert t[:3] == [digest.NO_HOT2, digest.SPACER, digest.HOT1_HEADING]                # 그 아래 빈 줄 하나 띄우고 🔥 묶음
 
 
 def test_group_headings_issues_community_and_footer_blocks():

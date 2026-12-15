@@ -43,6 +43,8 @@ CARRY_MIN_EARLIER = 2
 # 분모를 '그날 기사를 낸 곳'으로 두어 수집이 멈췄거나 조용한 매체 때문에 기준이 높아지지 않게 한다.
 HOT2_HEADING = "*🔥🔥 엄청 뜨거운 감자*"   # 대형 이슈
 HOT1_HEADING = "*🔥 뜨거운 감자*"
+NO_HOT1 = "오늘은 뜨거운 감자가 없습니다."
+NO_HOT2 = "오늘은 엄청 뜨거운 감자가 없습니다."
 COMMUNITY_MARK = "💬"
 SPACER = "\u200b"            # 빈 줄 역할(슬랙은 빈 section을 받지 않는다)
 
@@ -195,12 +197,14 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터(2026-12-15 사용자 요청).
     parts = [f"*{title_date(day, since_epoch)}*"]
     if blocks:
+        if not n_big:
+            parts.append(NO_HOT2)                      # 대형 이슈가 없는 날도 한 줄로 알린다(2026-12-15 사용자 요청)
         for heading, group in ((HOT2_HEADING, blocks[:n_big]), (HOT1_HEADING, blocks[n_big:])):
             if group:
                 parts.append(heading)
                 parts.append("\n\n".join(re.sub(r"^\d+\. ", f"{n}. ", b, count=1) for n, b in enumerate(group, 1)))
     else:
-        parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
+        parts.append(NO_HOT1)
 
     parts.append((CARRY_NOTE + "\n" if any(carried(c) for c in hot) else "") + FOOTER)   # 🔄 설명은 있을 때만, 안내 맨 윗줄에
     # used: 올리지 않은 기사(핵심 밖, 10위 밖, 1건짜리)도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
