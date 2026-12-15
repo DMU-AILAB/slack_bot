@@ -18,7 +18,6 @@ class Cluster:
     newest_epoch: int
     central: list[int] = field(default_factory=list)     # 묶음 중심에 가까운 순서의 기사(있으면 대표 기사·링크를 이 순서로 고른다)
     earlier: int = 0            # 정기 게시: 이 이슈 중 직전 정리 이전에 나온 기사 수(0이면 모두 새 기사)
-    earlier_sources: int = 0    # 정기 게시: 그 앞선 기사를 쓴 매체 수(🔄 판단)
 
 
 def cluster_embeddings(emb: np.ndarray, threshold: float = config.CLUSTER_DISTANCE_THRESHOLD) -> list[int]:

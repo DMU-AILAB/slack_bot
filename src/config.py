@@ -123,6 +123,7 @@ CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
 DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20)]  # (키, 라벨, 시, 분). 하루 한 번: 수집(시트 기록)은 아침·점심·저녁에 돌지만 채널 게시는 평일 아침에 한 번. 수집 스크립트 트리거(정시±15분)보다 늦어야 함
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
+DIGEST_MIN_SOURCES = env_int("DIGEST_MIN_SOURCES", 4)   # '뜨거운 감자' 기준: 새 기사를 쓴 서로 다른 매체 수(2026-12-15 3→4. 3곳이면 평일에도 10개를 넘는 날이 잦았다)
 DIGEST_MAX_ISSUES = 10            # 정기 게시에 싣는 뜨거운 감자 최대 수(함께 다룬 매체가 많은 순). 주말에 기사가 몰려도 게시물 길이는 이것으로 묶인다
 DIGEST_MODEL_ISSUES = DIGEST_MAX_ISSUES   # 그중 모델이 요약하는 수(NAS에서 건당 약 42초). 넘는 것은 기사 자신의 설명 첫 문장
 # 정기 게시는 기다리는 사람이 없으므로 요약할 이슈의 대표 기사 본문을 모두 연다(이슈 수 × 이슈당 대표 기사 수). 요청 간 1초 지연과 robots.txt는 그대로 지킨다

@@ -50,6 +50,12 @@ def _ctx():
     return metas, emb
 
 
+@pytest.fixture(autouse=True)
+def three_sources(monkeypatch):
+    """아래 시나리오들은 매체 3곳 기준으로 짜여 있다(기본값 4곳은 test_default_threshold_is_four_new_sources에서)."""
+    monkeypatch.setattr(digest, "MIN_SOURCES", 3)
+
+
 @pytest.fixture
 def fake_llm(monkeypatch):
     monkeypatch.setattr(sm, "summarize_cluster", lambda items: (items[0]["title"], "요약문"))
@@ -311,7 +317,7 @@ def test_issue_covered_by_only_two_outlets_is_not_hot(fake_llm):
     m = lambda i, src: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
     metas = [m(1, "데이터넷"), m(2, "아이티데일리")]                       # 보도자료를 두 매체가 받아쓴 경우 등
     text, _ = digest.period_message(metas, np.array([[1.0, 0], [0.99, 0.05]]), {x["url"] for x in metas}, DAY)
-    assert digest.MIN_SOURCES == 3 and "여러 매체가 함께 다룬 이슈가 없습니다" in text
+    assert "여러 매체가 함께 다룬 이슈가 없습니다" in text
 
 
 def test_hot_issues_rank_by_number_of_outlets_and_are_capped(fake_llm, monkeypatch):
@@ -396,22 +402,24 @@ def test_same_event_answer_parsing(monkeypatch):
 
 
 def test_sources_are_counted_from_new_articles_only_and_earlier_articles_only_add_the_carry_mark(fake_llm):
-    """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 3곳 이상이어야 올리고, 앞선 기사도 매체 3곳 이상이었으면 🔄(지난 게시에 실렸는지는 보지 않음).
+    """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 기준(여기서는 3곳) 이상이어야 올리고, 같은 사건의 앞선 기사가 2건 이상이면 🔄(지난 게시에 실렸는지는 보지 않음).
     앞선 기사의 매체로 수를 채워 '뜨거운 감자'가 되지 않는다."""
     m = lambda u, s, e: {"title": f"오픈AI 새 모델 발표 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": e, "summary": "요약"}
     metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "GeekNews", 500),       # 직전 정리 이전 기사
              m("d", "데이터넷", 1100), m("e", "AI포스트", 1200), m("f", "IT조선", 1300)]          # 새 기사
     emb = np.array([[1, 0, 0]] * 6, dtype=float) + np.arange(6)[:, None] * 0.001
     text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "* 🔄\n" in text and text.count("1. *") == 1 and text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)   # 앞선 매체 3곳(a, b, c) + 새 매체 3곳
+    assert "* 🔄\n" in text and text.count("1. *") == 1 and text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)   # 앞선 기사 3건(a, b, c) + 새 매체 3곳
     assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e", "https://x/f"}   # 링크·기록은 새 기사만
     text, _ = digest.period_message(metas, emb, {"https://x/d", "https://x/e"}, DAY)
     assert "1. *" not in text                                     # 새 매체 2곳 + 앞선 매체 3곳: 올리지 않음
+    text, _ = digest.period_message(metas[2:], emb[2:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "1. *" in text and "🔄" not in text                    # 앞선 기사 1건(c)뿐: 올리되 표시 없음
     text, _ = digest.period_message(metas[1:], emb[1:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "1. *" in text and "🔄" not in text                    # 앞선 기사 매체 2곳(b, c)뿐: 올리되 표시 없음
+    assert "* 🔄\n" in text                                       # 2건(b, c)이면 🔄
     two_from_one = [m("a2", "AI TIMES", 600)] + metas[:1] + metas[3:]
     text, _ = digest.period_message(two_from_one, emb[:5], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "🔄" not in text                                         # 앞선 기사 2건이어도 같은 매체(AI TIMES)면 1곳
+    assert "* 🔄\n" in text                                       # 같은 매체의 2건이어도 기사 수로 센다
     fresh_only = metas[3:]
     text, _ = digest.period_message(fresh_only, emb[3:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
     assert "1. *" in text and "🔄" not in text                    # 앞선 기사가 없으면 표시 없음
@@ -467,3 +475,17 @@ def test_failed_post_is_retried_without_rebuilding_and_continues_after_sent_part
     assert builds == [1] and [m["blocks"] for m in c.sent] == [[{"n": 1}], [{"n": 2}]]
     st = digest.load_state()
     assert st["done"]["2026-12-01"] == ["morning"] and st["posted_urls"] == ["https://x/1"] and digest._pending == {}
+
+
+def test_default_threshold_is_four_new_sources(fake_llm, monkeypatch):
+    """기본 기준은 새 기사를 쓴 매체 4곳(2026-12-15). 3곳짜리 이슈는 올리지 않는다."""
+    monkeypatch.setattr(digest, "MIN_SOURCES", config.DIGEST_MIN_SOURCES)
+    assert config.DIGEST_MIN_SOURCES == 4
+    m = lambda u, s: {"title": f"오픈AI 새 모델 발표 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": 1100, "summary": "요약"}
+    three = [m("d", "데이터넷"), m("e", "AI포스트"), m("f", "IT조선")]
+    emb = np.array([[1, 0, 0]] * 4, dtype=float) + np.arange(4)[:, None] * 0.001
+    text, _ = digest.period_message(three, emb[:3], {x["url"] for x in three}, DAY)
+    assert "1. *" not in text
+    four = three + [m("g", "AI TIMES")]
+    text, _ = digest.period_message(four, emb, {x["url"] for x in four}, DAY)
+    assert "1. *" in text
