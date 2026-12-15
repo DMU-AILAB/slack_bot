@@ -65,7 +65,7 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     metas, emb = _ctx()
     new = {"https://x/1", "https://x/2", "https://x/3", "https://x/4", "https://x/5"}
     text, used = digest.period_message(metas, emb, new, DAY)
-    assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n1. ")                                 # 제목 한 줄, 집계 줄 없음
+    assert text.startswith("*12월 1일 화요일*\n\n*🔥 뜨거운 감자*\n\n1. ")                                # 날짜 한 줄, 그 아래 묶음 제목, 집계 줄 없음
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
     assert "<https://x/2|요약문>" in text and "https://x/3" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2) 하나만
@@ -271,7 +271,7 @@ def test_title_shows_the_window_start_so_monday_articles_from_friday_are_not_a_s
     since = at(27, 9, 20).timestamp() if False else datetime(2026, 11, 27, 9, 20, tzinfo=KST).timestamp()       # 금요일 아침
     mon = datetime(2026, 11, 30).date()
     text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2"}, mon, since_epoch=since)
-    assert text.startswith("🔥 *11월 27일(금)~30일(월) · 뜨거운 감자*\n\n") and "이후 새 기사" not in text     # 여러 날이면 제목에 기간, 기준 시각 줄은 없음
+    assert text.startswith("*11월 27일(금)~30일(월)*\n\n") and "이후 새 기사" not in text     # 여러 날이면 제목에 기간, 기준 시각 줄은 없음
 
 
 
@@ -527,8 +527,8 @@ def test_big_issue_is_half_of_the_press_that_published_at_least_five(fake_llm, m
     assert digest.big_threshold(metas, {x["url"] for x in metas}) == 5
     text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
     paras = text.split("\n\n")
-    assert paras[1].startswith("📢 *대형 이슈* · 오늘 기사를 낸 언론의 절반 이상(5곳 이상)")
-    assert paras[2].startswith("1. *대형 사건") and paras[3] == "*그 밖의 뜨거운 감자*" and paras[4].startswith("2. *보통 사건")
+    assert paras[0] == "*12월 1일 화요일*" and paras[1] == "*🔥🔥 엄청 뜨거운 감자*"
+    assert paras[2].startswith("1. *대형 사건") and paras[3] == "*🔥 뜨거운 감자*" and paras[4].startswith("1. *보통 사건")   # 번호는 묶음마다 1부터
     few = [x for x in metas if not x["title"].startswith(("AI TIMES 단독", "인공지능신문 단독"))]   # 분모가 줄어도 최소 5곳
     assert digest.big_threshold(few, {x["url"] for x in few}) == 5
     monkeypatch.setattr(config, "DIGEST_BIG_MIN_SOURCES", 3)
@@ -538,4 +538,4 @@ def test_big_issue_is_half_of_the_press_that_published_at_least_five(fake_llm, m
 def test_no_big_issue_keeps_the_plain_list(fake_llm):
     metas, emb = _ctx()
     text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2", "https://x/3"}, DAY)
-    assert "📢" not in text and "*그 밖의 뜨거운 감자*" not in text
+    assert "🔥🔥" not in text and "*🔥 뜨거운 감자*" in text

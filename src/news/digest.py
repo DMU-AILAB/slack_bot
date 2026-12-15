@@ -1,6 +1,6 @@
 """정기 소식 게시: 평일 아침 한 번, 직전 게시 이후 새로 들어온 기사를 정리해 소식 채널에 올린다.
 
-- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 언론 4곳(config.DIGEST_MIN_SOURCES) 이상이 새로 다룬 이슈만. 그중 그날 기사를 낸 언론의 절반 이상(최소 5곳)이 다룬 것은 맨 위 '📢 대형 이슈'로. GeekNews는 개발자 커뮤니티라 매체 수에 넣지 않고 같은 이야기의 글을 '💬 개발자 커뮤니티' 링크로 붙인다(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어, 같은 사건 기사가 2건 이상이면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
+- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 언론 4곳(config.DIGEST_MIN_SOURCES) 이상이 새로 다룬 이슈만. 그중 그날 기사를 낸 언론의 절반 이상(최소 5곳)이 다룬 것은 맨 위 '🔥🔥 엄청 뜨거운 감자'로, 나머지는 '🔥 뜨거운 감자'로. GeekNews는 개발자 커뮤니티라 매체 수에 넣지 않고 같은 이야기의 글을 '💬 개발자 커뮤니티' 링크로 붙인다(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어, 같은 사건 기사가 2건 이상이면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
   번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
   기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
 - 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
@@ -41,7 +41,8 @@ CARRY_HOURS = 24             # 직전 정리 이전 이만큼의 기사도 함�
 CARRY_MIN_EARLIER = 2
 # 대형 이슈: 그날 기사를 낸 언론(새 기사 DIGEST_ACTIVE_MIN_ARTICLES건 이상)의 절반 이상, 최소 DIGEST_BIG_MIN_SOURCES곳이 다룬 이슈.
 # 분모를 '그날 기사를 낸 곳'으로 두어 수집이 멈췄거나 조용한 매체 때문에 기준이 높아지지 않게 한다.
-BIG_MARK = "📢"
+HOT2_HEADING = "*🔥🔥 엄청 뜨거운 감자*"   # 대형 이슈
+HOT1_HEADING = "*🔥 뜨거운 감자*"
 COMMUNITY_MARK = "💬"
 
 
@@ -189,16 +190,14 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
             m = context[g]
             blocks[k] += f"\n   {COMMUNITY_MARK} 개발자 커뮤니티: <{m['url']}|{escape_link(m.get('title', ''))}>"
 
-    # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
-    parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
-    if blocks and n_big:
-        parts.append(f"{BIG_MARK} *대형 이슈* · 오늘 기사를 낸 언론의 절반 이상({big_min}곳 이상)이 다룬 이슈")
-        parts.append("\n\n".join(blocks[:n_big]))
-        if blocks[n_big:]:
-            parts.append("*그 밖의 뜨거운 감자*")
-            parts.append("\n\n".join(blocks[n_big:]))
-    elif blocks:
-        parts.append("\n\n".join(blocks))
+    # 제목부: '12월 8일 화요일' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 그 아래 '🔥🔥 엄청 뜨거운 감자'(대형 이슈)와
+    # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터(2026-12-15 사용자 요청).
+    parts = [f"*{title_date(day, since_epoch)}*"]
+    if blocks:
+        for heading, group in ((HOT2_HEADING, blocks[:n_big]), (HOT1_HEADING, blocks[n_big:])):
+            if group:
+                parts.append(heading)
+                parts.append("\n\n".join(re.sub(r"^\d+\. ", f"{n}. ", b, count=1) for n, b in enumerate(group, 1)))
     else:
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
 
