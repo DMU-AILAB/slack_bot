@@ -506,33 +506,28 @@ def test_geeknews_is_not_a_source_but_a_community_link(fake_llm):
     assert "https://x/g" in used
 
 
-def test_big_issue_is_half_of_the_press_that_published_at_least_five(fake_llm, monkeypatch):
-    """대형 이슈: 그 기간에 새 기사를 3건 이상 낸 언론 수의 절반(올림) 이상, 최소 5곳. 맨 위에 따로 묶는다."""
+def test_big_issue_is_covered_by_five_or_more_press(fake_llm, monkeypatch):
+    """대형 이슈: 새 기사로 언론 5곳 이상이 다룬 이슈. 맨 위에 따로 묶는다."""
     monkeypatch.setattr(config, "DIGEST_BIG_MIN_SOURCES", 5)
-    monkeypatch.setattr(config, "DIGEST_ACTIVE_MIN_ARTICLES", 3)
     outlets = ["AI TIMES", "인공지능신문", "AI포스트", "AI매터스", "디지털투데이", "데이터넷", "아이티데일리", "IT조선"]
     metas, rows = [], []
     def add(t, src, vec):
         metas.append({"title": t, "url": f"https://x/{len(metas)}", "source_name": src, "published_epoch": 1100 + len(metas), "summary": "AI 설명"})
         rows.append(vec)
-    for k, src in enumerate(outlets):                       # 8곳 모두 그날 기사 3건 이상(분모 8 → 기준 4, 최소 5곳)
+    for k, src in enumerate(outlets):                       # 그날 다른 기사도 많이 낸 언론 8곳(예전 '절반' 규칙이면 기준 4)
         for j in range(3):
             v = [0.0] * 20; v[3 + k * 2 + (j % 2)] = 1.0
             add(f"{src} 단독 {j}", src, v)
     for src in outlets[:5]:                                 # 대형: 5곳
         add(f"대형 사건 {src}", src, [1.0, 0, 0] + [0.0] * 17)
-    for src in outlets[5:]:                                 # 뜨거운 감자: 3곳
+    for src in outlets[4:]:                                 # 뜨거운 감자: 4곳(대형 아님)
         add(f"보통 사건 {src}", src, [0, 1.0, 0] + [0.0] * 17)
     emb = np.array(rows) + np.arange(len(rows))[:, None] * 1e-4
-    assert digest.big_threshold(metas, {x["url"] for x in metas}) == 5
     text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
     paras = text.split("\n\n")
     assert paras[0] == "*12월 1일 화요일*" and paras[1] == "*🔥🔥 엄청 뜨거운 감자*"
     assert paras[2].startswith("1. *대형 사건") and paras[3] == "*🔥 뜨거운 감자*" and paras[4].startswith("1. *보통 사건")   # 번호는 묶음마다 1부터
-    few = [x for x in metas if not x["title"].startswith(("AI TIMES 단독", "인공지능신문 단독"))]   # 분모가 줄어도 최소 5곳
-    assert digest.big_threshold(few, {x["url"] for x in few}) == 5
-    monkeypatch.setattr(config, "DIGEST_BIG_MIN_SOURCES", 3)
-    assert digest.big_threshold(metas, {x["url"] for x in metas}) == 4                 # 분모 8 → 4
+    assert "2. *" not in paras[2]                                                   # 4곳짜리는 대형이 아니다
 
 
 def test_no_big_issue_keeps_the_plain_list(fake_llm):
