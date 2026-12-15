@@ -238,8 +238,8 @@ MAX_BLOCKS = 48               # 메시지 하나의 블록 한도(50)보다 조�
 
 def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     """본문 텍스트를 슬랙 블록으로 바꾼다. (알림용 대체 텍스트, 메시지별 블록 목록).
-    첫 줄 제목은 header 블록(크고 굵은 글씨) + 가로줄, 묶음 제목과 이슈는 각각 section 블록(묶음 사이에 빈 줄),
-    개발자 커뮤니티 줄은 그 이슈 아래 context 블록(작은 글씨), 맨 끝 안내(_…_)는 가로줄 아래 context 블록(작은 회색 글씨).
+    첫 줄 제목은 header 블록(크고 굵은 글씨) + 가로줄, 묶음 제목은 section 블록(묶음 사이에 빈 줄), 이슈들은 한 section 안에서 빈 줄로 띄우고,
+    개발자 커뮤니티 줄이 있으면 거기서 나눠 그 이슈 아래 context 블록(작은 글씨), 맨 끝 안내(_…_)는 가로줄 아래 context 블록(작은 회색 글씨).
     일반 마크다운은 글자 크기를 바꿀 수 없어서 제목을 돋보이게 하려면 블록이 필요하다."""
     paras = [p for p in text.split("\n\n") if p.strip()]
     title = re.sub(r"\*", "", paras[0]).strip() if paras else ""
@@ -247,18 +247,36 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     body = paras[1:-1] if footer else paras[1:]
     blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
     sec = lambda t: {"type": "section", "text": {"type": "mrkdwn", "text": t}}
+    cur, gap = "", False                             # gap: 바로 앞이 작은 글씨 줄이면 다음 이슈 앞에 빈 줄(이슈 사이 간격을 같게)
+    def flush():
+        nonlocal cur
+        if cur:
+            blocks.append(sec(cur))
+            cur = ""
     for p in body:
         if p in (HOT2_HEADING, HOT1_HEADING):        # 묶음 제목: 앞 묶음이 있으면 빈 줄 하나(모바일에서는 가로줄이 잘 안 보여서)
+            flush()
             if len(blocks) > 2:
                 blocks.append(sec(SPACER))
             blocks.append(sec(p))
+            gap = False
             continue
-        lines = p.split("\n")                        # 이슈 하나 = section 하나. 개발자 커뮤니티 줄은 그 아래 작은 글씨(context)로
-        main = [l for l in lines if not l.startswith(COMMUNITY_MARK)]
+        lines = p.split("\n")
+        main = "\n".join(l for l in lines if not l.startswith(COMMUNITY_MARK))
         community = [l for l in lines if l.startswith(COMMUNITY_MARK)]
-        blocks.append(sec("\n".join(main)[:SECTION_MAX_CHARS]))
-        for l in community:
-            blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": l}]})
+        if gap:
+            main = f"{SPACER}\n{main}"
+            gap = False
+        # 이슈들은 한 section 안에서 빈 줄로 띄운다(블록마다 여백이 붙어 메시지가 길어지면 '전체 메시지 보기'로 접힌다).
+        # 개발자 커뮤니티 줄이 있을 때만 거기서 나눠 그 이슈 아래 작은 글씨(context)로 붙인다.
+        if cur and len(cur) + 2 + len(main) > SECTION_MAX_CHARS:
+            flush()
+        cur = f"{cur}\n\n{main}" if cur else main
+        if community:
+            flush()
+            blocks += [{"type": "context", "elements": [{"type": "mrkdwn", "text": l}]} for l in community]
+            gap = True
+    flush()
     if footer:
         blocks.append({"type": "divider"})          # 맨 아래 안내(※)는 가로줄로 나눈다
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": line} for line in footer.strip().split("\n")]})

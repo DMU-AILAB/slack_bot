@@ -346,7 +346,7 @@ def test_post_uses_a_large_header_block_divider_sections_and_a_small_footer():
     assert fallback == "🔥 12월 4일(금)~7일(월) · 뜨거운 감자" and len(messages) == 1
     b = messages[0]
     assert b[0] == {"type": "header", "text": {"type": "plain_text", "text": "🔥 12월 4일(금)~7일(월) · 뜨거운 감자", "emoji": True}}
-    assert b[1]["type"] == "divider" and b[2]["text"]["text"].startswith("1. *제목1*") and b[3]["text"]["text"].startswith("2. *제목2*")   # 이슈마다 section
+    assert b[1]["type"] == "divider" and b[2]["text"]["text"] == "1. *제목1*\n   <https://x/1|요약1>\n\n2. *제목2*\n   요약2"   # 이슈들은 한 section에 빈 줄로
     assert b[-2]["type"] == "divider" and b[-1]["type"] == "context" and "봇에게" in b[-1]["elements"][0]["text"]   # 안내는 가로줄 아래
     long_text = "🔥 *제목*\n\n" + "\n\n".join(f"{i}. *이슈{i}*\n   " + "가" * 400 for i in range(1, 21)) + "\n\n_끝_"
     _, msgs = digest.to_blocks(long_text)
@@ -542,11 +542,12 @@ def test_no_big_issue_keeps_the_plain_list(fake_llm):
 
 
 def test_group_headings_issues_community_and_footer_blocks():
-    text = ("*12월 15일 화요일*\n\n" + digest.HOT2_HEADING + "\n\n1. *가*\n   <https://x/1|요약>\n💬 개발자 커뮤니티 · <https://x/g|글>\n\n"
+    text = ("*12월 15일 화요일*\n\n" + digest.HOT2_HEADING + "\n\n1. *가*\n   <https://x/1|요약>\n💬 개발자 커뮤니티 · <https://x/g|글>\n\n2. *라*\n   요약\n\n"
             + digest.HOT1_HEADING + "\n\n1. *나*\n   요약\n\n2. *다*\n   요약\n\n" + digest.FOOTER)
     title, (b,) = digest.to_blocks(text)
     assert title == "12월 15일 화요일"
     assert [x["type"] for x in b] == ["header", "divider", "section", "section", "context", "section", "section", "section", "section", "divider", "context"]
     t = lambda x: x["text"]["text"] if x["type"] == "section" else x["elements"][0]["text"]
     assert [t(x) for x in b[2:9]] == [digest.HOT2_HEADING, "1. *가*\n   <https://x/1|요약>", "💬 개발자 커뮤니티 · <https://x/g|글>",
-                                     digest.SPACER, digest.HOT1_HEADING, "1. *나*\n   요약", "2. *다*\n   요약"]   # 묶음 사이 빈 줄, 커뮤니티는 작은 글씨
+                                     digest.SPACER + "\n2. *라*\n   요약",              # 작은 글씨 줄 다음 이슈도 빈 줄 하나 띄우고
+                                     digest.SPACER, digest.HOT1_HEADING, "1. *나*\n   요약\n\n2. *다*\n   요약"]   # 이슈들은 한 블록 안에서 빈 줄로
