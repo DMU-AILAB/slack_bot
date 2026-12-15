@@ -43,14 +43,24 @@ def test_contest_syncs_deadline_extension_without_resending(r):
     assert not any("의료" in a[1] for a in x["appended"])                                            # 이미 기록한 공고는 다시 기록하지 않음
 
 
-def test_contest_failure_alert_after_two_consecutive_fails(r):
-    one, two, slack = r["contest_fail_first"], r["contest_fail_second"], r["contest_fail_slack_alert"]
+def test_contest_failure_alert_after_three_consecutive_fails(r):
+    """매시간 수집이라(2026-12-15) 잠깐의 오류로 알리지 않게 3회(3시간) 연속 실패부터 알린다."""
+    one, two, three, slack = r["contest_fail_first"], r["contest_fail_two"], r["contest_fail_second"], r["contest_fail_slack_alert"]
     assert "failCount" in one["propSets"] and one["mails"] == [] and one["posts"] == []              # 1회 실패는 알리지 않음
-    assert len(two["mails"]) == 1                                                                    # 2회 연속이면 메일
+    assert two["mails"] == []                                                                        # 2회도
+    assert len(three["mails"]) == 1                                                                  # 3회 연속이면 메일
     assert [p["url"] for p in slack["posts"]] == ["https://hooks.test/ALERT"] and slack["mails"] == []   # 알림 웹훅이 있으면 슬랙
     assert "-failCount" in r["contest_fail_then_ok"]["propSets"]                                     # 성공하면 횟수 초기화
     t = r["contest_test_fail"]
     assert t["mails"] == [] and t["posts"] == [] and "failCount" not in t["propSets"]                # 테스트 모드는 기록·알림 없음
+
+
+def test_contest_switches_its_daily_trigger_to_hourly_once(r):
+    x = r["contest_triggers_first"]
+    assert x["deleted"] == ["fetchAndSendContestToSlack/CLOCK"]                                        # 하루 한 번 트리거만 지우고
+    assert x["created"] == [{"fn": "fetchAndSendContestToSlack", "hours": 1}] and len(x["appended"]) == 3   # 매시간 트리거, 수집도 그대로
+    y = r["contest_triggers_again"]
+    assert y["deleted"] == [] and y["created"] == []                                                   # 이미 바꿨으면 그대로
 
 
 def test_contest_test_mode_only_logs(r):

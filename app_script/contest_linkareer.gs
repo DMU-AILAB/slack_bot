@@ -4,7 +4,7 @@
 //         G 참가 대상 | H 시상 규모(만원) | I 혜택 | J 분야 | K 주최 유형 | L 접수 링크 | M 등록일 | N 포스터
 // 목록 API에는 마감일·주최·포스터만 있어서, 새 공고마다 상세 페이지(__NEXT_DATA__)를 한 번 읽어 D, G~M열을 채운다.
 // 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
-// 봇은 시트에서 아직 올리지 않은 행을 찾아 #2-공모전에 올린다(봇이 꺼져 있던 동안의 행도 켜지면 따라잡음).
+// 매시간 수집하고, 봇은 평일 09시에 시트에서 아직 올리지 않은 행을 찾아 #2-공모전에 올린다(주말 수집분은 월요일).
 // 그래서 이 스크립트에는 슬랙 토큰·웹훅이 없다(2026-12-14: 토큰을 두 곳에 두었다가 한쪽만 바뀌어 사흘간 조용히 실패).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
@@ -20,7 +20,8 @@ var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data",
 // (ID만 기억해 다음 실행에서 상세 페이지를 다시 읽지 않는다).
 // 대상이 비어 있으면(상세 읽기 실패) 보낸다. '직장인/일반인'은 대학생도 참가할 수 있어 보낸다.
 var BELOW_COLLEGE = ["청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"];
-var ALERT_AFTER_FAILS = 2;              // 연속 실패가 이 횟수가 되면 알림(이후 7회마다 다시)
+var ALERT_AFTER_FAILS = 3;              // 연속 실패가 이 횟수가 되면 알림(매시간 수집이라 3시간 연속, 이후 ALERT_REPEAT회마다 다시)
+var ALERT_REPEAT = 24;                  // 계속 실패하면 하루에 한 번 다시 알림
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 로그로 보여 주는 최신 공고 수
 var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
 var BACKFILL_MAX = 40;                  // backfillDetails() 한 번에 상세를 읽을 최대 행 수
@@ -37,6 +38,7 @@ function fetchAndSendContestToSlack() {
   try {
     var testMode = isTestMode_();
     if (testMode) Logger.log("🧪 TEST_MODE: 시트·기록을 바꾸지 않고 기록할 공고를 로그로만 보여 줍니다.");
+    else ensureContestTriggers_();
 
     var sheet = getSheet_();
     if (!testMode) ensureHeaders_(sheet);
@@ -90,6 +92,38 @@ function fetchAndSendContestToSlack() {
   } catch (e) {
     Logger.log("❌ 에러: " + e.toString());
     if (!isTestMode_()) recordFailure_(e.toString());
+  }
+}
+
+// ===================== 트리거 설정 =====================
+// 매시간 수집한다(주말 포함, 2026-12-15: 하루 한 번 → 매시간). 봇은 평일 09시에 그동안 쌓인 새 공고를 올린다.
+// 트리거 설정이 바뀌면 다음 실행 때 스스로 다시 만든다(기존 하루 한 번 트리거가 다음에 돌 때 매시간으로 바뀜).
+// 바로 바꾸려면 편집기에서 installContestTriggers()를 한 번 실행한다.
+var CONTEST_TRIGGER_HANDLER = "fetchAndSendContestToSlack";
+var CONTEST_TRIGGER_EVERY_HOURS = 1;
+var CONTEST_TRIGGER_STYLE = "hourly-v1";
+function contestTriggersVersion_() { return CONTEST_TRIGGER_STYLE + "|" + CONTEST_TRIGGER_HANDLER + "|" + CONTEST_TRIGGER_EVERY_HOURS; }
+
+function installContestTriggers() {
+  var removed = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getEventType() === ScriptApp.EventType.CLOCK && t.getHandlerFunction() === CONTEST_TRIGGER_HANDLER) {
+      ScriptApp.deleteTrigger(t);
+      removed++;
+    }
+  });
+  ScriptApp.newTrigger(CONTEST_TRIGGER_HANDLER).timeBased().everyHours(CONTEST_TRIGGER_EVERY_HOURS).create();
+  PropertiesService.getScriptProperties().setProperty("TRIGGERS_VERSION", contestTriggersVersion_());
+  Logger.log("✅ 트리거 설정 완료: 기존 " + removed + "개 삭제, 새로 1개 생성(" + CONTEST_TRIGGER_EVERY_HOURS + "시간마다)");
+}
+
+function ensureContestTriggers_() {
+  if (PropertiesService.getScriptProperties().getProperty("TRIGGERS_VERSION") === contestTriggersVersion_()) return;
+  try {
+    installContestTriggers();
+    Logger.log("🔁 트리거를 최신 설정으로 자동 갱신했습니다");
+  } catch (e) {
+    Logger.log("⚠ 트리거 자동 갱신 실패(편집기에서 installContestTriggers()를 한 번 실행하세요): " + e.toString());
   }
 }
 
@@ -337,7 +371,7 @@ function recordFailure_(reason) {
   var n = Number(props.getProperty("failCount") || "0") + 1;
   props.setProperty("failCount", String(n));
   Logger.log("⚠ 연속 실패 " + n + "회: " + reason);
-  if (n !== ALERT_AFTER_FAILS && !(n > ALERT_AFTER_FAILS && (n - ALERT_AFTER_FAILS) % 7 === 0)) return;
+  if (n !== ALERT_AFTER_FAILS && !(n > ALERT_AFTER_FAILS && (n - ALERT_AFTER_FAILS) % ALERT_REPEAT === 0)) return;
   var msg = "⚠ 공모전 수집이 " + n + "회 연속 실패했습니다. 원인: " + String(reason).substring(0, 200) +
             "\n링커리어 API 쿼리 해시(persistedQuery) 만료나 응답 형식 변경일 수 있습니다. Apps Script 실행 로그를 확인해 주세요.";
   var alertHook = props.getProperty("SLACK_WEBHOOK_URL_ALERT");
