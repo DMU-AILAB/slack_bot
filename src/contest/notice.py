@@ -1,6 +1,7 @@
 """공모전 게시: Apps Script가 시트에 기록한 새 공고를 공모전 채널에 올린다 (수집은 Apps Script, 게시는 봇).
 
-- 시트를 CONTEST_POLL_MIN분마다 읽어 아직 올리지 않은 행을 오래된 것부터 올린다. 모델은 쓰지 않는다.
+- 평일 09:00(CONTEST_POST_AT)에 하루 한 번, 시트에서 아직 올리지 않은 행을 오래된 것부터 올린다. 모델은 쓰지 않는다.
+  봇이 늦게 켜져도 CONTEST_LATE_MIN분 안이면 그날 올린다. 주말에 수집된 공고는 월요일에 올라간다.
 - 올린 공고 ID는 data/contest_notice_state.json에 남긴다(봇은 시트에 쓰지 않는다).
   처음 켜질 때는 시트에 이미 있는 공고를 모두 '올린 것'으로 표시해 지난 공고를 한꺼번에 올리지 않는다.
 - 봇이 꺼져 있던 동안 기록된 행도 CONTEST_CATCHUP_DAYS일 안이고 마감 전이면 켜질 때 올린다(늦어질 뿐 빠지지 않음).
@@ -150,11 +151,23 @@ def read_rows() -> list[sheets.ContestRow]:
     return sheets.parse_contest_rows(sheets.fetch_csv(config.env(config.SHEET_URL_VARS["contest"])))
 
 
+def due(now: datetime) -> bool:
+    """오늘이 올리는 요일이고, 올리는 시각 이후 CONTEST_LATE_MIN 안인가."""
+    if now.weekday() not in config.CONTEST_WEEKDAYS:
+        return False
+    at = now.replace(hour=config.CONTEST_POST_AT[0], minute=config.CONTEST_POST_AT[1], second=0, microsecond=0)
+    return at <= now <= at + timedelta(minutes=config.CONTEST_LATE_MIN)
+
+
 def check_and_post(client, now: datetime | None = None) -> int:
-    """새 공고를 올리고 올린 수를 돌려준다. 한 건씩 올릴 때마다 상태를 저장한다(중간에 멈춰도 다시 올리지 않게)."""
+    """올릴 때가 되었으면 새 공고를 올리고 올린 수를 돌려준다. 한 건씩 올릴 때마다 상태를 저장한다(중간에 멈춰도 다시 올리지 않게).
+    다 올렸으면(올릴 것이 없었어도) 오늘은 끝(days). 제어판에서 꺼져 있거나 실패하면 허용 시간 안에서 다음 주기에 다시."""
     now = now or kst_now()
-    rows = read_rows()
     st = load_state()
+    today = now.date().isoformat()
+    if not due(now) or (st is not None and today in st.get("days", [])):
+        return 0
+    rows = read_rows()
     if st is None:                              # 처음: 시트의 기존 공고는 이미 올린 것으로(예전에는 Apps Script가 올렸다)
         st = {"posted": [r.activity_id for r in rows], "started": now.isoformat(timespec="minutes")}
         save_state(st)
@@ -162,6 +175,7 @@ def check_and_post(client, now: datetime | None = None) -> int:
         return 0
     todo = pending(rows, set(st.get("posted", [])), now)
     if not todo:
+        _done_today(st, today)
         return 0
     if not control.allows("contest_send"):
         log.info("공모전 게시: 제어판에서 꺼져 있어 %d건을 올리지 않음", len(todo))
@@ -174,13 +188,19 @@ def check_and_post(client, now: datetime | None = None) -> int:
         save_state(st)
         n += 1
         log.info("공모전 게시: %s (마감 %s)", r.title, r.deadline or "-")
+    _done_today(st, today)
     return n
+
+
+def _done_today(st: dict, today: str) -> None:
+    st["days"] = (st.get("days", []) + [today])[-30:]
+    save_state(st)
 
 
 def loop(client, stop: threading.Event | None = None) -> None:
     """백그라운드 스레드. 실패하면 다음 주기에 다시(올리지 못한 공고는 상태에 없으므로 그대로 남는다)."""
     stop = stop or threading.Event()
-    log.info("공모전 게시 켜짐: %d분마다 시트 확인", config.CONTEST_POLL_MIN)
+    log.info("공모전 게시 켜짐: 평일 %02d:%02d, #%s", *config.CONTEST_POST_AT, config.CHANNEL_NAMES["contest"])
     while not stop.is_set():
         try:
             check_and_post(client)

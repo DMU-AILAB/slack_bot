@@ -22,8 +22,8 @@ def at(day, h, m=0):
 
 
 def test_due_jobs_follow_schedule_on_weekdays_only():
-    assert digest.due_jobs(at(1, 9, 10), set()) == []                      # 예정 시각 전
-    assert digest.due_jobs(at(1, 9, 20), set()) == ["morning"]
+    assert digest.due_jobs(at(1, 8, 50), set()) == []                      # 예정 시각 전
+    assert digest.due_jobs(at(1, 9, 0), set()) == ["morning"]
     assert digest.due_jobs(at(1, 9, 20), {"morning"}) == []                # 이미 함
     assert digest.due_jobs(at(1, 13, 25), set()) == [] and digest.due_jobs(at(1, 18, 35), set()) == []     # 하루 한 번(아침)만
     assert digest.due_jobs(at(5, 9, 30), set()) == []                      # 토요일은 하지 않음
@@ -31,8 +31,8 @@ def test_due_jobs_follow_schedule_on_weekdays_only():
 
 
 def test_due_jobs_catch_up_but_not_too_late():
-    assert digest.due_jobs(at(1, 11, 19), set()) == ["morning"]            # 09:20 + 120분 안(늦게 켜진 경우 따라잡기)
-    assert digest.due_jobs(at(1, 11, 21), set()) == []                     # 허용 시간 지남
+    assert digest.due_jobs(at(1, 10, 59), set()) == ["morning"]            # 09:00 + 120분 안(늦게 켜진 경우 따라잡기)
+    assert digest.due_jobs(at(1, 11, 1), set()) == []                     # 허용 시간 지남
 
 
 def _ctx():
@@ -92,9 +92,9 @@ def test_follow_up_single_is_not_summarized(fake_llm):
 
 
 def test_window_is_the_previous_weekday_morning():
-    assert digest.previous_slot_time("morning", at(2, 9, 20)) == at(1, 9, 20)                             # 수요일 아침 → 화요일 아침
-    mon = datetime(2026, 11, 30, 9, 20, tzinfo=KST)
-    assert digest.previous_slot_time("morning", mon) == datetime(2026, 11, 27, 9, 20, tzinfo=KST)         # 월요일 아침 → 금요일 아침(주말 포함)
+    assert digest.previous_slot_time("morning", at(2, 9, 0)) == at(1, 9, 0)                             # 수요일 아침 → 화요일 아침
+    mon = datetime(2026, 11, 30, 9, 0, tzinfo=KST)
+    assert digest.previous_slot_time("morning", mon) == datetime(2026, 11, 27, 9, 0, tzinfo=KST)         # 월요일 아침 → 금요일 아침(주말 포함)
 
 
 def test_build_counts_only_articles_after_the_previous_post_as_new(fake_llm, monkeypatch):

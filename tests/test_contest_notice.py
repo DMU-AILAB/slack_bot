@@ -113,3 +113,17 @@ def test_message_without_poster_deadline_or_apply_link_and_labels():
     assert notice.dday_label(date(2026, 12, 16), TODAY) == "D-2 마감 임박" and notice.dday_label(TODAY, TODAY) == "오늘 마감"
     assert notice.won_label(12500) == "1억 2,500만 원"
     assert notice.display_title("[주최] 짧음") == "[주최] 짧음"                                # 꼬리표를 떼면 너무 짧으면 그대로
+
+
+def test_posts_once_on_weekday_mornings_from_nine(setup):
+    rows = setup
+    notice.save_state({"posted": []})
+    rows.append(row(1, datetime(2026, 12, 12, 12, 40, tzinfo=KST)))                    # 토요일 수집
+    c = Client()
+    assert notice.check_and_post(c, datetime(2026, 12, 13, 9, 30, tzinfo=KST)) == 0     # 일요일은 올리지 않음
+    assert notice.check_and_post(c, datetime(2026, 12, 14, 8, 55, tzinfo=KST)) == 0     # 월요일 09시 전
+    assert notice.check_and_post(c, datetime(2026, 12, 14, 9, 0, tzinfo=KST)) == 1      # 09시: 주말에 쌓인 공고
+    rows.append(row(2, datetime(2026, 12, 14, 12, 40, tzinfo=KST)))                     # 그날 낮 수집분은
+    assert notice.check_and_post(c, datetime(2026, 12, 14, 12, 50, tzinfo=KST)) == 0    # 오늘은 이미 함
+    assert notice.check_and_post(c, datetime(2026, 12, 15, 9, 0, tzinfo=KST)) == 1      # 다음 날 09시에
+    assert notice.check_and_post(c, datetime(2026, 12, 16, 17, 1, tzinfo=KST)) == 0 and len(c.sent) == 2   # 허용 시간(8시간) 지남

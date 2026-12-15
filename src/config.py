@@ -104,7 +104,10 @@ DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
 # --- 공모전 게시 (수집은 Apps Script가 시트에, 게시는 봇이: src/contest/notice.py) ---
 # 정기 소식처럼 여러 대에서 켜면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 CONTEST_POST_ENABLED=true
 CONTEST_POST_ENABLED = (env("CONTEST_POST_ENABLED", "false") or "false").lower() == "true"
-CONTEST_POLL_MIN = env_int("CONTEST_POLL_MIN", 10)          # 시트에서 새 공고를 확인하는 간격(모델을 쓰지 않음)
+CONTEST_POST_AT = (9, 0)                                    # 평일 이 시각 이후 하루 한 번, 그동안 시트에 쌓인 새 공고를 올린다(2026-12-15: 소식·코딩과 같은 09시)
+CONTEST_WEEKDAYS = (0, 1, 2, 3, 4)
+CONTEST_LATE_MIN = env_int("CONTEST_LATE_MIN", 480)        # 봇이 늦게 켜져도 이 시간 안이면 그날 올린다
+CONTEST_POLL_MIN = env_int("CONTEST_POLL_MIN", 5)           # 올릴 때가 되었는지 확인하는 간격(시트는 올릴 때만 읽는다)
 CONTEST_CATCHUP_DAYS = env_int("CONTEST_CATCHUP_DAYS", 3)   # 봇이 꺼져 있던 동안 기록된 공고도 이 기간 안이면 켜질 때 올린다
 # --- 코딩테스트 오늘의 문제 (문제 목록은 시트, 게시는 봇: src/coding/notice.py) ---
 # 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs의 doPost)을 거쳐 읽고, 보낸 문제는 NAS에 남긴 뒤 시트에도 '완료'를 적는다.
@@ -121,7 +124,7 @@ CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,
 # CPU만 있는 파이에서는 한 번에 수 분 동안 모델을 붙잡아 그동안 들어온 질문이 기다리므로 끈다(deploy/env.pi.example).
 NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
-DIGEST_SLOTS = [("morning", "🌅 아침", 9, 20)]  # (키, 라벨, 시, 분). 하루 한 번: 수집(시트 기록)은 아침·점심·저녁에 돌지만 채널 게시는 평일 아침에 한 번. 수집 스크립트 트리거(정시±15분)보다 늦어야 함
+DIGEST_SLOTS = [("morning", "🌅 아침", 9, 0)]   # (키, 라벨, 시, 분). 하루 한 번 평일 09:00(2026-12-15: 공모전·코딩과 같은 시각). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
 DIGEST_MIN_SOURCES = env_int("DIGEST_MIN_SOURCES", 4)   # '뜨거운 감자' 기준: 새 기사를 쓴 서로 다른 매체 수(2026-12-15 3→4. 3곳이면 평일에도 10개를 넘는 날이 잦았다)
 DIGEST_BIG_MIN_SOURCES = env_int("DIGEST_BIG_MIN_SOURCES", 5)        # '엄청 뜨거운 감자'(대형 이슈) 기준: 새 기사를 쓴 서로 다른 언론 수
