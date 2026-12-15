@@ -1,6 +1,6 @@
 """정기 소식 게시: 평일 아침 한 번, 직전 게시 이후 새로 들어온 기사를 정리해 소식 채널에 올린다.
 
-- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 4곳(config.DIGEST_MIN_SOURCES) 이상이 새로 다룬 이슈만(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어, 같은 사건 기사가 2건 이상이면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
+- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 언론 4곳(config.DIGEST_MIN_SOURCES) 이상이 새로 다룬 이슈만. 그중 그날 기사를 낸 언론의 절반 이상(최소 5곳)이 다룬 것은 맨 위 '📢 대형 이슈'로. GeekNews는 개발자 커뮤니티라 매체 수에 넣지 않고 같은 이야기의 글을 '💬 개발자 커뮤니티' 링크로 붙인다(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어, 같은 사건 기사가 2건 이상이면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
   번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
   기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
 - 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
@@ -11,9 +11,11 @@
 """
 import json
 import logging
+import math
 import re
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -37,6 +39,10 @@ CARRY_HOURS = 24             # 직전 정리 이전 이만큼의 기사도 함�
 # 🔄는 같은 사건의 앞선 기사(직전 정리 이전 CARRY_HOURS)가 이만큼 이상일 때만(1건은 우연히 비슷한 기사일 수 있어서).
 # 지난 게시에 실제로 실렸는지는 보지 않는다(기준을 넘고도 10개 제한에 걸려 빠진 이슈가 있을 수 있다)
 CARRY_MIN_EARLIER = 2
+# 대형 이슈: 그날 기사를 낸 언론(새 기사 DIGEST_ACTIVE_MIN_ARTICLES건 이상)의 절반 이상, 최소 DIGEST_BIG_MIN_SOURCES곳이 다룬 이슈.
+# 분모를 '그날 기사를 낸 곳'으로 두어 수집이 멈췄거나 조용한 매체 때문에 기준이 높아지지 않게 한다.
+BIG_MARK = "📢"
+COMMUNITY_MARK = "💬"
 
 
 # ---------------------------------------------------------------- 상태 (중복 게시 방지)
@@ -136,6 +142,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     calls_left = config.DIGEST_EVENT_CHECK_MAX_CALLS
     judge = sm.same_event if config.DIGEST_EVENT_CHECK else None       # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
     is_new = lambda i: context[i]["url"] in new_urls
+    press = lambda i: sm.is_press(context[i])          # GeekNews(개발자 커뮤니티)는 매체 수에 넣지 않고 논평 링크로만 쓴다(2026-12-15)
     for members in cl.groups(cl.cluster_embeddings(emb)):
         new_members = [i for i in members if is_new(i)]
         if not new_members:
@@ -147,15 +154,16 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         parts, n = cl.event_clusters(members, context, emb, judge, calls_left)
         calls_left -= n
         for p in parts:
-            fresh = [i for i in p.central if is_new(i)]
+            fresh = [i for i in p.central if is_new(i) and press(i)]
             if not fresh:
-                continue                                # 이 갈래에는 새 기사가 없다
-            fresh_all = [i for i in p.members if is_new(i)]
-            p.earlier = len(p.members) - len(fresh_all)
-            p.n_sources = len({context[i].get("source_name", "") for i in fresh_all})   # 매체 수·기사 수·순위는 새 기사만으로
+                continue                                # 이 갈래에는 새 언론 기사가 없다
+            fresh_all = [i for i in p.members if is_new(i) and press(i)]
+            p.earlier = len([i for i in p.members if not is_new(i) and press(i)])
+            p.n_sources = len({context[i].get("source_name", "") for i in fresh_all})   # 매체 수·기사 수·순위는 새 언론 기사만으로
             p.n_articles = len(fresh_all)
             p.newest_epoch = max(int(context[i].get("published_epoch", 0)) for i in fresh_all)
-            p.central = fresh                            # 요약·링크도 새 기사만(앞선 기사는 이미 지난 정리 범위)
+            p.central = fresh                            # 요약·링크도 새 언론 기사만(앞선 기사는 이미 지난 정리 범위)
+            p.story = members                            # 같은 이야기(0.35) 묶음: 개발자 커뮤니티 글을 찾는 범위
             clusters.append(p)
     clusters.sort(key=cl.rank_key)                      # 함께 다룬 매체가 많은 이슈부터, 같으면 기사 수 → 최신
     def has_ai(c: cl.Cluster) -> bool:
@@ -165,17 +173,31 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     # (예: GeekNews의 Qwen4 공개 글과 Qwen4 한국어 실험 글, AI TIMES의 딥시크·오픈AI 각각의 안전성 기사)라서 올리지 않는다.
     # 본문에는 앞쪽 DIGEST_MAX_ISSUES개만 싣는다(주말에 기사가 몰려도 게시물 길이가 묶이도록). AI와 무관한 글끼리의 묶음은 넣지 않는다.
     hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)][:config.DIGEST_MAX_ISSUES]
+    big_min = big_threshold(context, new_urls)
+    n_big = sum(1 for c in hot if c.n_sources >= big_min)          # 매체 수 순이라 대형 이슈는 앞쪽에 모인다
 
     blocks, _ = flow.render_issues(hot, context, digest=True)
     carried = lambda c: c.earlier >= CARRY_MIN_EARLIER
+    taken: set[int] = set()
     for k, c in enumerate(hot):
         if carried(c):
             head, _, rest = blocks[k].partition("\n")    # 앞선 정리에서도 다룬 이슈: 제목 옆에 🔄
             blocks[k] = f"{head} {CARRY_MARK}" + (f"\n{rest}" if rest else "")
+        g = community_post(c, context, emb, is_new, taken)
+        if g is not None:
+            taken.add(g)
+            m = context[g]
+            blocks[k] += f"\n   {COMMUNITY_MARK} 개발자 커뮤니티: <{m['url']}|{escape_link(m.get('title', ''))}>"
 
     # 제목부: '🔥 12월 8일 화요일 · 뜨거운 감자' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 기준 시각·기사 수 집계 줄은 두지 않는다.
     parts = [f"🔥 *{title_date(day, since_epoch)} · 뜨거운 감자*"]
-    if blocks:
+    if blocks and n_big:
+        parts.append(f"{BIG_MARK} *대형 이슈* · 오늘 기사를 낸 언론의 절반 이상({big_min}곳 이상)이 다룬 이슈")
+        parts.append("\n\n".join(blocks[:n_big]))
+        if blocks[n_big:]:
+            parts.append("*그 밖의 뜨거운 감자*")
+            parts.append("\n\n".join(blocks[n_big:]))
+    elif blocks:
         parts.append("\n\n".join(blocks))
     else:
         parts.append("_이번에는 여러 매체가 함께 다룬 이슈가 없습니다._")
@@ -183,6 +205,30 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     parts.append((CARRY_NOTE + "\n" if any(carried(c) for c in hot) else "") + FOOTER)   # 🔄 설명은 있을 때만, 안내 맨 윗줄에
     # used: 올리지 않은 기사(핵심 밖, 10위 밖, 1건짜리)도 '다룬 것'으로 기록해 다음 정리에서 다시 고르지 않는다
     return "\n\n".join(parts), used
+
+
+def big_threshold(context: list[dict], new_urls: set[str]) -> int:
+    """대형 이슈 기준 매체 수: 새 기사를 DIGEST_ACTIVE_MIN_ARTICLES건 이상 낸 언론 수의 절반(올림), 최소 DIGEST_BIG_MIN_SOURCES."""
+    per = Counter(m.get("source_name", "") for m in context if m["url"] in new_urls and sm.is_press(m))
+    active = sum(1 for n in per.values() if n >= config.DIGEST_ACTIVE_MIN_ARTICLES)
+    return max(config.DIGEST_BIG_MIN_SOURCES, math.ceil(active / 2))
+
+
+def community_post(c: cl.Cluster, context: list[dict], emb, is_new, taken: set[int]) -> int | None:
+    """이슈와 같은 이야기 묶음에 있는 개발자 커뮤니티(GeekNews) 글 하나. 새 글을 먼저, 그다음 이슈 중심에 가까운 순.
+    한 글은 한 이슈에만 붙인다."""
+    cands = [i for i in getattr(c, "story", c.members) if not sm.is_press(context[i]) and i not in taken]
+    if not cands:
+        return None
+    v = np.asarray(emb, dtype=float)
+    cen = v[c.central].mean(axis=0)
+    cen = cen / max(np.linalg.norm(cen), 1e-9)
+    norm = lambda i: v[i] / max(np.linalg.norm(v[i]), 1e-9)
+    return max(cands, key=lambda i: (is_new(i), float(norm(i) @ cen)))
+
+
+def escape_link(t: str) -> str:
+    return flow.escape_slack(t).replace("|", "/")
 
 
 # ---------------------------------------------------------------- 실행

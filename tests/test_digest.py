@@ -41,7 +41,7 @@ def _ctx():
     metas = [
         m("앤트로픽, 양자내성암호 취약점 발견", "https://x/1", "AI TIMES", 1000),
         m("앤트로픽 암호 연구 공개", "https://x/2", "인공지능신문", 1100),
-        m("앤트로픽 미공개 클로드 연구", "https://x/3", "GeekNews", 1200),
+        m("앤트로픽 미공개 클로드 연구", "https://x/3", "데이터넷", 1200),
         m("엔비디아 실적 발표", "https://x/4", "GeekNews", 1300),
         m("구글 제미나이 업데이트", "https://x/5", "AI TIMES", 1400),
         m("앤트로픽 연구 발표 임박", "https://x/0", "AI TIMES", 500),
@@ -68,7 +68,7 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     assert text.startswith("🔥 *12월 1일 화요일 · 뜨거운 감자*\n\n1. ")                                 # 제목 한 줄, 집계 줄 없음
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
-    assert "<https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2), GeekNews(x/3)는 링크 안 함
+    assert "<https://x/2|요약문>" in text and "https://x/3" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2) 하나만
     assert "1. *앤트로픽 암호 연구 공개*\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 앞선 기사(x/0)가 1건뿐이면 🔄 없음
     assert text.endswith("\n\n" + digest.FOOTER) and digest.CARRY_NOTE not in text                    # 🔄가 없으면 설명 줄도 없음
     assert "앤트로픽, 양자내성암호 취약점 발견" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
@@ -192,7 +192,7 @@ def test_every_overlapping_issue_is_in_the_body_but_only_the_first_few_use_the_m
     metas, rows = [], []
     for k in range(6):                                                            # 겹친 이슈 6개(각 2건), 기사 수가 달라 순위가 정해짐
         for j in range(2 + (1 if k < 2 else 0)):
-            metas.append({"title": f"이슈{k} 기사{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES" if j % 2 == 0 else "GeekNews",
+            metas.append({"title": f"이슈{k} 기사{j}", "url": f"https://x/{k}-{j}", "source_name": "AI TIMES" if j % 2 == 0 else "인공지능신문",
                           "published_epoch": 100 + k * 10 + j, "summary": f"이슈{k}의 설명 문장입니다. 두 번째 문장."})
             rows.append([1.0 if c == k else 0.01 * j for c in range(6)])
     text, _ = digest.period_message(metas, np.array(rows), {m["url"] for m in metas}, DAY)
@@ -207,19 +207,21 @@ def _mix():
         m(1, "구글 AI 에이전트 MCP 의무화", "AI TIMES", True), m(2, "Google, AI 에이전트의 Workspace 접근에 MCP 의무", "GeekNews", True),
         m(3, "엔비디아 실적 발표", "AI TIMES", True), m(4, "인공지능신문 단독 기사", "인공지능신문", True),
         m(5, "LLM 서빙 최적화 글", "GeekNews", True), m(6, "Rust로 만든 드라이버", "GeekNews", False), m(7, "노트 필기법", "GeekNews", False),
+        m(8, "구글, AI 에이전트 MCP 필수로", "AI포스트", True),
     ]
 
 
 def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm, monkeypatch):
-    monkeypatch.setattr(digest, "MIN_SOURCES", 2)                                  # 모양만 보는 테스트(언론+커뮤니티 2곳짜리 이슈)
+    monkeypatch.setattr(digest, "MIN_SOURCES", 2)                                  # 모양만 보는 테스트(언론 2곳 + 커뮤니티 글 이슈)
     metas = _mix()
     emb = np.array([[1, 0, 0, 0, 0, 0], [0.99, 0.05, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0],
-                    [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1]], dtype=float)          # 1·2번만 같은 사건(언론+커뮤니티)
+                    [0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 1], [0.995, 0.02, 0, 0, 0, 0]], dtype=float)   # 1·2·8번이 같은 사건
     text, _ = digest.period_message(metas, emb, {m["url"] for m in metas}, DAY)
     block = next(b for b in text.split("\n\n") if "1. *" in b)
-    first, second = block.split("\n")
+    first, second, third = block.split("\n")
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
-    assert second == "   <https://x/1|요약문>"                                                                # 요약 문장이 언론 기사(AI TIMES) 링크, GeekNews 글(x/2)은 링크 안 함
+    assert second in ("   <https://x/1|요약문>", "   <https://x/8|요약문>")                                    # 요약 문장이 언론 기사 링크
+    assert third == "   💬 개발자 커뮤니티: <https://x/2|Google, AI 에이전트의 Workspace 접근에 MCP 의무>"      # GeekNews 글은 커뮤니티 링크로
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
 
 
@@ -292,7 +294,7 @@ def test_pairs_from_a_single_source_are_not_hot_issues(fake_llm):
 def test_story_cluster_is_split_into_events_each_counted_separately(fake_llm):
     """0.35 묶음에 주제만 같은 다른 사건이 붙어도, 0.25로 나눈 갈래마다 따로 세고 따로 올린다(매체 수가 합쳐져 부풀지 않게)."""
     m = lambda i, src, t: {"title": t, "url": f"https://x/{i}", "source_name": src, "published_epoch": 100 + i, "summary": "AI 설명", "ai_related": True}
-    metas = [m(1, "AI TIMES", "NSA 암호 연구 제한"), m(2, "AI포스트", "NSA 연구 멈춰라"), m(3, "GeekNews", "NSA AI 암호학 제한"),
+    metas = [m(1, "AI TIMES", "NSA 암호 연구 제한"), m(2, "AI포스트", "NSA 연구 멈춰라"), m(3, "데이터넷", "NSA AI 암호학 제한"),
              m(4, "디지털투데이", "모델 보안 레벨3"), m(5, "AI매터스", "모델 보안 부족")]
     a, b = np.array([1.0, 0, 0]), np.array([0.7, 0.714, 0])          # 두 사건: 서로 코사인 거리 약 0.3 → 0.35로는 한 묶음, 0.25로는 둘
     emb = np.array([a, a + [0, 0.02, 0], a + [0, 0, 0.02], b, b + [0, 0, 0.02]])
@@ -405,7 +407,7 @@ def test_sources_are_counted_from_new_articles_only_and_earlier_articles_only_ad
     """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 기준(여기서는 3곳) 이상이어야 올리고, 같은 사건의 앞선 기사가 2건 이상이면 🔄(지난 게시에 실렸는지는 보지 않음).
     앞선 기사의 매체로 수를 채워 '뜨거운 감자'가 되지 않는다."""
     m = lambda u, s, e: {"title": f"오픈AI 새 모델 발표 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": e, "summary": "요약"}
-    metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "GeekNews", 500),       # 직전 정리 이전 기사
+    metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "디지털투데이", 500),   # 직전 정리 이전 기사
              m("d", "데이터넷", 1100), m("e", "AI포스트", 1200), m("f", "IT조선", 1300)]          # 새 기사
     emb = np.array([[1, 0, 0]] * 6, dtype=float) + np.arange(6)[:, None] * 0.001
     text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e", "https://x/f"}, DAY)
@@ -489,3 +491,51 @@ def test_default_threshold_is_four_new_sources(fake_llm, monkeypatch):
     four = three + [m("g", "AI TIMES")]
     text, _ = digest.period_message(four, emb, {x["url"] for x in four}, DAY)
     assert "1. *" in text
+
+
+def test_geeknews_is_not_a_source_but_a_community_link(fake_llm):
+    """GeekNews는 매체 수에 넣지 않는다(2026-12-15). 언론 3곳이 다룬 이슈에 같은 이야기의 GeekNews 글이 있으면 💬 링크로 붙인다."""
+    m = lambda u, s: {"title": f"오픈AI 스카이다이브 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": 1100, "summary": "요약"}
+    emb = np.array([[1, 0, 0]] * 4, dtype=float) + np.arange(4)[:, None] * 0.001
+    two_press = [m("a", "AI TIMES"), m("b", "AI매터스"), m("g", "GeekNews")]
+    text, _ = digest.period_message(two_press, emb[:3], {x["url"] for x in two_press}, DAY)
+    assert "1. *" not in text                                         # 언론 2곳 + GeekNews = 2곳
+    three = two_press + [m("c", "디지털투데이")]
+    text, used = digest.period_message(three, emb, {x["url"] for x in three}, DAY)
+    assert "1. *" in text and "💬 개발자 커뮤니티: <https://x/g|오픈AI 스카이다이브 g>" in text
+    assert "https://x/g" in used
+
+
+def test_big_issue_is_half_of_the_press_that_published_at_least_five(fake_llm, monkeypatch):
+    """대형 이슈: 그 기간에 새 기사를 3건 이상 낸 언론 수의 절반(올림) 이상, 최소 5곳. 맨 위에 따로 묶는다."""
+    monkeypatch.setattr(config, "DIGEST_BIG_MIN_SOURCES", 5)
+    monkeypatch.setattr(config, "DIGEST_ACTIVE_MIN_ARTICLES", 3)
+    outlets = ["AI TIMES", "인공지능신문", "AI포스트", "AI매터스", "디지털투데이", "데이터넷", "아이티데일리", "IT조선"]
+    metas, rows = [], []
+    def add(t, src, vec):
+        metas.append({"title": t, "url": f"https://x/{len(metas)}", "source_name": src, "published_epoch": 1100 + len(metas), "summary": "AI 설명"})
+        rows.append(vec)
+    for k, src in enumerate(outlets):                       # 8곳 모두 그날 기사 3건 이상(분모 8 → 기준 4, 최소 5곳)
+        for j in range(3):
+            v = [0.0] * 20; v[3 + k * 2 + (j % 2)] = 1.0
+            add(f"{src} 단독 {j}", src, v)
+    for src in outlets[:5]:                                 # 대형: 5곳
+        add(f"대형 사건 {src}", src, [1.0, 0, 0] + [0.0] * 17)
+    for src in outlets[5:]:                                 # 뜨거운 감자: 3곳
+        add(f"보통 사건 {src}", src, [0, 1.0, 0] + [0.0] * 17)
+    emb = np.array(rows) + np.arange(len(rows))[:, None] * 1e-4
+    assert digest.big_threshold(metas, {x["url"] for x in metas}) == 5
+    text, _ = digest.period_message(metas, emb, {x["url"] for x in metas}, DAY)
+    paras = text.split("\n\n")
+    assert paras[1].startswith("📢 *대형 이슈* · 오늘 기사를 낸 언론의 절반 이상(5곳 이상)")
+    assert paras[2].startswith("1. *대형 사건") and paras[3] == "*그 밖의 뜨거운 감자*" and paras[4].startswith("2. *보통 사건")
+    few = [x for x in metas if not x["title"].startswith(("AI TIMES 단독", "인공지능신문 단독"))]   # 분모가 줄어도 최소 5곳
+    assert digest.big_threshold(few, {x["url"] for x in few}) == 5
+    monkeypatch.setattr(config, "DIGEST_BIG_MIN_SOURCES", 3)
+    assert digest.big_threshold(metas, {x["url"] for x in metas}) == 4                 # 분모 8 → 4
+
+
+def test_no_big_issue_keeps_the_plain_list(fake_llm):
+    metas, emb = _ctx()
+    text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2", "https://x/3"}, DAY)
+    assert "📢" not in text and "*그 밖의 뜨거운 감자*" not in text
