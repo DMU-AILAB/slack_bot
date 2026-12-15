@@ -44,6 +44,7 @@ CARRY_MIN_EARLIER = 2
 HOT2_HEADING = "*🔥🔥 엄청 뜨거운 감자*"   # 대형 이슈
 HOT1_HEADING = "*🔥 뜨거운 감자*"
 COMMUNITY_MARK = "💬"
+SPACER = "\u200b"            # 빈 줄 역할(슬랙은 빈 section을 받지 않는다)
 
 
 # ---------------------------------------------------------------- 상태 (중복 게시 방지)
@@ -188,7 +189,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         if g is not None:
             taken.add(g)
             m = context[g]
-            blocks[k] += f"\n>{COMMUNITY_MARK} *개발자 커뮤니티* · <{m['url']}|{escape_link(m.get('title', ''))}>"   # 인용 박스(왼쪽 세로줄), 링크는 그대로 동작
+            blocks[k] += f"\n{COMMUNITY_MARK} 개발자 커뮤니티 · <{m['url']}|{escape_link(m.get('title', ''))}>"   # to_blocks가 기사 아래 작은 글씨(context)로
 
     # 제목부: '12월 8일 화요일' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 그 아래 '🔥🔥 엄청 뜨거운 감자'(대형 이슈)와
     # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터(2026-12-15 사용자 요청).
@@ -237,7 +238,8 @@ MAX_BLOCKS = 48               # 메시지 하나의 블록 한도(50)보다 조�
 
 def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     """본문 텍스트를 슬랙 블록으로 바꾼다. (알림용 대체 텍스트, 메시지별 블록 목록).
-    첫 줄 제목은 header 블록(크고 굵은 글씨) + 가로줄, 이슈들은 section 블록, 맨 끝 안내(_…_)는 context 블록(작은 회색 글씨).
+    첫 줄 제목은 header 블록(크고 굵은 글씨) + 가로줄, 묶음 제목과 이슈는 각각 section 블록(묶음 사이에 빈 줄),
+    개발자 커뮤니티 줄은 그 이슈 아래 context 블록(작은 글씨), 맨 끝 안내(_…_)는 가로줄 아래 context 블록(작은 회색 글씨).
     일반 마크다운은 글자 크기를 바꿀 수 없어서 제목을 돋보이게 하려면 블록이 필요하다."""
     paras = [p for p in text.split("\n\n") if p.strip()]
     title = re.sub(r"\*", "", paras[0]).strip() if paras else ""
@@ -245,23 +247,20 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     body = paras[1:-1] if footer else paras[1:]
     blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
     sec = lambda t: {"type": "section", "text": {"type": "mrkdwn", "text": t}}
-    cur = ""
-    for p in body:                                   # 이슈 문단을 글자 한도 안에서 묶어 section 블록으로
-        if p in (HOT2_HEADING, HOT1_HEADING):        # 묶음 제목은 따로 블록으로(앞 묶음 뒤에는 가로줄): 두 묶음이 확실히 갈라 보이게
-            if cur:
-                blocks.append(sec(cur))
-                cur = ""
+    for p in body:
+        if p in (HOT2_HEADING, HOT1_HEADING):        # 묶음 제목: 앞 묶음이 있으면 빈 줄 하나(모바일에서는 가로줄이 잘 안 보여서)
             if len(blocks) > 2:
-                blocks.append({"type": "divider"})
+                blocks.append(sec(SPACER))
             blocks.append(sec(p))
-        elif cur and len(cur) + 2 + len(p) > SECTION_MAX_CHARS:
-            blocks.append(sec(cur))
-            cur = p
-        else:
-            cur = f"{cur}\n\n{p}" if cur else p
-    if cur:
-        blocks.append(sec(cur))
+            continue
+        lines = p.split("\n")                        # 이슈 하나 = section 하나. 개발자 커뮤니티 줄은 그 아래 작은 글씨(context)로
+        main = [l for l in lines if not l.startswith(COMMUNITY_MARK)]
+        community = [l for l in lines if l.startswith(COMMUNITY_MARK)]
+        blocks.append(sec("\n".join(main)[:SECTION_MAX_CHARS]))
+        for l in community:
+            blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": l}]})
     if footer:
+        blocks.append({"type": "divider"})          # 맨 아래 안내(※)는 가로줄로 나눈다
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": line} for line in footer.strip().split("\n")]})
     messages = [blocks[i:i + MAX_BLOCKS] for i in range(0, len(blocks), MAX_BLOCKS)]
     return title, messages

@@ -221,7 +221,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm, monkeypatch):
     first, second, third = block.split("\n")
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
     assert second in ("   <https://x/1|요약문>", "   <https://x/8|요약문>")                                    # 요약 문장이 언론 기사 링크
-    assert third == ">💬 *개발자 커뮤니티* · <https://x/2|Google, AI 에이전트의 Workspace 접근에 MCP 의무>"      # GeekNews 글은 커뮤니티 링크로
+    assert third == "💬 개발자 커뮤니티 · <https://x/2|Google, AI 에이전트의 Workspace 접근에 MCP 의무>"      # GeekNews 글은 커뮤니티 링크로
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
 
 
@@ -346,8 +346,8 @@ def test_post_uses_a_large_header_block_divider_sections_and_a_small_footer():
     assert fallback == "🔥 12월 4일(금)~7일(월) · 뜨거운 감자" and len(messages) == 1
     b = messages[0]
     assert b[0] == {"type": "header", "text": {"type": "plain_text", "text": "🔥 12월 4일(금)~7일(월) · 뜨거운 감자", "emoji": True}}
-    assert b[1]["type"] == "divider" and b[2]["type"] == "section" and "1. *제목1*" in b[2]["text"]["text"] and "2. *제목2*" in b[2]["text"]["text"]
-    assert b[-1]["type"] == "context" and "봇에게" in b[-1]["elements"][0]["text"]
+    assert b[1]["type"] == "divider" and b[2]["text"]["text"].startswith("1. *제목1*") and b[3]["text"]["text"].startswith("2. *제목2*")   # 이슈마다 section
+    assert b[-2]["type"] == "divider" and b[-1]["type"] == "context" and "봇에게" in b[-1]["elements"][0]["text"]   # 안내는 가로줄 아래
     long_text = "🔥 *제목*\n\n" + "\n\n".join(f"{i}. *이슈{i}*\n   " + "가" * 400 for i in range(1, 21)) + "\n\n_끝_"
     _, msgs = digest.to_blocks(long_text)
     secs = [blk for m in msgs for blk in m if blk["type"] == "section"]
@@ -502,7 +502,7 @@ def test_geeknews_is_not_a_source_but_a_community_link(fake_llm):
     assert "1. *" not in text                                         # 언론 2곳 + GeekNews = 2곳
     three = two_press + [m("c", "디지털투데이")]
     text, used = digest.period_message(three, emb, {x["url"] for x in three}, DAY)
-    assert "1. *" in text and ">💬 *개발자 커뮤니티* · <https://x/g|오픈AI 스카이다이브 g>" in text
+    assert "1. *" in text and "💬 개발자 커뮤니티 · <https://x/g|오픈AI 스카이다이브 g>" in text
     assert "https://x/g" in used
 
 
@@ -541,12 +541,12 @@ def test_no_big_issue_keeps_the_plain_list(fake_llm):
     assert "🔥🔥" not in text and "*🔥 뜨거운 감자*" in text
 
 
-def test_group_headings_become_their_own_blocks_with_a_divider_between():
-    text = ("*12월 15일 화요일*\n\n" + digest.HOT2_HEADING + "\n\n1. *가*\n   <https://x/1|요약>\n>💬 *개발자 커뮤니티* · <https://x/g|글>\n\n"
+def test_group_headings_issues_community_and_footer_blocks():
+    text = ("*12월 15일 화요일*\n\n" + digest.HOT2_HEADING + "\n\n1. *가*\n   <https://x/1|요약>\n💬 개발자 커뮤니티 · <https://x/g|글>\n\n"
             + digest.HOT1_HEADING + "\n\n1. *나*\n   요약\n\n2. *다*\n   요약\n\n" + digest.FOOTER)
     title, (b,) = digest.to_blocks(text)
-    kinds = [x["type"] for x in b]
     assert title == "12월 15일 화요일"
-    assert kinds == ["header", "divider", "section", "section", "divider", "section", "section", "context"]
-    texts = [x["text"]["text"] for x in b if x["type"] == "section"]
-    assert texts[0] == digest.HOT2_HEADING and texts[2] == digest.HOT1_HEADING and texts[3].startswith("1. *나*") and "2. *다*" in texts[3]
+    assert [x["type"] for x in b] == ["header", "divider", "section", "section", "context", "section", "section", "section", "section", "divider", "context"]
+    t = lambda x: x["text"]["text"] if x["type"] == "section" else x["elements"][0]["text"]
+    assert [t(x) for x in b[2:9]] == [digest.HOT2_HEADING, "1. *가*\n   <https://x/1|요약>", "💬 개발자 커뮤니티 · <https://x/g|글>",
+                                     digest.SPACER, digest.HOT1_HEADING, "1. *나*\n   요약", "2. *다*\n   요약"]   # 묶음 사이 빈 줄, 커뮤니티는 작은 글씨
