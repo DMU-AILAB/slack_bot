@@ -396,21 +396,22 @@ def test_same_event_answer_parsing(monkeypatch):
 
 
 def test_sources_are_counted_from_new_articles_only_and_earlier_articles_only_add_the_carry_mark(fake_llm):
-    """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 3곳 이상이어야 올리고, 같은 사건의 앞선 기사가 2건 이상이면 🔄.
+    """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 3곳 이상이어야 올리고, 앞선 기사도 매체 3곳 이상이었으면 🔄(지난 게시에 실렸는지는 보지 않음).
     앞선 기사의 매체로 수를 채워 '뜨거운 감자'가 되지 않는다."""
     m = lambda u, s, e: {"title": f"오픈AI 새 모델 발표 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": e, "summary": "요약"}
     metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "GeekNews", 500),       # 직전 정리 이전 기사
              m("d", "데이터넷", 1100), m("e", "AI포스트", 1200), m("f", "IT조선", 1300)]          # 새 기사
     emb = np.array([[1, 0, 0]] * 6, dtype=float) + np.arange(6)[:, None] * 0.001
     text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "* 🔄\n" in text and text.count("1. *") == 1
+    assert "* 🔄\n" in text and text.count("1. *") == 1 and text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)   # 앞선 매체 3곳(a, b, c) + 새 매체 3곳
     assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e", "https://x/f"}   # 링크·기록은 새 기사만
     text, _ = digest.period_message(metas, emb, {"https://x/d", "https://x/e"}, DAY)
     assert "1. *" not in text                                     # 새 매체 2곳 + 앞선 매체 3곳: 올리지 않음
-    text, _ = digest.period_message(metas[2:], emb[2:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "1. *" in text and "🔄" not in text                    # 앞선 기사 1건(c)뿐: 올리되 표시 없음(CARRY_MIN_EARLIER=2)
     text, _ = digest.period_message(metas[1:], emb[1:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
-    assert "* 🔄\n" in text and text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)   # 2건(b, c)이면 🔄, 설명은 맨 아래 안내 윗줄
+    assert "1. *" in text and "🔄" not in text                    # 앞선 기사 매체 2곳(b, c)뿐: 올리되 표시 없음
+    two_from_one = [m("a2", "AI TIMES", 600)] + metas[:1] + metas[3:]
+    text, _ = digest.period_message(two_from_one, emb[:5], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "🔄" not in text                                         # 앞선 기사 2건이어도 같은 매체(AI TIMES)면 1곳
     fresh_only = metas[3:]
     text, _ = digest.period_message(fresh_only, emb[3:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
     assert "1. *" in text and "🔄" not in text                    # 앞선 기사가 없으면 표시 없음

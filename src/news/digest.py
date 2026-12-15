@@ -1,6 +1,6 @@
 """정기 소식 게시: 평일 아침 한 번, 직전 게시 이후 새로 들어온 기사를 정리해 소식 채널에 올린다.
 
-- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 3곳 이상이 새로 다룬 이슈만(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어 2건 이상이면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
+- 본문은 '뜨거운 감자' 하나: 같은 사건을 서로 다른 매체 3곳 이상이 새로 다룬 이슈만(매체 수는 새 기사만으로 센다. 직전 정리 이전 24시간 기사는 함께 묶어, 그때도 매체 3곳 이상이었으면 🔄 표시에만 쓴다)(확실한 것만 보여 주므로 날마다 개수가 다르다), 함께 다룬 매체가 많은 순(매체 수 → 기사 수 → 최신)으로 최대 10개(config.DIGEST_MAX_ISSUES)
   번호를 붙여 모델이 요약한다. 겹친 이슈가 없는 날은 없다고 알린다(1건짜리로 채워 '뜨겁다'는 뜻을 흐리지 않는다).
   기사 수·매체 수는 센 값이며 객관적 중요도가 아니다.
 - 나머지 기사는 올리지 않는다(스레드도 없음). 주말이 끼면 200건 가까이 되어 목록으로는 읽히지 않기 때문이다.
@@ -34,7 +34,9 @@ MIN_SOURCES = cl.MIN_SOURCES  # '뜨거운 감자'로 보는 최소 매체 수(�
 MAX_LOOKBACK_H = 80          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 09:20 → 월요일 09:20이 72시간, 늦게 따라잡는 게시 2시간 + 여유)
 RETRY_SEC = 600
 CARRY_HOURS = 24             # 직전 정리 이전 이만큼의 기사도 함께 묶는다: 같은 사건의 앞선 기사가 있으면 🔄(이어지는 이슈)로 표시
-CARRY_MIN_EARLIER = 2        # 🔄는 같은 사건의 앞선 기사가 이만큼 이상일 때만(1건은 우연히 비슷한 기사일 수 있어서). 매체 수·게시 여부와는 무관
+# 🔄는 앞선 기간에도 '뜨거운 감자' 기준(매체 MIN_SOURCES곳 이상)을 넘었던 사건에만. 지난 게시에 실제로 실렸는지는 보지 않는다
+# (평일 하루에도 기준을 넘는 이슈가 10개를 넘을 수 있어 게시된 것만으로 한정하면 빠진다)
+CARRY_MIN_EARLIER_SOURCES = MIN_SOURCES
 
 
 # ---------------------------------------------------------------- 상태 (중복 게시 방지)
@@ -105,7 +107,7 @@ def collect(since_epoch: int, until_epoch: int) -> tuple[list[dict], np.ndarray 
 # ---------------------------------------------------------------- 메시지 만들기
 FOOTER = "_※ 그 밖의 기사는 봇에게 DM으로 물어보세요. (예: `이번 주 엔비디아 소식`, `긱뉴스 최근 기사`)_"
 CARRY_MARK = "🔄"
-CARRY_NOTE = f"_※ {CARRY_MARK} 표시: 지난 정리에 이어 보도가 계속되는 이슈_"
+CARRY_NOTE = f"_※ {CARRY_MARK} 표시: 지난 정리 기간에도 여러 매체가 다뤘고 오늘도 이어지는 이슈_"
 
 
 def title_date(day, since_epoch: float | None) -> str:
@@ -141,7 +143,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         used += [context[i]["url"] for i in new_members]
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
         # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 앞선 기사(CARRY_HOURS)는 함께 묶기만 하고
-        # 매체 수에는 넣지 않는다(2026-12-15): 새 기사만으로 매체 MIN_SOURCES곳 이상이어야 올리고, 앞선 기사가 CARRY_MIN_EARLIER건 이상이면 🔄.
+        # 매체 수에는 넣지 않는다(2026-12-15): 새 기사만으로 매체 MIN_SOURCES곳 이상이어야 올리고, 앞선 기사도 매체 MIN_SOURCES곳 이상이었으면 🔄.
         parts, n = cl.event_clusters(members, context, emb, judge, calls_left)
         calls_left -= n
         for p in parts:
@@ -150,6 +152,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
                 continue                                # 이 갈래에는 새 기사가 없다
             fresh_all = [i for i in p.members if is_new(i)]
             p.earlier = len(p.members) - len(fresh_all)
+            p.earlier_sources = len({context[i].get("source_name", "") for i in p.members if not is_new(i)})
             p.n_sources = len({context[i].get("source_name", "") for i in fresh_all})   # 매체 수·기사 수·순위는 새 기사만으로
             p.n_articles = len(fresh_all)
             p.newest_epoch = max(int(context[i].get("published_epoch", 0)) for i in fresh_all)
@@ -165,7 +168,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     hot = [c for c in clusters if c.n_sources >= MIN_SOURCES and has_ai(c)][:config.DIGEST_MAX_ISSUES]
 
     blocks, _ = flow.render_issues(hot, context, digest=True)
-    carried = lambda c: c.earlier >= CARRY_MIN_EARLIER
+    carried = lambda c: c.earlier_sources >= CARRY_MIN_EARLIER_SOURCES
     for k, c in enumerate(hot):
         if carried(c):
             head, _, rest = blocks[k].partition("\n")    # 앞선 정리에서도 다룬 이슈: 제목 옆에 🔄
