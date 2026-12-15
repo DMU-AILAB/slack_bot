@@ -4,6 +4,7 @@ from datetime import date, datetime
 import pytest
 
 from src import config, control
+from src.common import posting
 from src.common.text import KST
 from src.contest import notice
 from src.sources.sheets import ContestRow
@@ -34,7 +35,7 @@ class Client:
 def setup(tmp_data, monkeypatch):
     rows = []
     monkeypatch.setattr(notice, "read_rows", lambda: list(rows))
-    monkeypatch.setattr(notice.slack_history, "find_channel_id", lambda c, name: "C1")
+    monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: "C1")
     monkeypatch.setattr(control, "allows", lambda key: True)
     return rows
 

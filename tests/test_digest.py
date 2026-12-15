@@ -21,18 +21,25 @@ def at(day, h, m=0):
     return datetime(2026, 12, day, h, m, tzinfo=KST)       # 2026-12-01 화, 12-05 토
 
 
-def test_due_jobs_follow_schedule_on_weekdays_only():
-    assert digest.due_jobs(at(1, 8, 50), set()) == []                      # 예정 시각 전
-    assert digest.due_jobs(at(1, 9, 0), set()) == ["morning"]
-    assert digest.due_jobs(at(1, 9, 20), {"morning"}) == []                # 이미 함
-    assert digest.due_jobs(at(1, 13, 25), set()) == [] and digest.due_jobs(at(1, 18, 35), set()) == []     # 하루 한 번(아침)만
-    assert digest.due_jobs(at(5, 9, 30), set()) == []                      # 토요일은 하지 않음
-    assert [k for k, *_ in config.DIGEST_SLOTS] == ["morning"]
+def test_due_on_weekdays_from_nine_once_a_day():
+    none = {"days": []}
+    assert not digest.due(at(1, 8, 50), none)                               # 예정 시각 전
+    assert digest.due(at(1, 9, 0), none)
+    assert not digest.due(at(1, 9, 20), {"days": ["2026-12-01"]})          # 이미 함
+    assert not digest.due(at(1, 13, 25), none)                              # 하루 한 번(아침)만
+    assert not digest.due(at(5, 9, 30), none)                               # 토요일은 하지 않음
 
 
-def test_due_jobs_catch_up_but_not_too_late():
-    assert digest.due_jobs(at(1, 10, 59), set()) == ["morning"]            # 09:00 + 120분 안(늦게 켜진 경우 따라잡기)
-    assert digest.due_jobs(at(1, 11, 1), set()) == []                     # 허용 시간 지남
+def test_due_catches_up_but_not_too_late():
+    assert digest.due(at(1, 10, 59), {"days": []})                          # 09:00 + 120분 안(늦게 켜진 경우 따라잡기)
+    assert not digest.due(at(1, 11, 1), {"days": []})                       # 허용 시간 지남
+
+
+def test_old_state_format_is_migrated(tmp_data):
+    from src.common.files import write_json
+    write_json(digest._state_path(), {"done": {"2026-12-14": ["morning"]}, "posted_urls": ["u"], "last_headline_epoch": 5})
+    st = digest.load_state()
+    assert st["days"] == ["2026-12-14"] and "done" not in st and st["posted_urls"] == ["u"]
 
 
 def _ctx():
@@ -92,13 +99,13 @@ def test_follow_up_single_is_not_summarized(fake_llm):
 
 
 def test_window_is_the_previous_weekday_morning():
-    assert digest.previous_slot_time("morning", at(2, 9, 0)) == at(1, 9, 0)                             # 수요일 아침 → 화요일 아침
+    assert digest.previous_post_time(at(2, 9, 0)) == at(1, 9, 0)                             # 수요일 아침 → 화요일 아침
     mon = datetime(2026, 11, 30, 9, 0, tzinfo=KST)
-    assert digest.previous_slot_time("morning", mon) == datetime(2026, 11, 27, 9, 0, tzinfo=KST)         # 월요일 아침 → 금요일 아침(주말 포함)
+    assert digest.previous_post_time(mon) == datetime(2026, 11, 27, 9, 0, tzinfo=KST)         # 월요일 아침 → 금요일 아침(주말 포함)
 
 
 def test_build_counts_only_articles_after_the_previous_post_as_new(fake_llm, monkeypatch):
-    """화요일 아침 정리: 월요일 아침 정리(09:20) 이전 기사는 게시 기록이 없어도 새 기사가 아니다."""
+    """화요일 아침 정리: 월요일 아침 정리(09:00) 이전 기사는 게시 기록이 없어도 새 기사가 아니다."""
     mk = lambda i, d, h, m: {"title": f"AI 기사 {i}", "url": f"https://x/{i}", "source_name": "AI TIMES",
                              "published_epoch": int(at(d, h, m).timestamp()), "summary": ""}
     metas = [{**mk(0, 1, 8, 0), "published_epoch": int(datetime(2026, 11, 30, 8, 0, tzinfo=KST).timestamp())},   # 11/30 08:00: 전날 아침 정리 이전
@@ -107,10 +114,10 @@ def test_build_counts_only_articles_after_the_previous_post_as_new(fake_llm, mon
         sel = [m for m in metas if s <= m["published_epoch"] <= u]
         return sel, np.eye(len(sel))
     monkeypatch.setattr(digest, "collect", fake_collect)
-    text, used = digest.build("morning", at(2, 9, 20), {})
+    text, used = digest.build(at(2, 9, 20), {})
     assert set(used) == {"https://x/1", "https://x/2"}                         # 전날 아침(12/01 09:20) 이전 기사(x/0)는 제외
     # 어제 정리가 실제로 게시됐다면(마지막 게시 12/01 09:22) 그 이후만, 건너뛰었다면(마지막 게시가 더 오래전) 그때부터 따라잡는다
-    _, used2 = digest.build("morning", at(2, 9, 20), {"last_headline_epoch": int(datetime(2026, 11, 30, 7, 0, tzinfo=KST).timestamp()), "posted_urls": []})
+    _, used2 = digest.build(at(2, 9, 20), {"last_headline_epoch": int(datetime(2026, 11, 30, 7, 0, tzinfo=KST).timestamp()), "posted_urls": []})
     assert set(used2) == {"https://x/0", "https://x/1", "https://x/2"}
 
 
@@ -128,14 +135,6 @@ def test_a_day_without_overlapping_issues_says_so(fake_llm):
     assert "— 설명" not in text and "https://x/" not in text and text.endswith(digest.FOOTER)            # 기사 목록 없이 안내만
 
 
-def test_message_does_not_look_like_an_article_message(fake_llm):
-    """봇이 올린 글을 봇의 슬랙 수집 파서가 기사로 오인하면 안 된다."""
-    from src.sources import slack_history as sh
-    metas, emb = _ctx()
-    text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/4"}, DAY)
-    assert sh.parse_news_message({"text": text, "ts": "1"}) is None
-
-
 def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fake_llm, monkeypatch):
     metas, emb = _ctx()
     now = at(1, 9, 20)
@@ -145,16 +144,16 @@ def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fak
     monkeypatch.setattr(digest, "collect", lambda s, u: (metas, emb))
     monkeypatch.setattr(digest, "post", lambda client, text, start=0: posted.append(text))
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
-    assert digest.run_job("morning", object(), now=now)
+    assert digest.run_job(object(), now=now)
     st = digest.load_state()
-    assert st["done"]["2026-12-01"] == ["morning"] and st["last_headline_epoch"] == int(now.timestamp())
+    assert st["days"] == ["2026-12-01"] and st["last_headline_epoch"] == int(now.timestamp())
     assert {"https://x/1", "https://x/4"} <= set(st["posted_urls"])
-    assert digest.due_jobs(now, {"morning"}) == []
+    assert not digest.due(now)
     before = digest.load_state()
-    digest.run_job("morning", None, do_post=False, now=at(1, 9, 30))        # 미리보기는 게시도 상태 변경도 하지 않음
+    digest.run_job(None, do_post=False, now=at(1, 9, 30))        # 미리보기는 게시도 상태 변경도 하지 않음
     assert len(posted) == 1 and digest.load_state() == before
     # 같은 기사를 다시 올리지 않는다
-    assert digest.run_job("morning", object(), now=at(1, 9, 40)) is None and len(posted) == 1
+    assert digest.run_job(object(), now=at(1, 9, 40)) is None and len(posted) == 1
 
 
 def test_cluster_summary_drops_repeated_format_lines(monkeypatch):
@@ -391,6 +390,10 @@ def test_model_check_is_skipped_when_merge_cannot_reach_the_threshold_and_respec
     assert n == 0 and asked == []                                         # 어떻게 합쳐도 매체 2곳(A, B)뿐 → 묻지 않음
     parts, n = cl.merge_same_events([[0, 2], [3], [4]], metas, emb, judge, 3, 1)
     assert n == 1 and len(parts) == 3                                     # 한도 1회에서 멈춤, '다름'이면 그대로
+    asked.clear()
+    only_new = lambda ms: len({metas[i]["source_name"] for i in ms if i != 4})   # 4번(D)은 앞선 기사·커뮤니티 글이라 세지 않음
+    parts, n = cl.merge_same_events([[0, 2], [3], [4]], metas, emb, judge, 4, 10, count=only_new)
+    assert n == 0 and asked == []                                         # 정기 게시 기준(새 언론 4곳)에 닿을 수 없으면 묻지 않음(한도 아낌)
 
 
 def test_same_event_answer_parsing(monkeypatch):
@@ -458,8 +461,8 @@ def test_not_in_channel_is_found_before_the_slow_summary(tmp_data, monkeypatch):
     monkeypatch.setattr(digest, "build", lambda *a, **k: built.append(1) or ("x", []))
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: built.append("refresh") or (True, "ok"))
     with pytest.raises(digest.NotInChannel):
-        digest.run_job("morning", _Client(member=False), now=at(1, 9, 20))
-    assert built == [] and digest.load_state().get("done", {}) == {}
+        digest.run_job(_Client(member=False), now=at(1, 9, 20))
+    assert built == [] and digest.load_state()["days"] == []
 
 
 def test_failed_post_is_retried_without_rebuilding_and_continues_after_sent_parts(tmp_data, monkeypatch):
@@ -471,12 +474,12 @@ def test_failed_post_is_retried_without_rebuilding_and_continues_after_sent_part
     monkeypatch.setattr(digest, "to_blocks", lambda text: ("제목", [[{"n": 1}], [{"n": 2}]]))   # 두 메시지로 나뉘는 긴 글
     c = _Client(fail_at=1)                                    # 첫 메시지는 올라가고 둘째에서 실패
     with pytest.raises(digest.PostFailed):
-        digest.run_job("morning", c, now=at(1, 9, 20))
-    assert len(c.sent) == 1 and "morning" not in digest.load_state().get("done", {}).get("2026-12-01", [])
-    assert digest.run_job("morning", c, now=at(1, 9, 30))     # 재시도: 다시 만들지 않고 둘째 메시지부터
+        digest.run_job(c, now=at(1, 9, 20))
+    assert len(c.sent) == 1 and digest.load_state()["days"] == []
+    assert digest.run_job(c, now=at(1, 9, 30))     # 재시도: 다시 만들지 않고 둘째 메시지부터
     assert builds == [1] and [m["blocks"] for m in c.sent] == [[{"n": 1}], [{"n": 2}]]
     st = digest.load_state()
-    assert st["done"]["2026-12-01"] == ["morning"] and st["posted_urls"] == ["https://x/1"] and digest._pending == {}
+    assert st["days"] == ["2026-12-01"] and st["posted_urls"] == ["https://x/1"] and digest._pending == {}
 
 
 def test_default_threshold_is_four_new_sources(fake_llm, monkeypatch):

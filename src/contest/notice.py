@@ -13,24 +13,22 @@
   python -m src.contest.notice --test-post 2 --channel 봇-테스트   최근 2건을 [TEST] 표시로 그 채널에 올림
 """
 import argparse
-import json
 import logging
 import re
 import threading
 from datetime import date, datetime, timedelta
 
 from src import config, control
+from src.common import posting
+from src.common.files import read_json, write_json
+from src.common.posting import NotInChannel  # noqa: F401  (밖에서 notice.NotInChannel로 잡는다)
 from src.common.text import kst_now
-from src.sources import sheets, slack_history
+from src.sources import sheets
 
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
 LINKAREER = "https://linkareer.com/activity/"
-
-
-class NotInChannel(RuntimeError):
-    """봇이 공모전 채널에 없거나 채널을 찾지 못해 올릴 수 없다."""
 
 
 # ---------------------------------------------------------------- 상태
@@ -40,18 +38,12 @@ def _state_path():
 
 def load_state() -> dict | None:
     """없으면 None(처음 실행)."""
-    try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return read_json(_state_path())
 
 
 def save_state(st: dict) -> None:
     st["posted"] = st.get("posted", [])[-2000:]
-    _state_path().parent.mkdir(parents=True, exist_ok=True)
-    tmp = _state_path().with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(_state_path())
+    write_json(_state_path(), st)
 
 
 # ---------------------------------------------------------------- 고르기
@@ -129,17 +121,7 @@ def build_message(r: sheets.ContestRow, today: date, test: bool = False) -> dict
 
 # ---------------------------------------------------------------- 게시
 def channel_for(client, name: str) -> str:
-    cid = slack_history.find_channel_id(client, name)
-    if not cid:
-        raise NotInChannel(f"채널 '{name}'를 찾지 못했습니다(채널 이름·봇 초대 확인)")
-    try:
-        ch = client.conversations_info(channel=cid)["channel"]
-    except Exception as e:                      # 확인 자체가 안 되면 게시 단계에 맡긴다
-        log.warning("공모전 게시 사전 확인 실패(게시 단계에서 다시 확인): %s", e)
-        return cid
-    if ch.get("is_member") is False:
-        raise NotInChannel(f"봇이 채널 '{name}'에 없습니다. 채널에서 /invite 로 봇을 초대하세요")
-    return cid
+    return posting.channel_for(client, name, "공모전 게시")
 
 
 def post(client, cid: str, r: sheets.ContestRow, today: date, test: bool = False) -> None:
@@ -152,11 +134,7 @@ def read_rows() -> list[sheets.ContestRow]:
 
 
 def due(now: datetime) -> bool:
-    """오늘이 올리는 요일이고, 올리는 시각 이후 CONTEST_LATE_MIN 안인가."""
-    if now.weekday() not in config.CONTEST_WEEKDAYS:
-        return False
-    at = now.replace(hour=config.CONTEST_POST_AT[0], minute=config.CONTEST_POST_AT[1], second=0, microsecond=0)
-    return at <= now <= at + timedelta(minutes=config.CONTEST_LATE_MIN)
+    return posting.in_window(now, config.CONTEST_POST_AT, config.CONTEST_WEEKDAYS, config.CONTEST_LATE_MIN)
 
 
 def check_and_post(client, now: datetime | None = None) -> int:

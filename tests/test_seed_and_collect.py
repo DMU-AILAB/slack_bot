@@ -59,15 +59,14 @@ def test_seed_is_idempotent_and_dates_are_today():
     assert "전송일 : *26/11/21*" in texts and "26/11/13" not in texts
 
 
-def test_collect_notices_and_news_through_pagination():
+def test_find_channel_and_read_history_through_pagination():
     c = FakeSlack(page=2)
     seed.seed(c, "봇-테스트", TODAY)
     cid = sh.find_channel_id(c, "봇-테스트")
     assert cid == "C1" and sh.find_channel_id(c, "nope") is None
-    arts, last = sh.collect_news(c, cid, 0)
-    assert {a.source_name for a in arts} == {"GeekNews", "AI TIMES"}     # 코딩 알림·시스템·기타 메시지는 기사로 읽지 않음
-    # 증분 수집: 마지막 ts 이후에는 새 메시지가 없다
-    assert sh.collect_news(c, cid, last)[0] == []
+    msgs = list(sh.fetch_history(c, cid, 0))
+    assert len(msgs) == len(c.store["C1"]) > 2                               # 페이지(2건)를 넘어 끝까지 읽음
+    assert list(sh.fetch_history(c, cid, max(float(m["ts"]) for m in msgs))) == []   # 마지막 ts 이후는 없음
 
 
 def test_channel_name_overrides(monkeypatch):

@@ -1,4 +1,4 @@
-"""정기 소식 게시를 손으로 실행/미리보기.  python news_digest.py --job morning [--post] [--test] [--no-refresh]
+"""정기 소식 게시를 손으로 실행/미리보기.  python news_digest.py [--post] [--test] [--no-refresh] [--at "YYYY-MM-DD HH:MM"]
 
 기본은 미리보기(슬랙에 쓰지 않고 상태도 바꾸지 않음). --post 를 주면 소식 채널에 실제로 올리고 '했음'으로 기록한다.
 --test: 테스트 채널·data-test 로 실행(운영 채널은 건드리지 않음).
@@ -17,10 +17,10 @@ from src.news import digest
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--job", required=True, choices=[k for k, *_ in config.DIGEST_SLOTS])
+    ap.add_argument("--job", help=argparse.SUPPRESS)          # 예전 사용법(--job morning) 호환: 무시한다
     ap.add_argument("--post", action="store_true", help="소식 채널에 실제로 게시")
     ap.add_argument("--no-refresh", action="store_true", help="슬랙·시트를 다시 읽지 않고 현재 인덱스로")
-    ap.add_argument("--at", help="이 시각(KST, 예: '2026-11-27 18:30')에 실행한 것으로 미리보기. --post와 함께 쓸 수 없음")
+    ap.add_argument("--at", help="이 시각(KST, 예: '2026-11-27 09:00')에 실행한 것으로 미리보기. --post와 함께 쓸 수 없음")
     args = ap.parse_args()
     if args.at and args.post:
         ap.error("--at은 미리보기 전용입니다(--post와 함께 쓸 수 없음)")
@@ -37,7 +37,7 @@ def main() -> int:
         from datetime import datetime
         from src.common.text import KST
         now = datetime.strptime(args.at, "%Y-%m-%d %H:%M").replace(tzinfo=KST)
-    text = digest.run_job(args.job, client, do_post=args.post, refresh=not args.no_refresh, now=now,
+    text = digest.run_job(client, do_post=args.post, refresh=not args.no_refresh, now=now,
                           schedule_only=bool(args.at))
     if args.post:
         print("✅ 게시했습니다." if text else "게시할 새 기사가 없어 건너뛰었습니다.")

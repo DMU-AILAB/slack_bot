@@ -57,10 +57,6 @@ def channel_id(key: str) -> str | None:
     return _channel_ids[key]
 
 
-def _oldest(key: str, backfill_days: int) -> str:
-    return state.slack_last_ts(key) or str((kst_now() - timedelta(days=backfill_days)).timestamp())
-
-
 # ---------------------------------------------------------------- 공모전
 def contest_docs(row: sheets.ContestRow, detail: dict | None) -> list[tuple[str, str, dict]]:
     detail = detail or {}
@@ -176,21 +172,6 @@ def index_news() -> str:
 
     feed_n = _merge_feed(recs, feeds.load_items()) if config.FEED_POLL_ENABLED else 0   # 봇이 직접 읽은 RSS(켰을 때만)
 
-    cid, slack_n = (channel_id("news") if config.SLACK_NEWS_HISTORY else None), 0
-    if cid:
-        arts, last = slack_history.collect_news(slack_client(), cid, _oldest("news", config.SLACK_BACKFILL_DAYS))
-        for a in arts:
-            k = _news_key(a.url)
-            prev = recs.get(k, {})
-            recs[k] = {
-                "title": a.title or prev.get("title", ""), "url": a.url, "summary": a.summary or prev.get("summary", ""),
-                "source_name": a.source_name,
-                "published_epoch": prev.get("published_epoch") or a.published_epoch,
-                "truncated": a.truncated, "topic_id": a.topic_id,
-            }
-        slack_n = len(arts)
-        state.set_slack_last_ts("news", last)
-
     docs = []
     for k, r in recs.items():
         if not r["title"]:
@@ -206,7 +187,7 @@ def index_news() -> str:
             "body_fetched": False,
         }))
     changed, total = upsert_changed("news", docs)
-    return f"소식 {len(recs)}건(슬랙 {slack_n}건, RSS로 추가 {feed_n}건), 문서 {total}개 중 {changed}개 갱신"
+    return f"소식 {len(recs)}건(RSS로 추가 {feed_n}건), 문서 {total}개 중 {changed}개 갱신"
 
 
 # ---------------------------------------------------------------- 진입점
@@ -275,4 +256,3 @@ def refresh_if_stale(name: str) -> bool:
 def rebuild() -> None:
     reset_all()
     config.STATE_FILE.unlink(missing_ok=True)
-    (config.CACHE_DIR / "coding_index.json").unlink(missing_ok=True)       # 2026-12-08 없앤 코딩 기능의 예전 캐시

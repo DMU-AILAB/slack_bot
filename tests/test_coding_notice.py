@@ -5,6 +5,7 @@ import pytest
 
 from src import config, control
 from src.coding import notice
+from src.common import posting
 from src.common.text import KST
 
 TUE_9 = datetime(2026, 12, 15, 9, 5, tzinfo=KST)
@@ -41,7 +42,7 @@ def hk(tmp_data, monkeypatch):
         return {"ok": True, "marked": kw["items"], "notfound": []}
 
     monkeypatch.setattr(notice, "hook", hook)
-    monkeypatch.setattr(notice.slack_history, "find_channel_id", lambda c, name: "C1")
+    monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: "C1")
     monkeypatch.setattr(control, "allows", lambda key: True)
     monkeypatch.setattr(notice, "_off_logged", None)
     return h

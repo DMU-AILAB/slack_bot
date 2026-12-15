@@ -14,6 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from src import config
+from src.common.files import write_json
 from src.common.text import KST, norm_text
 
 log = logging.getLogger(__name__)
@@ -40,9 +41,7 @@ def cache_get(kind: str, key: str, max_age_hours: float | None = None):
 
 
 def cache_put(kind: str, key: str, value) -> None:
-    p = cache_path(kind, key)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    write_json(cache_path(kind, key), value)
 
 
 # ---------------------------------------------------------------- 안전한 요청

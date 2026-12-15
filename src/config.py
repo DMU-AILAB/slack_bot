@@ -79,10 +79,8 @@ DIGEST_EVENT_CHECK = (env("DIGEST_EVENT_CHECK", "true") or "true").lower() == "t
 EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or "qwen3:1.7b"
 DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 한 번 게시할 때 모델 확인 최대 횟수(NAS 시간 상한)
 SUMMARY_ARTICLES_PER_CLUSTER = 4
-SLACK_BACKFILL_DAYS = 14
 # 봇은 시트만 읽는다(수집은 Apps Script). 아래 직접 읽기는 시트에 없던 예전 방식이라 기본으로 끈다.
 TRACE_BACKGROUND = (env("TRACE_BACKGROUND", "false") or "false").lower() == "true"   # 백그라운드 작업의 모델 호출도 LangSmith에 추적(기본: 사용자 질문만)
-SLACK_NEWS_HISTORY = (env("SLACK_NEWS_HISTORY", "false") or "false").lower() == "true"   # 뉴스 채널 기록에서 기사 읽기(예전: 수집 스크립트가 채널에 기사를 올리던 때)
 NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
 NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)
 
@@ -124,7 +122,7 @@ CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,
 # CPU만 있는 파이에서는 한 번에 수 분 동안 모델을 붙잡아 그동안 들어온 질문이 기다리므로 끈다(deploy/env.pi.example).
 NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
-DIGEST_SLOTS = [("morning", "🌅 아침", 9, 0)]   # (키, 라벨, 시, 분). 하루 한 번 평일 09:00(2026-12-15: 공모전·코딩과 같은 시각). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
+DIGEST_POST_AT = (9, 0)                                     # 평일 이 시각에 하루 한 번(2026-12-15: 공모전·코딩과 같은 09시). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
 DIGEST_MIN_SOURCES = env_int("DIGEST_MIN_SOURCES", 4)   # '뜨거운 감자' 기준: 새 기사를 쓴 서로 다른 매체 수(2026-12-15 3→4. 3곳이면 평일에도 10개를 넘는 날이 잦았다)
 DIGEST_BIG_MIN_SOURCES = env_int("DIGEST_BIG_MIN_SOURCES", 5)        # '엄청 뜨거운 감자'(대형 이슈) 기준: 새 기사를 쓴 서로 다른 언론 수

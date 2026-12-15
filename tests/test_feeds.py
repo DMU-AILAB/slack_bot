@@ -173,16 +173,16 @@ def test_digest_reads_only_the_sheet_unless_bot_rss_is_turned_on(tmp_data, monke
     monkeypatch.setattr(digest.feeds, "poll_once", lambda **kw: seen.append(kw) or {})
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
     monkeypatch.setattr(digest, "collect", lambda s, u: ([], None))
-    digest.run_job("morning", None, do_post=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
+    digest.run_job(None, do_post=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
     assert seen == []
     monkeypatch.setattr(config, "FEED_POLL_ENABLED", True)
     monkeypatch.setattr(digest.feeds, "poll_once", lambda **kw: seen.append(kw) or {})
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
     monkeypatch.setattr(digest, "collect", lambda s, u: ([], None))
-    digest.run_job("morning", None, do_post=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
+    digest.run_job(None, do_post=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
     assert seen == [{"force": True}]
     seen.clear()
-    digest.run_job("morning", None, do_post=False, refresh=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
+    digest.run_job(None, do_post=False, refresh=False, now=datetime(2026, 12, 2, 9, 20, tzinfo=KST))
     assert seen == []                                                                              # --no-refresh면 읽지 않음
 
 

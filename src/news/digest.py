@@ -9,17 +9,18 @@
 - 이슈 묶기·순위(src/news/cluster.py)와 요약(src/news/summary.py)은 질문에 답할 때와 같은 방식을 쓴다.
 - 여러 대에서 중복 게시하지 않도록 기본은 꺼져 있다(config.DIGEST_ENABLED).
 """
-import json
 import logging
 import re
 import threading
 import time
-from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 
 from src import config, control, llm
+from src.common import posting
+from src.common.files import read_json, write_json
+from src.common.posting import NotInChannel
 from src.common.text import KST as day_tz, kst_now
 from src.news import cluster as cl
 from src.news import flow
@@ -53,49 +54,33 @@ def _state_path():
 
 
 def load_state() -> dict:
-    try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"done": {}, "posted_urls": [], "last_headline_epoch": 0}
+    """days: 게시를 마친 날, posted_urls: 다룬 기사, last_headline_epoch: 마지막 게시 시각."""
+    st = read_json(_state_path()) or {}
+    if "done" in st:                                         # 하루 여러 번 게시하던 때의 형식({날짜: [작업...]}) → 날짜 목록
+        st["days"] = sorted(set(st.get("days", [])) | set(st.pop("done")))
+    st.setdefault("days", [])
+    st.setdefault("posted_urls", [])
+    st.setdefault("last_headline_epoch", 0)
+    return st
 
 
 def save_state(st: dict) -> None:
-    days = sorted(st.get("done", {}))[-14:]                      # 오래된 날짜는 정리
-    st["done"] = {d: st["done"][d] for d in days}
-    st["posted_urls"] = st.get("posted_urls", [])[-600:]
-    _state_path().parent.mkdir(parents=True, exist_ok=True)
-    _state_path().write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    st["days"] = sorted(st.get("days", []))[-14:]                # 오래된 날짜는 정리
+    st["posted_urls"] = st.get("posted_urls", [])[-1500:]       # 월요일(금~월)에는 한 번에 600건 가까이 다룬다
+    write_json(_state_path(), st)
 
 
-def _jobs() -> list[tuple[str, str, int, int]]:
-    """(키, 라벨, 시, 분) 시각순."""
-    return sorted(config.DIGEST_SLOTS, key=lambda j: (j[2], j[3]))
+# ---------------------------------------------------------------- 게시 시각
+def due(now: datetime, st: dict | None = None) -> bool:
+    """오늘 올릴 때인가: 평일 DIGEST_POST_AT 이후 DIGEST_LATE_MIN분 안이고 아직 올리지 않았다."""
+    st = st if st is not None else load_state()
+    return (posting.in_window(now, config.DIGEST_POST_AT, config.DIGEST_WEEKDAYS, config.DIGEST_LATE_MIN)
+            and now.date().isoformat() not in st["days"])
 
 
-def previous_slot_time(job: str, now: datetime) -> datetime:
-    """이 작업 바로 앞의 예정 시각. 오전이면 직전 평일의 마지막 정리 시각(월요일 아침은 금요일 오후)."""
-    jobs = _jobs()
-    idx = next(i for i, j in enumerate(jobs) if j[0] == job)
-    if idx > 0:
-        _k, _l, h, m = jobs[idx - 1]
-        return now.replace(hour=h, minute=m, second=0, microsecond=0)
-    _k, _l, h, m = jobs[-1]
-    d = now - timedelta(days=1)
-    while d.weekday() not in config.DIGEST_WEEKDAYS:
-        d -= timedelta(days=1)
-    return d.replace(hour=h, minute=m, second=0, microsecond=0)
-
-
-def due_jobs(now: datetime, done: set[str]) -> list[str]:
-    """지금 해야 할 작업. 평일, 예정 시각 이후 DIGEST_LATE_MIN분 이내, 아직 하지 않은 것만(시각순)."""
-    if now.weekday() not in config.DIGEST_WEEKDAYS:
-        return []
-    out = []
-    for key, _label, h, m in _jobs():
-        at = now.replace(hour=h, minute=m, second=0, microsecond=0)
-        if at <= now <= at + timedelta(minutes=config.DIGEST_LATE_MIN) and key not in done:
-            out.append(key)
-    return out
+def previous_post_time(now: datetime) -> datetime:
+    """직전 게시 예정 시각(월요일이면 금요일)."""
+    return posting.previous_slot(now, config.DIGEST_POST_AT, config.DIGEST_WEEKDAYS)
 
 
 # ---------------------------------------------------------------- 기사 읽기
@@ -153,7 +138,8 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
         # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 앞선 기사(CARRY_HOURS)는 함께 묶기만 하고
         # 매체 수에는 넣지 않는다(2026-12-15): 새 기사만으로 매체 MIN_SOURCES곳 이상이어야 올리고, 앞선 기사가 CARRY_MIN_EARLIER건 이상이면 🔄.
-        parts, n = cl.event_clusters(members, context, emb, judge, calls_left)
+        fresh_sources = lambda ms: len({context[i].get("source_name", "") for i in ms if is_new(i) and press(i)})
+        parts, n = cl.event_clusters(members, context, emb, judge, calls_left, count=fresh_sources, min_sources=MIN_SOURCES)
         calls_left -= n
         for p in parts:
             fresh = [i for i in p.central if is_new(i) and press(i)]
@@ -278,10 +264,6 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     return title, messages
 
 
-class NotInChannel(RuntimeError):
-    """봇이 소식 채널에 없어 게시할 수 없다(2026-12-14: 요약을 28분 만든 뒤에야 not_in_channel로 실패했다)."""
-
-
 class PostFailed(RuntimeError):
     """게시 도중 실패. sent는 이미 올라간 메시지 수(긴 글은 여러 메시지로 나뉜다)."""
     def __init__(self, sent: int, cause: Exception):
@@ -289,26 +271,13 @@ class PostFailed(RuntimeError):
         self.sent = sent
 
 
-# 게시만 실패한 글. 다시 시도할 때 요약을 처음부터 다시 만들지 않고 이것을 올린다(같은 날, 같은 작업만).
-_pending: dict[str, dict] = {}
+# 게시만 실패한 글. 다시 시도할 때 요약을 처음부터 다시 만들지 않고 이것을 올린다(같은 날만).
+_pending: dict = {}
 
 
 def preflight(client) -> None:
-    """요약을 만들기 전에 게시할 수 있는지 확인한다(채널을 찾고, 봇이 들어가 있는지).
-    conversations.info 자체가 실패하면(권한·일시 오류) 막지 않고 게시 단계에 맡긴다."""
-    info_fn = getattr(client, "conversations_info", None)
-    if info_fn is None:
-        return
-    cid = indexer.channel_id("news")
-    if not cid:
-        raise NotInChannel(f"소식 채널 '{config.CHANNEL_NAMES['news']}'를 찾지 못했습니다(채널 이름·봇 초대 확인)")
-    try:
-        ch = info_fn(channel=cid)["channel"]
-    except Exception as e:
-        log.warning("정기 게시 사전 확인 실패(게시 단계에서 다시 확인): %s", e)
-        return
-    if ch.get("is_member") is False:
-        raise NotInChannel(f"봇이 소식 채널 '{config.CHANNEL_NAMES['news']}'에 없습니다. 채널에서 /invite 로 봇을 초대하세요")
+    """요약을 만들기 전에 게시할 수 있는지 확인한다(채널을 찾고, 봇이 들어가 있는지)."""
+    posting.require_member(client, indexer.channel_id("news"), config.CHANNEL_NAMES["news"], "정기 게시")
 
 
 def post(client, text: str, start: int = 0) -> None:
@@ -324,15 +293,12 @@ def post(client, text: str, start: int = 0) -> None:
             raise PostFailed(i, e) from e
 
 
-def build(job: str, now: datetime | None = None, state: dict | None = None) -> tuple[str | None, list[str]]:
-    """작업 이름 → (본문, 소화한 URL들). 읽기 전용(슬랙에 쓰지 않고 상태도 바꾸지 않음)."""
+def build(now: datetime | None = None, state: dict | None = None) -> tuple[str | None, list[str]]:
+    """(본문, 소화한 URL들). 읽기 전용(슬랙에 쓰지 않고 상태도 바꾸지 않음)."""
     now = now or kst_now()
     st = state if state is not None else load_state()
     now_epoch = now.timestamp()
-    label = next((l for k, l, *_ in config.DIGEST_SLOTS if k == job), None)
-    if label is None:
-        raise ValueError(f"알 수 없는 작업: {job}")
-    sched = previous_slot_time(job, now).timestamp()                       # 직전 예정 시각
+    sched = previous_post_time(now).timestamp()                             # 직전 예정 시각
     last = st.get("last_headline_epoch") or 0
     # 직전 정리를 건너뛰었으면(봇이 꺼져 있었음) 마지막 게시 이후부터 따라잡는다. 이미 올린 기사는 posted로 걸러진다.
     since = max(min(sched, last) if last else sched, now_epoch - MAX_LOOKBACK_H * 3600)
@@ -345,17 +311,16 @@ def build(job: str, now: datetime | None = None, state: dict | None = None) -> t
     return period_message(context, emb, new_urls, now.date(), since_epoch=since)
 
 
-def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True, now: datetime | None = None,
+def run_job(client=None, *, do_post: bool = True, refresh: bool = True, now: datetime | None = None,
             schedule_only: bool = False) -> str | None:
-    """작업 하나를 실행한다. do_post=False면 메시지만 만들어 돌려준다(상태 변경 없음)."""
+    """정기 정리를 한 번 만든다(do_post면 올리고 기록). do_post=False면 메시지만 만들어 돌려준다(상태 변경 없음)."""
     now = now or kst_now()
     day = now.date().isoformat()
     if do_post:
         preflight(client)                       # 오래 걸리는 요약 전에 게시할 수 있는지부터
-        pend = _pending.get(job)
-        if pend and pend["day"] == day:         # 게시만 실패했던 글: 다시 만들지 않고 남은 메시지부터 올린다
-            log.info("정기 게시 %s: 앞서 만든 글을 다시 올림(%d번째 메시지부터)", job, pend["sent"] + 1)
-            return _post_and_record(job, client, now, pend["text"], pend["used"], pend["sent"])
+        if _pending.get("day") == day:          # 게시만 실패했던 글: 다시 만들지 않고 남은 메시지부터 올린다
+            log.info("정기 게시: 앞서 만든 글을 다시 올림(%d번째 메시지부터)", _pending["sent"] + 1)
+            return _post_and_record(client, now, _pending["text"], _pending["used"], _pending["sent"])
     if refresh:
         if config.FEED_POLL_ENABLED:            # 봇이 RSS도 직접 읽도록 켠 경우에만: 요약 전에 모든 피드를 한 번씩 새로 읽는다
             try:
@@ -365,54 +330,48 @@ def run_job(job: str, client=None, *, do_post: bool = True, refresh: bool = True
         ok, msg = indexer.refresh_channel("news")
         if not ok:
             log.warning("정기 게시 전 소식 갱신 실패, 기존 인덱스로 진행: %s", msg)
-    st = load_state()
-    text, used = build(job, now, {} if schedule_only else st)       # 과거 시점 미리보기(--at)는 저장된 게시 기록을 무시
+    text, used = build(now, {} if schedule_only else load_state())     # 과거 시점 미리보기(--at)는 저장된 게시 기록을 무시
     if not do_post:
         return text
-    return _post_and_record(job, client, now, text, used, 0)
+    return _post_and_record(client, now, text, used, 0)
 
 
-def _post_and_record(job: str, client, now: datetime, text: str | None, used: list[str], start: int) -> str | None:
+def _post_and_record(client, now: datetime, text: str | None, used: list[str], start: int) -> str | None:
     day = now.date().isoformat()
     if text:
         try:
             post(client, text, start=start)
         except PostFailed as e:
-            _pending[job] = {"day": day, "text": text, "used": used, "sent": e.sent}
+            _pending.clear()
+            _pending.update(day=day, text=text, used=used, sent=e.sent)
             raise
-        _pending.pop(job, None)
+        _pending.clear()
         st = load_state()
-        st["posted_urls"] = st.get("posted_urls", []) + used
+        st["posted_urls"] = st["posted_urls"] + used
         st["last_headline_epoch"] = int(now.timestamp())
-        log.info("정기 게시 완료: %s (%d자)", job, len(text))
+        log.info("정기 게시 완료 (%d자)", len(text))
     else:
         st = load_state()
-        log.info("정기 게시 건너뜀(새 기사 없음): %s", job)
-    st.setdefault("done", {}).setdefault(day, []).append(job)
+        log.info("정기 게시 건너뜀(새 기사 없음)")
+    st["days"].append(day)
     save_state(st)
     return text
 
 
 def scheduler_loop(client, lock: threading.Lock, stop: threading.Event | None = None, tick: int = 30) -> None:
-    """백그라운드 스레드로 돌며 예정 시각이 되면 게시한다. 실패하면 RETRY_SEC 뒤에 다시 시도(늦은 허용 시간 안에서)."""
+    """백그라운드 스레드로 돌며 게시 시각이 되면 올린다. 실패하면 RETRY_SEC 뒤에 다시 시도(늦은 허용 시간 안에서)."""
     stop = stop or threading.Event()
-    last_try: dict[str, float] = {}
-    log.info("정기 소식 게시 켜짐: 평일 %s",
-             ", ".join(f"{h:02d}:{m:02d}" for _k, _l, h, m in _jobs()))
+    last_try = -1e9
+    log.info("정기 소식 게시 켜짐: 평일 %02d:%02d", *config.DIGEST_POST_AT)
     while not stop.is_set():
         try:
-            now = kst_now()
-            done = set(load_state().get("done", {}).get(now.date().isoformat(), []))
-            for job in due_jobs(now, done):
-                if time.monotonic() - last_try.get(job, -1e9) < RETRY_SEC:
-                    continue
+            if due(kst_now()) and time.monotonic() - last_try >= RETRY_SEC:
+                last_try = time.monotonic()
                 if not control.allows("bot_digest"):     # 제어판에서 꺼져 있으면 게시하지 않는다(늦은 허용 시간 안에 다시 켜면 그때 게시)
-                    last_try[job] = time.monotonic()
-                    log.info("정기 게시 %s: 제어판에서 꺼져 있어 건너뜀", job)
-                    continue
-                last_try[job] = time.monotonic()
-                with lock:                      # 정기 갱신·미리 만들기와 차례로(모델 호출 자체는 model_gate가 질문과 직렬화)
-                    run_job(job, client)
+                    log.info("정기 게시: 제어판에서 꺼져 있어 건너뜀")
+                else:
+                    with lock:                  # 정기 갱신·미리 만들기와 차례로(모델 호출 자체는 model_gate가 질문과 직렬화)
+                        run_job(client)
         except llm.LLMUnavailable:
             log.warning("정기 게시: 모델 서버에 연결하지 못해 %d초 뒤 다시 시도", RETRY_SEC)
         except NotInChannel as e:

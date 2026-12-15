@@ -305,7 +305,7 @@ python app.py --test                         # 테스트 설정으로 봇 실행
 | `CLUSTER_CORE_THRESHOLD` | 0.25 | 정기 게시: 0.35 묶음을 사건 단위로 다시 나누는 거리(5.5) |
 | `NEWS_DEFAULT_DAYS`, `NEWS_TOP_N` | 7, 3 | "최근" 기본 기간, 이슈 개수 |
 | `FEED_*` | **꺼짐**, 60일 | 봇의 뉴스 RSS 직접 수집(비상용, 5.5). 간격·건수는 `src/sources/feeds.py`의 `FEEDS` |
-| `SLACK_NEWS_HISTORY`, `CONTEST_PREFETCH_DETAIL` | 꺼짐, 꺼짐 | 뉴스 채널 기록 읽기, 색인 때 공모전 상세 미리 읽기(비상용) |
+| `CONTEST_PREFETCH_DETAIL` | 꺼짐 | 색인 때 공모전 상세 미리 읽기(비상용) |
 | `TRACE_BACKGROUND` | 꺼짐 | 백그라운드 작업도 LangSmith에 추적(기본은 사용자 질문만) |
 | `HEARTBEAT_URL`, `HEARTBEAT_TOKEN` | 없음 | 봇 멈춤 메일 알림(4.8). 운영 봇 한 곳에만 |
 | `DIGEST_*` | 꺼짐, 평일 09:20 한 번 | 정기 소식 게시(5.5). 매체 수 많은 순으로 최대 `DIGEST_MAX_ISSUES`=10개, 모두 모델이 요약 |

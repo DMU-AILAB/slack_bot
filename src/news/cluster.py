@@ -48,19 +48,20 @@ def split_events(members: list[int], emb: np.ndarray, threshold: float = config.
 
 
 def merge_same_events(parts: list[list[int]], metas: list[dict], emb: np.ndarray, judge, min_sources: int,
-                      max_calls: int) -> tuple[list[list[int]], int]:
+                      max_calls: int, count=None) -> tuple[list[list[int]], int]:
     """갈라진 갈래 중 같은 사건인 것을 다시 합친다. (합친 갈래들, 모델에게 물은 횟수)
 
     합쳤을 때 매체가 min_sources 이상이 되는 쌍만 묻는다(그렇지 않으면 합쳐도 게시 결과가 같다). 중심이 가까운 쌍부터 묻고
-    max_calls에서 멈춘다. judge(기사 a, 기사 b) → True(같은 사건)/False/None(모름). 각 갈래는 중심에 가장 가까운 기사로 대표한다."""
+    max_calls에서 멈춘다. judge(기사 a, 기사 b) → True(같은 사건)/False/None(모름). 각 갈래는 중심에 가장 가까운 기사로 대표한다.
+    count(기사들) → 매체 수. 없으면 모든 기사의 매체를 센다(정기 게시는 '새 언론 기사'만 세는 함수를 넘긴다)."""
     if len(parts) < 2 or max_calls <= 0:
         return parts, 0
-    src = lambda ms: {metas[i].get("source_name", "") for i in ms}
+    count = count or (lambda ms: source_count(ms, metas))
     v = np.asarray(emb, dtype=float)
     cen = [v[p].mean(axis=0) / max(np.linalg.norm(v[p].mean(axis=0)), 1e-9) for p in parts]
     rep = [by_centrality(p, emb)[0] for p in parts]
     cand = sorted((1 - float(cen[a] @ cen[b]), a, b) for a in range(len(parts)) for b in range(a + 1, len(parts))
-                  if len(src(parts[a]) | src(parts[b])) >= min_sources)
+                  if count(parts[a] + parts[b]) >= min_sources)
     root = list(range(len(parts)))
     def find(x):
         while root[x] != x:
@@ -108,7 +109,11 @@ def pick_representatives(cluster: Cluster, metas: list[dict], k: int = config.SU
     return picked[:k]
 
 
-MIN_SOURCES = 3      # 이 매체 수 이상인 묶음만 사건 갈래로 나눈다(정기 게시의 '뜨거운 감자' 기준과 같음. 그보다 작으면 나눠도 순위가 같다)
+MIN_SOURCES = 3      # 질문 답: 이 매체 수 이상인 묶음만 사건 갈래로 나눈다(그보다 작으면 나눠도 순위가 같다). 정기 게시는 자기 기준을 넘긴다
+
+
+def source_count(members, metas: list[dict]) -> int:
+    return len({metas[i].get("source_name", "") for i in members})
 
 
 def rank_key(c: Cluster) -> tuple:
@@ -116,16 +121,19 @@ def rank_key(c: Cluster) -> tuple:
     return (-c.n_sources, -c.n_articles, -c.newest_epoch)
 
 
-def event_clusters(members: list[int], metas: list[dict], emb: np.ndarray, judge=None, max_calls: int = 0) -> tuple[list[Cluster], int]:
+def event_clusters(members: list[int], metas: list[dict], emb: np.ndarray, judge=None, max_calls: int = 0,
+                   count=None, min_sources: int = MIN_SOURCES) -> tuple[list[Cluster], int]:
     """이야기 묶음 하나 → 사건 갈래 Cluster들(큰 갈래부터)과 모델에게 물은 횟수.
-    매체가 MIN_SOURCES 이상일 때만 나누고, judge가 있으면 거리로 갈라진 같은 사건을 다시 합친다(merge_same_events)."""
-    src_n = lambda ms: len({metas[i].get("source_name", "") for i in ms})
-    parts = split_events(members, emb) if src_n(members) >= MIN_SOURCES else [list(members)]
+    count(기사들)로 센 매체가 min_sources 이상일 때만 나누고, judge가 있으면 거리로 갈라진 같은 사건을 다시 합친다(merge_same_events).
+    정기 게시는 count로 '새 언론 기사의 매체 수'를, min_sources로 게시 기준(4곳)을 넘긴다: 기준에 못 미치는 묶음은 나누거나
+    모델에게 물어도 게시 결과가 같으므로, 모델 확인 한도를 게시에 영향을 주는 쌍에만 쓴다."""
+    count = count or (lambda ms: source_count(ms, metas))
+    parts = split_events(members, emb) if count(members) >= min_sources else [list(members)]
     calls = 0
     if judge is not None and len(parts) > 1:
-        parts, calls = merge_same_events(parts, metas, emb, judge, MIN_SOURCES, max_calls)
-    parts.sort(key=lambda g: (-src_n(g), -len(g)))
-    return [Cluster(members=g, n_articles=len(g), n_sources=src_n(g),
+        parts, calls = merge_same_events(parts, metas, emb, judge, min_sources, max_calls, count)
+    parts.sort(key=lambda g: (-count(g), -len(g)))
+    return [Cluster(members=g, n_articles=len(g), n_sources=source_count(g, metas),
                     newest_epoch=max(int(metas[i].get("published_epoch", 0)) for i in g), central=by_centrality(g, emb))
             for g in parts], calls
 

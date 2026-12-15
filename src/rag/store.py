@@ -5,6 +5,7 @@ import logging
 from functools import lru_cache
 
 from src import config
+from src.common.files import read_json, write_json, write_text
 
 log = logging.getLogger(__name__)
 HASH_FILE = config.CACHE_DIR / "index_hash.json"
@@ -57,10 +58,7 @@ def clean_meta(meta: dict) -> dict:
 
 
 def _hashes() -> dict:
-    try:
-        return json.loads(HASH_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return read_json(HASH_FILE) or {}
 
 
 def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32) -> tuple[int, int]:
@@ -89,8 +87,7 @@ def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32
                             ids=[d for d, _, _, _ in part])
             for d, _, _, h in part:
                 hashes[f"{name}:{d}"] = h
-        HASH_FILE.parent.mkdir(parents=True, exist_ok=True)
-        HASH_FILE.write_text(json.dumps(hashes), encoding="utf-8")
+        write_json(HASH_FILE, hashes)
     return len(changed), len(docs)
 
 
@@ -107,8 +104,7 @@ def stamped_embed_model() -> str | None:
 
 
 def stamp_embed_model() -> None:
-    _stamp_file().parent.mkdir(parents=True, exist_ok=True)
-    _stamp_file().write_text(config.EMBED_MODEL, encoding="utf-8")
+    write_text(_stamp_file(), config.EMBED_MODEL)
 
 
 def reset_all() -> None:

@@ -9,9 +9,7 @@
   발행 시각을 쓴다(과거 글로 취급).
 """
 import html
-import json
 import logging
-import os
 import re
 import threading
 import time
@@ -26,6 +24,7 @@ import requests
 from src import config
 from src.common.text import KST, norm_text, tidy_punct
 from src.sources import web
+from src.common.files import read_json, write_json
 
 log = logging.getLogger(__name__)
 
@@ -158,21 +157,14 @@ def _path():
 
 
 def load_store() -> dict:
-    try:
-        st = json.loads(_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        st = {}
+    st = read_json(_path()) or {}
     st.setdefault("items", {})
     st.setdefault("seeded", {})
     return st
 
 
 def _save_store(st: dict) -> None:
-    p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)                                              # 쓰는 도중 꺼져도 기존 파일이 깨지지 않게
+    write_json(_path(), st)                                         # 쓰는 도중 꺼져도 기존 파일이 깨지지 않게
 
 
 def load_items() -> list[dict]:

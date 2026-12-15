@@ -15,17 +15,18 @@
   python -m src.coding.notice --sync                         시트에 아직 적지 못한 '완료'를 지금 적음
 """
 import argparse
-import json
 import logging
 import re
 import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import requests
 
 from src import config, control
+from src.common import posting
+from src.common.files import read_json, write_json
+from src.common.posting import NotInChannel  # noqa: F401  (밖에서 notice.NotInChannel로 잡는다)
 from src.common.text import kst_now
-from src.sources import slack_history
 
 log = logging.getLogger(__name__)
 
@@ -36,10 +37,6 @@ PLATFORMS = [   # (키, 표시 이름) — 메시지 순서
     ("baekjoon", "백준"),
 ]
 LABELS = dict(PLATFORMS)
-
-
-class NotInChannel(RuntimeError):
-    """봇이 코딩테스트 채널에 없거나 채널을 찾지 못해 올릴 수 없다."""
 
 
 class HookError(RuntimeError):
@@ -71,10 +68,7 @@ def _state_path():
 
 
 def load_state() -> dict:
-    try:
-        st = json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        st = {}
+    st = read_json(_state_path()) or {}
     st.setdefault("sent", [])
     st.setdefault("days", [])
     st.setdefault("unsynced", [])
@@ -83,10 +77,7 @@ def load_state() -> dict:
 
 def save_state(st: dict) -> None:
     st["days"] = st["days"][-60:]
-    _state_path().parent.mkdir(parents=True, exist_ok=True)
-    tmp = _state_path().with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_state_path())
+    write_json(_state_path(), st, indent=1)
 
 
 def _key(platform: str, num) -> str:
@@ -207,25 +198,11 @@ def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, 
 
 # ---------------------------------------------------------------- 게시
 def channel_for(client, name: str) -> str:
-    cid = slack_history.find_channel_id(client, name)
-    if not cid:
-        raise NotInChannel(f"채널 '{name}'를 찾지 못했습니다(채널 이름·봇 초대 확인)")
-    try:
-        ch = client.conversations_info(channel=cid)["channel"]
-    except Exception as e:
-        log.warning("코딩 게시 사전 확인 실패(게시 단계에서 다시 확인): %s", e)
-        return cid
-    if ch.get("is_member") is False:
-        raise NotInChannel(f"봇이 채널 '{name}'에 없습니다. 채널에서 /invite 로 봇을 초대하세요")
-    return cid
+    return posting.channel_for(client, name, "코딩 게시")
 
 
 def due(now: datetime) -> bool:
-    """오늘이 보낼 요일이고, 보낼 시각 이후 CODING_LATE_MIN 안인가."""
-    if now.weekday() not in config.CODING_WEEKDAYS:
-        return False
-    at = now.replace(hour=config.CODING_POST_AT[0], minute=config.CODING_POST_AT[1], second=0, microsecond=0)
-    return at <= now <= at + timedelta(minutes=config.CODING_LATE_MIN)
+    return posting.in_window(now, config.CODING_POST_AT, config.CODING_WEEKDAYS, config.CODING_LATE_MIN)
 
 
 def sync(st: dict | None = None) -> int:
