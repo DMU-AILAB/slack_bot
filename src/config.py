@@ -69,6 +69,8 @@ TOP_K_CONTEST, TOP_K_NEWS = 5, 6
 
 # --- 소식 ---
 NEWS_DEFAULT_DAYS = 7
+NEWS_KEEP_DAYS = env_int("NEWS_KEEP_DAYS", 90)   # 이보다 오래된 기사는 색인에서 지운다(2026-12-15: 3달. 질문 기본 범위는 7일, 정기 게시는 최대 80시간)
+CACHE_KEEP_DAYS = env_int("CACHE_KEEP_DAYS", 90)  # 기사 본문·검색·요약·공모전 상세 캐시 파일도 이만큼 지나면 지운다(필요하면 다시 읽음)
 NEWS_TOP_N, NEWS_MAX_N = 3, 5
 CLUSTER_DISTANCE_THRESHOLD = 0.35      # 이야기 단위로 묶는 기준(2026-12-08 라벨 314쌍으로 재서 유지: 0.38부터는 다른 사건이 덩어리로 뭉침)
 CLUSTER_CORE_THRESHOLD = 0.25          # 정기 게시: 0.35 묶음을 이 기준으로 다시 나눠 갈래(같은 사건 단위)마다 따로 이슈 후보로

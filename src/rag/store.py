@@ -91,6 +91,22 @@ def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32
     return len(changed), len(docs)
 
 
+def delete_older(name: str, field: str, before_epoch: int) -> int:
+    """field(에포크 초)가 before_epoch보다 이른 문서를 지우고 지운 수를 돌려준다. 0(시각 모름)은 지우지 않는다."""
+    store = get_store(name)
+    where = {"$and": [{field: {"$lt": int(before_epoch)}}, {field: {"$gt": 0}}]}
+    ids = store.get(where=where, include=[])["ids"]
+    if not ids:
+        return 0
+    for i in range(0, len(ids), 500):
+        store.delete(ids=ids[i:i + 500])
+    hashes = _hashes()
+    for d in ids:
+        hashes.pop(f"{name}:{d}", None)
+    write_json(HASH_FILE, hashes)
+    return len(ids)
+
+
 def _stamp_file():
     return config.CACHE_DIR / "embed_model.txt"
 

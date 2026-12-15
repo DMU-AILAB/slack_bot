@@ -23,6 +23,7 @@ from src.common.logging_setup import setup_logging, short_q, user_hash
 from src.common.text import kst_today
 from src.graph import build_graph
 from src.rag import indexer
+from src.sources import web
 from src.toolbox import client as tool_client
 from src.tracing import by_control, run_config, setup_tracing, untraced
 
@@ -93,8 +94,11 @@ def refresh_loop(sem, interval_sec: int = 300) -> None:
                 tool_client.warm()
             if "news" in done and config.NEWS_WARM_ENABLED:   # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
                 warm_news_cache(sem)
-            if time.time() - last_prune > 86400:              # 하루에 한 번 오래된 대화 기억 정리
+            if time.time() - last_prune > 86400:              # 하루에 한 번 오래된 대화 기억·캐시 파일 정리
                 thread_memory.prune()
+                n = web.prune_cache()
+                if n:
+                    log.info("오래된 캐시 파일 %d개 삭제(%d일 지남)", n, config.CACHE_KEEP_DAYS)
                 last_prune = time.time()
         except Exception:
             log.exception("정기 갱신 실패")

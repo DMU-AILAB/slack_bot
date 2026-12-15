@@ -142,3 +142,54 @@ def test_news_title_html_entities_are_decoded():
              "요약": "A &amp; B"}]
     r = sheets.parse_news_rows(rows)[0]
     assert r.title == "정수론 난제 ‘abc 추측’ 증명" and r.summary == "A & B"
+
+
+def test_news_older_than_keep_days_is_not_indexed_and_is_deleted(tmp_data, monkeypatch):
+    from datetime import timedelta
+    from src import config
+    from src.common.text import kst_now
+    from src.rag import indexer
+    monkeypatch.setenv("SHEET_CSV_NEWS_INAI", "https://x/pub?gid=1&output=csv")
+    for k in ("SHEET_CSV_NEWS_AITIMES", "SHEET_CSV_NEWS_GEEKNEWS", "SHEET_CSV_NEWS_EXTRA"):
+        monkeypatch.delenv(k, raising=False)
+    fmt = lambda d: (kst_now() - timedelta(days=d)).strftime("%Y-%m-%d %H:%M")
+    rows = [{"수집시간": fmt(d), "기사 제목": f"AI 기사 {d}", "주소": f"https://www.aitimes.kr/news/articleView.html?idxno={d}"} for d in (1, 89, 91, 200)]
+    monkeypatch.setattr(indexer.sheets, "fetch_csv", lambda u: rows)
+    got, deleted = [], []
+    monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: got.extend(docs) or (len(docs), len(docs)))
+    monkeypatch.setattr(indexer, "delete_older", lambda n, f, before: deleted.append((n, f, before)) or 2)
+    msg = indexer.index_news()
+    assert sorted(m["title"] for _, _, m in got) == ["AI 기사 1", "AI 기사 89"]             # 90일 지난 행은 색인하지 않음
+    assert deleted[0][:2] == ("news", "published_epoch") and "2건 제외" in msg and "오래된 문서 2개 삭제" in msg
+    assert abs(deleted[0][2] - (kst_now() - timedelta(days=config.NEWS_KEEP_DAYS)).timestamp()) < 5
+
+
+def test_old_cache_files_are_pruned_but_top_level_files_are_kept(tmp_data):
+    import os
+    import time
+    from src import config
+    from src.sources import web
+    web.cache_put("articles", "new", {"a": 1})
+    web.cache_put("articles", "old", {"a": 1})
+    old = web.cache_path("articles", "old")
+    os.utime(old, (time.time() - 100 * 86400,) * 2)
+    top = config.CACHE_DIR / "index_hash.json"
+    top.write_text("{}")
+    os.utime(top, (time.time() - 100 * 86400,) * 2)
+    assert web.prune_cache(90) == 1
+    assert not old.exists() and web.cache_path("articles", "new").exists() and top.exists()
+
+
+def test_delete_older_removes_only_old_documents_and_their_hashes(tmp_data, monkeypatch):
+    from src.common.files import read_json, write_json
+    from src.rag import store
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    store.get_store.cache_clear()
+    col = store.get_store("news")._collection
+    col.add(ids=["a", "b", "c"], embeddings=[[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+            metadatas=[{"published_epoch": 100}, {"published_epoch": 300}, {"published_epoch": 0}], documents=["a", "b", "c"])
+    write_json(store.HASH_FILE, {"news:a": "h", "news:b": "h", "news:c": "h"})
+    assert store.delete_older("news", "published_epoch", 200) == 1
+    assert sorted(col.get()["ids"]) == ["b", "c"]                                   # 시각 모름(0)은 남긴다
+    assert read_json(store.HASH_FILE) == {"news:b": "h", "news:c": "h"}             # 지운 문서의 해시도 지워 다시 들어오면 새로 색인
+    store.get_store.cache_clear()

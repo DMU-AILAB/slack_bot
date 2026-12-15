@@ -11,7 +11,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from src import config
 from src.common.text import date_int, kst_now, kst_today, parse_date, tidy_punct, url_key
 from src.rag import state
-from src.rag.store import reset_all, stamp_embed_model, stamped_embed_model, upsert_changed
+from src.rag.store import delete_older, reset_all, stamp_embed_model, stamped_embed_model, upsert_changed
 from src.sources import feeds, sheets, slack_history, web
 
 log = logging.getLogger(__name__)
@@ -172,9 +172,13 @@ def index_news() -> str:
 
     feed_n = _merge_feed(recs, feeds.load_items()) if config.FEED_POLL_ENABLED else 0   # 봇이 직접 읽은 RSS(켰을 때만)
 
-    docs = []
+    cutoff = int((kst_now() - timedelta(days=config.NEWS_KEEP_DAYS)).timestamp())   # 이보다 오래된 기사는 색인하지 않고 지운다
+    docs, old = [], 0
     for k, r in recs.items():
         if not r["title"]:
+            continue
+        if 0 < r["published_epoch"] < cutoff:
+            old += 1
             continue
         r["summary"] = tidy_punct(r["summary"])        # 시트·슬랙에 이미 쌓인 요약의 '공개함 .' 같은 공백도 정리
         text = f"{r['title']}\n{r['summary'][:200]}".strip()
@@ -187,7 +191,9 @@ def index_news() -> str:
             "body_fetched": False,
         }))
     changed, total = upsert_changed("news", docs)
-    return f"소식 {len(recs)}건(RSS로 추가 {feed_n}건), 문서 {total}개 중 {changed}개 갱신"
+    removed = delete_older("news", "published_epoch", cutoff)
+    msg = f"소식 {len(recs)}건(RSS로 추가 {feed_n}건, {config.NEWS_KEEP_DAYS}일 지난 {old}건 제외), 문서 {total}개 중 {changed}개 갱신"
+    return msg + (f", 오래된 문서 {removed}개 삭제" if removed else "")
 
 
 # ---------------------------------------------------------------- 진입점

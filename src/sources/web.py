@@ -44,6 +44,21 @@ def cache_put(kind: str, key: str, value) -> None:
     write_json(cache_path(kind, key), value)
 
 
+def prune_cache(days: int | None = None, now: float | None = None) -> int:
+    """캐시 폴더(기사 본문·검색·요약·공모전 상세) 안에서 days일 넘게 바뀌지 않은 파일을 지운다. 지운 수.
+    캐시 폴더 바로 아래 파일(색인 해시·임베딩 모델 기록)은 건드리지 않는다."""
+    cutoff = (now if now is not None else time.time()) - (days if days is not None else config.CACHE_KEEP_DAYS) * 86400
+    n = 0
+    for p in config.CACHE_DIR.glob("*/*.json"):
+        try:
+            if p.stat().st_mtime < cutoff:
+                p.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 # ---------------------------------------------------------------- 안전한 요청
 def is_safe_url(url: str) -> bool:
     """http(s)이고 사설망·루프백이 아닌 주소만 허용(SSRF 방지)."""
