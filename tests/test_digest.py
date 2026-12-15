@@ -63,8 +63,8 @@ def test_body_is_only_the_hot_issues_and_other_articles_are_not_posted(fake_llm)
     assert text.count("요약문") == 1                                        # 같은 사건 2건 이상인 이슈만 모델 요약
     # 요약 문장 자체가 대표 기사 링크다. 기사 제목 줄도, 뒤에 붙는 매체 이름 링크도 없다
     assert "<https://x/2|요약문>" in text and "https://x/3" not in text and "|GeekNews>" not in text   # 대표·링크는 묶음 중심에 가장 가까운 언론 기사(x/2), GeekNews(x/3)는 링크 안 함
-    assert "1. *앤트로픽 암호 연구 공개* 🔄\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 이어지는 이슈는 제목 옆에 🔄
-    assert text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)                                     # 🔄 설명은 맨 아래 안내의 윗줄
+    assert "1. *앤트로픽 암호 연구 공개*\n   <https://x/2|요약문>" in text and "새 기사" not in text   # 앞선 기사(x/0)가 1건뿐이면 🔄 없음
+    assert text.endswith("\n\n" + digest.FOOTER) and digest.CARRY_NOTE not in text                    # 🔄가 없으면 설명 줄도 없음
     assert "앤트로픽, 양자내성암호 취약점 발견" not in text and "(기사 3건" not in text and "🔀" not in text          # 기사 제목·집계 군더더기 없음
     assert "엔비디아 실적" not in text and "구글 제미나이" not in text      # 1건짜리 기사는 본문에 두지 않는다
     assert "https://x/4" not in text and "https://x/5" not in text and set(used) == new                  # 나머지 기사는 올리지 않지만 다룬 것으로 기록
@@ -395,18 +395,25 @@ def test_same_event_answer_parsing(monkeypatch):
     assert sm.same_event({"title": "a"}, {"title": "b"}) is None        # 모델이 꺼져도 게시는 계속
 
 
-def test_issue_from_yesterday_is_posted_again_when_two_new_sources_continue_it(fake_llm):
-    """어제 다룬 이슈도 오늘 새 기사가 2곳 이상 매체에서 이어지면 다시 올린다(매체 수는 앞선 기사까지 센다).
-    새 기사가 1곳뿐이면(후속 기사 1건) 다시 올리지 않는다."""
+def test_sources_are_counted_from_new_articles_only_and_earlier_articles_only_add_the_carry_mark(fake_llm):
+    """매체 수는 새 기사만으로 센다(2026-12-15): 새 기사를 쓴 매체가 3곳 이상이어야 올리고, 같은 사건의 앞선 기사가 2건 이상이면 🔄.
+    앞선 기사의 매체로 수를 채워 '뜨거운 감자'가 되지 않는다."""
     m = lambda u, s, e: {"title": f"오픈AI 새 모델 발표 {u}", "url": f"https://x/{u}", "source_name": s, "published_epoch": e, "summary": "요약"}
-    metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "GeekNews", 500),       # 어제 정리에서 다룬 기사
-             m("d", "데이터넷", 1100), m("e", "AI포스트", 1200)]                                  # 오늘 새 기사
-    emb = np.array([[1, 0, 0]] * 5, dtype=float) + np.arange(5)[:, None] * 0.001
-    text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e"}, DAY)
-    assert "* 🔄\n" in text
-    assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e"}              # 링크·기록은 새 기사만
-    text, _ = digest.period_message(metas, emb, {"https://x/d"}, DAY)
-    assert "1. *" not in text                                                                      # 새 매체 1곳뿐: 다시 올리지 않음
+    metas = [m("a", "AI TIMES", 500), m("b", "인공지능신문", 500), m("c", "GeekNews", 500),       # 직전 정리 이전 기사
+             m("d", "데이터넷", 1100), m("e", "AI포스트", 1200), m("f", "IT조선", 1300)]          # 새 기사
+    emb = np.array([[1, 0, 0]] * 6, dtype=float) + np.arange(6)[:, None] * 0.001
+    text, used = digest.period_message(metas, emb, {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "* 🔄\n" in text and text.count("1. *") == 1
+    assert "https://x/a" not in text and set(used) == {"https://x/d", "https://x/e", "https://x/f"}   # 링크·기록은 새 기사만
+    text, _ = digest.period_message(metas, emb, {"https://x/d", "https://x/e"}, DAY)
+    assert "1. *" not in text                                     # 새 매체 2곳 + 앞선 매체 3곳: 올리지 않음
+    text, _ = digest.period_message(metas[2:], emb[2:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "1. *" in text and "🔄" not in text                    # 앞선 기사 1건(c)뿐: 올리되 표시 없음(CARRY_MIN_EARLIER=2)
+    text, _ = digest.period_message(metas[1:], emb[1:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "* 🔄\n" in text and text.endswith(digest.CARRY_NOTE + "\n" + digest.FOOTER)   # 2건(b, c)이면 🔄, 설명은 맨 아래 안내 윗줄
+    fresh_only = metas[3:]
+    text, _ = digest.period_message(fresh_only, emb[3:], {"https://x/d", "https://x/e", "https://x/f"}, DAY)
+    assert "1. *" in text and "🔄" not in text                    # 앞선 기사가 없으면 표시 없음
 
 
 def test_footer_with_the_carry_note_stays_small_gray_text():
