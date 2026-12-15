@@ -221,7 +221,7 @@ def test_hot_issue_block_is_plain_without_tags_or_counts(fake_llm, monkeypatch):
     first, second, third = block.split("\n")
     assert first.startswith("1. *") and first.endswith("*") and "—" not in first                         # 번호 + 굵은 제목
     assert second in ("   <https://x/1|요약문>", "   <https://x/8|요약문>")                                    # 요약 문장이 언론 기사 링크
-    assert third == "   💬 개발자 커뮤니티: <https://x/2|Google, AI 에이전트의 Workspace 접근에 MCP 의무>"      # GeekNews 글은 커뮤니티 링크로
+    assert third == ">💬 *개발자 커뮤니티* · <https://x/2|Google, AI 에이전트의 Workspace 접근에 MCP 의무>"      # GeekNews 글은 커뮤니티 링크로
     assert "MCP 의무" not in second and "(기사" not in block and "🔀" not in text                         # 기사 제목 줄·집계·태그 없음
 
 
@@ -502,7 +502,7 @@ def test_geeknews_is_not_a_source_but_a_community_link(fake_llm):
     assert "1. *" not in text                                         # 언론 2곳 + GeekNews = 2곳
     three = two_press + [m("c", "디지털투데이")]
     text, used = digest.period_message(three, emb, {x["url"] for x in three}, DAY)
-    assert "1. *" in text and "💬 개발자 커뮤니티: <https://x/g|오픈AI 스카이다이브 g>" in text
+    assert "1. *" in text and ">💬 *개발자 커뮤니티* · <https://x/g|오픈AI 스카이다이브 g>" in text
     assert "https://x/g" in used
 
 
@@ -539,3 +539,14 @@ def test_no_big_issue_keeps_the_plain_list(fake_llm):
     metas, emb = _ctx()
     text, _ = digest.period_message(metas, emb, {"https://x/1", "https://x/2", "https://x/3"}, DAY)
     assert "🔥🔥" not in text and "*🔥 뜨거운 감자*" in text
+
+
+def test_group_headings_become_their_own_blocks_with_a_divider_between():
+    text = ("*12월 15일 화요일*\n\n" + digest.HOT2_HEADING + "\n\n1. *가*\n   <https://x/1|요약>\n>💬 *개발자 커뮤니티* · <https://x/g|글>\n\n"
+            + digest.HOT1_HEADING + "\n\n1. *나*\n   요약\n\n2. *다*\n   요약\n\n" + digest.FOOTER)
+    title, (b,) = digest.to_blocks(text)
+    kinds = [x["type"] for x in b]
+    assert title == "12월 15일 화요일"
+    assert kinds == ["header", "divider", "section", "section", "divider", "section", "section", "context"]
+    texts = [x["text"]["text"] for x in b if x["type"] == "section"]
+    assert texts[0] == digest.HOT2_HEADING and texts[2] == digest.HOT1_HEADING and texts[3].startswith("1. *나*") and "2. *다*" in texts[3]

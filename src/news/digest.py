@@ -188,7 +188,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         if g is not None:
             taken.add(g)
             m = context[g]
-            blocks[k] += f"\n   {COMMUNITY_MARK} 개발자 커뮤니티: <{m['url']}|{escape_link(m.get('title', ''))}>"
+            blocks[k] += f"\n>{COMMUNITY_MARK} *개발자 커뮤니티* · <{m['url']}|{escape_link(m.get('title', ''))}>"   # 인용 박스(왼쪽 세로줄), 링크는 그대로 동작
 
     # 제목부: '12월 8일 화요일' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 그 아래 '🔥🔥 엄청 뜨거운 감자'(대형 이슈)와
     # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터(2026-12-15 사용자 요청).
@@ -243,17 +243,24 @@ def to_blocks(text: str) -> tuple[str, list[list[dict]]]:
     title = re.sub(r"\*", "", paras[0]).strip() if paras else ""
     footer = paras[-1] if len(paras) > 1 and re.fullmatch(r"_[^\n]+_(\n_[^\n]+_)*", paras[-1].strip()) else None   # 안내 줄 여러 개도 함께
     body = paras[1:-1] if footer else paras[1:]
-    sections, cur = [], ""
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
+    sec = lambda t: {"type": "section", "text": {"type": "mrkdwn", "text": t}}
+    cur = ""
     for p in body:                                   # 이슈 문단을 글자 한도 안에서 묶어 section 블록으로
-        if cur and len(cur) + 2 + len(p) > SECTION_MAX_CHARS:
-            sections.append(cur)
+        if p in (HOT2_HEADING, HOT1_HEADING):        # 묶음 제목은 따로 블록으로(앞 묶음 뒤에는 가로줄): 두 묶음이 확실히 갈라 보이게
+            if cur:
+                blocks.append(sec(cur))
+                cur = ""
+            if len(blocks) > 2:
+                blocks.append({"type": "divider"})
+            blocks.append(sec(p))
+        elif cur and len(cur) + 2 + len(p) > SECTION_MAX_CHARS:
+            blocks.append(sec(cur))
             cur = p
         else:
             cur = f"{cur}\n\n{p}" if cur else p
     if cur:
-        sections.append(cur)
-    blocks = [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}, {"type": "divider"}]
-    blocks += [{"type": "section", "text": {"type": "mrkdwn", "text": sec}} for sec in sections]
+        blocks.append(sec(cur))
     if footer:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": line} for line in footer.strip().split("\n")]})
     messages = [blocks[i:i + MAX_BLOCKS] for i in range(0, len(blocks), MAX_BLOCKS)]
