@@ -1,7 +1,7 @@
 """봇 제어판(구글 시트 'AILAB 봇 제어판'의 '제어' 탭) 스위치.
 
 탭 형식: 키 | 항목 | 켜짐(TRUE/FALSE) | 설명. emergency_stop이 켜져 있으면 모든 키가 꺼진 것으로 본다.
-봇이 보는 키: bot_answer(질문 답변), bot_digest(정기 소식 게시). Apps Script는 같은 탭의 다른 키를 본다(app_script/control.gs).
+봇이 보는 키: bot_answer(질문 답변), bot_digest(정기 소식 게시), contest_send(공모전 게시), coding_send(코딩 문제 게시), bot_trace(질문 처리의 LangSmith 추적). Apps Script는 같은 탭의 다른 키를 본다(app_script/control.gs).
 
 CONTROL_SHEET_CSV(.env)가 없으면 제어판을 쓰지 않는다(전부 켜짐).
 읽기에 실패하면 마지막으로 읽은 값을 그대로 쓴다. 한 번도 읽지 못했으면 켜짐으로 본다(시트 접속 문제로 봇 전체가 멈추지 않게).

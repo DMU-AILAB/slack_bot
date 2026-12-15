@@ -30,6 +30,22 @@ def untraced(fn):
     return run
 
 
+def by_control(fn):
+    """제어판 bot_trace가 꺼져 있으면 이 호출(사용자 질문 처리)을 LangSmith에 추적하지 않는다. 1분 안에 따른다(재시작 불필요).
+    행이 없거나 제어판을 쓰지 않으면 .env의 LANGSMITH_TRACING대로."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(*a, **k):
+        from src import control
+        if control.allows("bot_trace"):
+            return fn(*a, **k)
+        from langsmith import tracing_context
+        with tracing_context(enabled=False):
+            return fn(*a, **k)
+    return run
+
+
 def run_config(channel: str | None, intent: str | None, user_hash: str, thread_id: str) -> dict:
     """요청 1건 = 추적 1건. 사용자 ID는 해시로만 남긴다."""
     return {

@@ -64,7 +64,7 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 로그 | `journalctl -u ailab-bot -n 100 --no-pager` |
 | 코드 갱신 | 노트북에서 `sync_to_pi.sh` → 파이에서 `sudo systemctl restart ailab-bot` |
 | 메모리 | `free -m`, `ollama ps` |
-| 끄고 켜기 | 구글 시트 'AILAB 봇 제어판'의 '제어' 탭 체크박스. 봇은 `bot_answer`(질문 답변)·`bot_digest`(정기 게시)·`contest_send`(공모전 게시)를 1분 안에 따르고, `coding_send`(코딩 문제 게시)도 봇이 따르고, Apps Script는 `news_collect`를 다음 실행 때 따른다. 공모전은 Apps Script가 시트에 기록만 하고 봇이 새 행을 10분마다 확인해 올린다(`CONTEST_POST_ENABLED=true`, 2026-12-14부터). 꺼 두는 동안에도 수집은 계속되고, 켜면 최근 3일 안에 기록된 마감 전 공고를 올린다. 코딩 문제는 봇이 평일 09시(늦게 켜지면 17시까지)에 시트 목록에서 보내지 않은 첫 문제를 플랫폼별로 하나씩 올리고(`CODING_POST_ENABLED=true`, 2026-12-15부터), 보낸 기록은 `data/coding_notice_state.json`에 남긴 뒤 코딩 Apps Script 웹 앱(`CODING_HOOK_URL`)으로 시트 F열에도 '완료'를 적는다. 상태 확인은 `python -m src.coding.notice --status`. `emergency_stop`을 체크하면 전부 멈춤. 봇 `.env`의 `CONTROL_SHEET_CSV`에 '제어' 탭 CSV 주소(링크 보기 공유 필요)를 넣어야 봇이 읽는다 |
+| 끄고 켜기 | 구글 시트 'AILAB 봇 제어판'의 '제어' 탭 체크박스. 봇은 `bot_answer`(질문 답변)·`bot_digest`(정기 게시)·`contest_send`(공모전 게시)를 1분 안에 따르고, `coding_send`(코딩 문제 게시)·`bot_trace`(질문 처리의 LangSmith 추적, 재시작 불필요)도 봇이 따르고, Apps Script는 `news_collect`를 다음 실행 때 따른다. 공모전은 Apps Script가 시트에 기록만 하고 봇이 새 행을 10분마다 확인해 올린다(`CONTEST_POST_ENABLED=true`, 2026-12-14부터). 꺼 두는 동안에도 수집은 계속되고, 켜면 최근 3일 안에 기록된 마감 전 공고를 올린다. 코딩 문제는 봇이 평일 09시(늦게 켜지면 17시까지)에 시트 목록에서 보내지 않은 첫 문제를 플랫폼별로 하나씩 올리고(`CODING_POST_ENABLED=true`, 2026-12-15부터), 보낸 기록은 `data/coding_notice_state.json`에 남긴 뒤 코딩 Apps Script 웹 앱(`CODING_HOOK_URL`)으로 시트 F열에도 '완료'를 적는다. 상태 확인은 `python -m src.coding.notice --status`. `emergency_stop`을 체크하면 전부 멈춤. 봇 `.env`의 `CONTROL_SHEET_CSV`에 '제어' 탭 CSV 주소(링크 보기 공유 필요)를 넣어야 봇이 읽는다 |
 | 재부팅 후 | 서비스가 자동 시작됨(`enable`). Ollama도 자동 |
 
 ## 7. 문제 해결
@@ -78,6 +78,6 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 답변 끝에 "자료를 갱신하지 못했습니다" | 파이의 인터넷 연결, 시트 공유 설정, 봇 채널 멤버십 |
 
 ## 8. 주의
-- LangSmith 추적은 켜 두면 질문·검색 결과가 LangSmith 클라우드로 전송됩니다(원하지 않으면 `.env`에서 `LANGSMITH_TRACING=false`).
+- LangSmith 추적은 켜 두면 질문·검색 결과가 LangSmith 클라우드로 전송됩니다(원하지 않으면 제어판의 `bot_trace` 체크를 끄면 1분 안에 멈춥니다. 아예 끄려면 `.env`에서 `LANGSMITH_TRACING=false` 후 재시작. 정기 게시·색인 같은 백그라운드 작업은 원래 추적하지 않으며 `TRACE_BACKGROUND=true`일 때만 추적).
 - 단일 디스크라 중복성이 없습니다. `data/`는 다시 만들 수 있지만 `.env`는 따로 백업하세요.
 - 속도가 부족하면 같은 공유기 안의 GPU PC를 모델 서버로 쓰고 `.env`의 `OLLAMA_HOST`만 바꾸면 됩니다(코드 수정 없음).

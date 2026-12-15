@@ -49,3 +49,16 @@ def test_first_read_failure_defaults_to_on(monkeypatch):
         raise OSError("network")
     monkeypatch.setattr("src.sources.sheets.fetch_csv", boom)
     assert control.allows("bot_answer")
+
+
+def test_bot_trace_off_disables_langsmith_for_the_call(monkeypatch):
+    from langsmith.run_helpers import get_tracing_context
+    from src.tracing import by_control
+    seen = []
+    f = by_control(lambda: seen.append(get_tracing_context().get("enabled")))
+    _sheet(monkeypatch, [{"키": "bot_trace", "켜짐": "FALSE"}])
+    f()
+    control.reset()
+    _sheet(monkeypatch, [{"키": "bot_trace", "켜짐": "TRUE"}])
+    f()
+    assert seen == [False, None]                       # 꺼짐: 추적 끔 / 켜짐: .env 설정 그대로(건드리지 않음)

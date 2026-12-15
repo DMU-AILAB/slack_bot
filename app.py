@@ -24,7 +24,7 @@ from src.common.text import kst_today
 from src.graph import build_graph
 from src.rag import indexer
 from src.toolbox import client as tool_client
-from src.tracing import run_config, setup_tracing, untraced
+from src.tracing import by_control, run_config, setup_tracing, untraced
 
 log = logging.getLogger("app")
 # 모델 호출은 src.model_gate가 호출 단위로 직렬화한다. 질문 전체를 한 줄로 세우지 않으므로, 긴 요약이 도는 중에도
@@ -208,7 +208,7 @@ def main() -> int:
             return
         run_in_conversation(f"{channel}:{thread_ts}", lambda first: client.chat_postMessage(
             channel=channel, text=first, **({"thread_ts": post_ts} if post_ts else {}))["ts"],
-            lambda ack_ts: handle(graph, client, channel, user, text, ts, thread_ts, ack_ts, post_ts))
+            lambda ack_ts: by_control(handle)(graph, client, channel, user, text, ts, thread_ts, ack_ts, post_ts))   # 제어판 bot_trace: LangSmith 추적
 
     @app.event("message")
     def on_message(event, client):
