@@ -1,4 +1,5 @@
-"""코딩 문제 게시(src/coding/notice.py): 평일 하루 한 번, NAS 기록이 기준, 시트 '완료'는 웹 앱으로 따라 적고 실패하면 다시."""
+"""코딩 문제 게시(src/coding/notice.py): 기수별 채널마다 그해 연차 탭을 하루 한 번, NAS 기록(채널·연도별)이 기준,
+시트 F열 표시는 웹 앱으로 따라 적고 실패하면 다시."""
 from datetime import date, datetime
 
 import pytest
@@ -8,20 +9,23 @@ from src.coding import notice
 from src.common import posting
 from src.common.text import KST
 
-TUE_9 = datetime(2026, 12, 15, 9, 5, tzinfo=KST)
+TUE_9 = datetime(2027, 3, 2, 9, 5, tzinfo=KST)        # 2027학년도 첫 게시일(3/1 삼일절 다음)
 
-PRG = [{"row": 3, "num": "42576", "title": "완주하지 못한 선수", "tier": "Lv. 1", "d": 55278, "e": 0.5}]
-SW = [{"row": 3, "num": "1204", "title": "최빈수 구하기", "tier": "D2", "d": 1204, "e": "70.21%", "hash": "AV5def"}]
-BOJ = [{"row": 2, "num": "2438", "title": "별 찍기 - 1", "tier": "sprout", "d": "구현", "e": "214946"},
-       {"row": 3, "num": "1271", "title": "엄청난 부자2", "tier": "B5", "d": "수학", "e": 28018}]
+PRG = [{"row": 3, "num": "42576", "title": "완주하지 못한 선수", "tier": "Lv. 1", "d": 55278, "e": 0.5, "f": ""}]
+SW = [{"row": 3, "num": "1204", "title": "최빈수 구하기", "tier": "D2", "d": 1204, "e": "70.21%", "hash": "AV5def", "f": ""}]
+BOJ = [{"row": 2, "num": "2438", "title": "별 찍기 - 1", "tier": "sprout", "d": "구현", "e": "214946", "f": ""},
+       {"row": 3, "num": "1271", "title": "엄청난 부자2", "tier": "B5", "d": "수학", "e": 28018, "f": ""}]
+Y2 = {"programmers": [{"row": 2, "num": "12906", "title": "같은 숫자는 싫어", "tier": "Lv. 1", "d": 1, "e": 0.7, "f": ""}],
+      "swea": [{"row": 2, "num": "1859", "title": "백만 장자 프로젝트", "tier": "D3", "d": 1, "e": 0.4, "hash": "AVx", "f": ""}],
+      "baekjoon": [{"row": 2, "num": "2750", "title": "수 정렬하기", "tier": "B2", "d": "정렬", "e": 1, "f": ""}]}
 
 
 class Client:
-    def __init__(self, member=True):
-        self.member, self.sent = member, []
+    def __init__(self, member=True, missing=()):
+        self.member, self.missing, self.sent = member, set(missing), []
 
     def conversations_info(self, channel):
-        return {"channel": {"id": channel, "is_member": self.member}}
+        return {"channel": {"id": channel, "is_member": self.member and channel not in self.missing}}
 
     def chat_postMessage(self, **kw):
         self.sent.append(kw)
@@ -30,20 +34,23 @@ class Client:
 
 @pytest.fixture
 def hk(tmp_data, monkeypatch):
-    """웹 앱 모의: list는 cands를, done은 marked로. fail=True면 done이 실패. 시작일은 따로 시험하므로 끈다."""
+    """웹 앱 모의: list(tab)는 tabs[tab]을, done은 marked로. fail=True면 done이 실패. 채널은 2027년 시작 기수 하나."""
     monkeypatch.setattr(config, "CODING_START_DATE", "")
-    h = {"cands": {"programmers": list(PRG), "swea": list(SW), "baekjoon": list(BOJ)}, "done": [], "fail": False}
+    monkeypatch.setattr(config, "CODING_COHORTS", ((2027, "코딩-1기"),))
+    h = {"tabs": {"1년": {"programmers": list(PRG), "swea": list(SW), "baekjoon": list(BOJ)}, "2년": Y2, "3년": {}},
+         "done": [], "fail": False, "lists": []}
 
     def hook(action, **kw):
         if action == "list":
-            return {"ok": True, "platforms": h["cands"]}
+            h["lists"].append(kw["tab"])
+            return {"ok": True, "platforms": h["tabs"][kw["tab"]]}
         if h["fail"]:
             raise notice.HookError("웹 앱 요청 실패(done): ConnectionError")
         h["done"].append(kw["items"])
         return {"ok": True, "marked": kw["items"], "notfound": []}
 
     monkeypatch.setattr(notice, "hook", hook)
-    monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: "C1")
+    monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: name)
     monkeypatch.setattr(control, "allows", lambda key: True)
     monkeypatch.setattr(notice, "_off_logged", None)
     return h
@@ -53,21 +60,53 @@ def test_posts_once_on_weekday_records_on_nas_then_marks_sheet(hk):
     c = Client()
     assert notice.check_and_post(c, TUE_9)
     assert not notice.check_and_post(c, TUE_9.replace(minute=30))            # 같은 날 두 번 보내지 않음
-    assert len(c.sent) == 1
+    assert len(c.sent) == 1 and c.sent[0]["channel"] == "코딩-1기"
+    ch = notice.load_state()["channels"]["코딩-1기"]
+    assert [(x["year"], x["platform"], x["num"]) for x in ch["sent"]] == [(2027, "baekjoon", "2438"), (2027, "programmers", "42576"), (2027, "swea", "1204")]
+    assert ch["days"] == ["2027-03-02"] and notice.load_state()["unsynced"] == []
+    assert hk["done"] == [[{"tab": "1년", "platform": "baekjoon", "num": "2438", "mark": "완료 2027"},
+                           {"tab": "1년", "platform": "programmers", "num": "42576", "mark": "완료 2027"},
+                           {"tab": "1년", "platform": "swea", "num": "1204", "mark": "완료 2027"}]]
+
+
+def test_cohort_stage_by_year_and_rotation(monkeypatch):
+    assert [notice.stage(2027, y) for y in (2026, 2027, 2028, 2029, 2030, 2031)] == [None, 0, 1, 2, 0, 1]   # 3년 뒤 다시 1년 탭
+    monkeypatch.setattr(config, "CODING_COHORTS", ((2027, "a"), (2028, "b"), (2029, "c")))
+    assert notice.active_channels(2027) == [("a", "1년")]
+    assert notice.active_channels(2028) == [("a", "2년"), ("b", "1년")]
+    assert notice.active_channels(2029) == [("a", "3년"), ("b", "2년"), ("c", "1년")]
+    assert notice.active_channels(2030) == [("a", "1년"), ("b", "3년"), ("c", "2년")]
+    assert config._cohorts("2028=b, 2027=#a,x=y,2029=") == ((2027, "a"), (2028, "b"))
+
+
+def test_each_cohort_channel_gets_its_year_tab(hk, monkeypatch):
+    monkeypatch.setattr(config, "CODING_COHORTS", ((2027, "코딩-1기"), (2028, "코딩-2기")))
+    c = Client()
+    assert notice.check_and_post(c, TUE_9.replace(year=2028, day=2))           # 2028-03-02(목)
+    by = {m["channel"]: m["text"] for m in c.sent}
+    assert "수 정렬하기" in by["코딩-1기"] and "별 찍기 - 1" in by["코딩-2기"]       # 1기는 2년 탭, 2기는 1년 탭
+    assert sorted(hk["lists"]) == ["1년", "2년"]                                # 탭마다 한 번만 읽음
+
+
+def test_progress_is_per_channel_and_restarts_each_year(hk):
+    c = Client()
+    assert notice.check_and_post(c, TUE_9)
+    assert notice.check_and_post(c, TUE_9.replace(day=3))
+    assert "엄청난 부자2" in c.sent[1]["text"]                                   # 1년 탭 다음 문제
     st = notice.load_state()
-    assert [(x["platform"], x["num"]) for x in st["sent"]] == [("baekjoon", "2438"), ("programmers", "42576"), ("swea", "1204")]
-    assert st["days"] == ["2026-12-15"] and st["unsynced"] == []
-    assert hk["done"] == [[{"platform": "baekjoon", "num": "2438"}, {"platform": "programmers", "num": "42576"}, {"platform": "swea", "num": "1204"}]]
+    st["channels"]["코딩-1기"]["sent"] = [dict(x, year=2026) for x in st["channels"]["코딩-1기"]["sent"]]
+    notice.save_state(st)                                                       # 작년 기록은 올해 진도에 영향 없음
+    assert notice.check_and_post(c, TUE_9.replace(day=4))
+    assert "별 찍기 - 1" in c.sent[2]["text"]
 
 
 def test_not_before_time_not_on_weekend_not_too_late(hk):
     c = Client()
     assert not notice.check_and_post(c, TUE_9.replace(hour=8, minute=59))
-    assert not notice.check_and_post(c, datetime(2026, 12, 19, 10, 0, tzinfo=KST))        # 토요일
+    assert not notice.check_and_post(c, datetime(2027, 3, 6, 10, 0, tzinfo=KST))         # 토요일
     assert not notice.check_and_post(c, TUE_9.replace(hour=17, minute=1))                  # 09:00 + 480분 지남
     assert notice.check_and_post(c, TUE_9.replace(hour=16, minute=59))                     # 늦게 켜져도 그 안이면 보냄
     assert len(c.sent) == 1
-
 
 
 def test_only_in_semester_months(hk, monkeypatch):
@@ -76,9 +115,9 @@ def test_only_in_semester_months(hk, monkeypatch):
     for d in (date(2027, 1, 5), date(2027, 2, 2), date(2027, 7, 6), date(2027, 8, 3)):   # 방학 중 화요일
         assert not notice.check_and_post(c, datetime(d.year, d.month, d.day, 9, 5, tzinfo=KST))
     assert c.sent == []
-    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))               # 3월 첫 평일(3/1 삼일절 다음)에 다시 시작
+    assert notice.check_and_post(c, TUE_9)
     monkeypatch.setattr(config, "CODING_MONTHS", (1,))
-    assert not notice.check_and_post(c, datetime(2027, 3, 3, 9, 5, tzinfo=KST))
+    assert not notice.check_and_post(c, TUE_9.replace(day=3))
 
 
 def test_skips_korean_holidays(hk, monkeypatch):
@@ -92,44 +131,52 @@ def test_skips_korean_holidays(hk, monkeypatch):
 
 
 def test_waits_until_start_date(hk, monkeypatch):
-    monkeypatch.setattr(config, "CODING_START_DATE", "2027-03-01")
+    monkeypatch.setattr(config, "CODING_START_DATE", "2027-03-03")
     c = Client()
-    assert not notice.check_and_post(c, TUE_9)                                            # 2026-12-15: 시작 전
-    assert not notice.check_and_post(c, datetime(2027, 3, 1, 9, 5, tzinfo=KST))            # 시작일이지만 삼일절
-    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))
+    assert not notice.check_and_post(c, TUE_9)
+    assert notice.check_and_post(c, TUE_9.replace(day=3))
+
 
 def test_sheet_failure_does_not_resend_and_is_retried(hk):
     hk["fail"] = True
     c = Client()
     assert notice.check_and_post(c, TUE_9)
     st = notice.load_state()
-    assert len(st["unsynced"]) == 3 and len(st["sent"]) == 3
-    # 다음 날: 시트가 아직 '완료'가 아니어서 같은 행이 다시 와도 NAS 기록으로 건너뛴다
+    assert len(st["unsynced"]) == 3 and len(st["channels"]["코딩-1기"]["sent"]) == 3
     hk["fail"] = False
     assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
-    assert notice.check_and_post(c, TUE_9.replace(day=16))
+    assert notice.check_and_post(c, TUE_9.replace(day=3))
     t = c.sent[1]["text"]
     assert "42576" not in t and "Baekjoon [입문] 1271번 : 엄청난 부자2" in t
     assert "Programmers, Software Expert Academy: 오늘은 보낼 문제가 없습니다." in t
 
 
-def test_switch_off_or_not_in_channel_posts_nothing_and_keeps_day_open(hk, monkeypatch):
+def test_skip_mark_in_sheet(hk):
+    hk["tabs"]["1년"]["baekjoon"] = [dict(BOJ[0], f="건너뜀"), BOJ[1]]
+    c = Client()
+    assert notice.check_and_post(c, TUE_9)
+    assert "엄청난 부자2" in c.sent[0]["text"] and "별 찍기" not in c.sent[0]["text"]
+
+
+def test_switch_off_or_not_in_channel(hk, monkeypatch):
     monkeypatch.setattr(control, "allows", lambda key: key != "coding_send")
     c = Client()
     assert not notice.check_and_post(c, TUE_9) and c.sent == []
     monkeypatch.setattr(control, "allows", lambda key: True)
-    with pytest.raises(notice.NotInChannel):
-        notice.check_and_post(Client(member=False), TUE_9)
+    monkeypatch.setattr(config, "CODING_COHORTS", ((2027, "코딩-1기"), (2027, "코딩-x")))
+    c2 = Client(missing={"코딩-1기"})                                             # 초대되지 않은 채널만 건너뜀
+    assert notice.check_and_post(c2, TUE_9)
+    assert [m["channel"] for m in c2.sent] == ["코딩-x"]
     st = notice.load_state()
-    assert st["sent"] == [] and st["days"] == []                             # 초대 후 다시 켜면 그날 보낸다
-    assert notice.check_and_post(c, TUE_9.replace(minute=40))
+    assert st["channels"]["코딩-1기"]["days"] == []                             # 초대 후 그날 다시 시도
+    assert notice.check_and_post(c, TUE_9.replace(minute=40)) and [m["channel"] for m in c.sent] == ["코딩-1기"]
 
 
 def test_all_empty_posts_nothing_and_closes_the_day(hk):
-    hk["cands"] = {"programmers": [], "swea": [], "baekjoon": None}
+    hk["tabs"]["1년"] = {"programmers": [], "swea": [], "baekjoon": None}
     c = Client()
     assert not notice.check_and_post(c, TUE_9) and c.sent == []
-    assert notice.load_state()["days"] == ["2026-12-15"]
+    assert notice.load_state()["channels"]["코딩-1기"]["days"] == ["2027-03-02"]
 
 
 def test_message_layout_matches_old_script():
@@ -148,6 +195,8 @@ def test_message_layout_matches_old_script():
     assert notes[0] == "분류: 구현 · 맞힌 사람 214,946명"
     assert notes[1] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[2]
     assert notice.build_message(picks, empty, date(2026, 12, 15), test=True)["text"].startswith("🧪 [TEST] ")
+    assert notice.build_message(picks, empty, date(2026, 12, 15), test=True, note="#코딩-1기 · 1년 탭")["text"].startswith(
+        "🧪 [TEST] 오늘의 코딩테스트 문제 · 12/15(화) (#코딩-1기 · 1년 탭)")
 
 
 def test_labels_and_keys():
@@ -160,12 +209,12 @@ def test_labels_and_keys():
 
 def test_forget_and_status(hk, capsys):
     notice.check_and_post(Client(), TUE_9)
-    notice.main(["--forget", "baekjoon", "2438"])
+    notice.main(["--forget", "#코딩-1기", "baekjoon", "2438", "--date", "2027-03-02"])
     st = notice.load_state()
-    assert [x["num"] for x in st["sent"]] == ["42576", "1204"]
-    s = notice.status_text(st, hk["cands"])
-    assert "Baekjoon: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
-    assert "Programmers: 1문제 보냄, 마지막 2026-12-15 42576번 완주하지 못한 선수 / 다음 없음" in s
+    assert [x["num"] for x in st["channels"]["코딩-1기"]["sent"]] == ["42576", "1204"]
+    s = notice.status_text(st, date(2027, 3, 2))
+    assert "#코딩-1기 (2027년 1년 탭): 2문제 보냄" in s and "다음 Baekjoon 2438번" in s
+    assert "2026년에 보내는 채널이 없습니다" in notice.status_text(st, date(2026, 12, 17))
 
 
 def test_hook_requires_url_and_long_token(monkeypatch):

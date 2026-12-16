@@ -1,15 +1,16 @@
 // ============================================================
 // 코딩테스트 문제 목록 ↔ 봇 연결 (웹 앱). 슬랙 게시는 봇이 한다(src/coding/notice.py).
 // 이 스크립트는 슬랙에 보내지 않는다. 봇이 웹 앱(doPost)으로
-//   - action "list": 플랫폼별로 '완료'가 아닌 앞쪽 행들을 받아 가고(보낼 문제는 봇이 고른다),
-//   - action "done": 보낸 문제를 알리면 해당 탭 F열에 '완료'를 적는다.
-// 보낸 문제의 기준 기록은 봇(NAS)에 있다. 시트의 '완료'는 사람이 보기 위한 표시이고, 사람이 미리 '완료'를 적으면 그 문제는 건너뛴다.
+//   - action "list" {tab: "1년"}: 플랫폼별로 그 연차 탭의 행을 위에서부터 모두 받아 가고(보낼 문제는 봇이 고른다),
+//   - action "done" {items: [{tab, platform, num, mark}]}: 보낸 문제를 알리면 그 탭 F열에 mark('완료 2027' 등)를 적는다.
+// 보낸 문제의 기준 기록은 봇(NAS)에 기수 채널·연도별로 있다. 시트 F열은 사람이 보는 표시이고, '건너뜀'이라고 적은 문제는 봇이 보내지 않는다.
 //
-// 스프레드시트 한 파일의 플랫폼별 전송 탭은 연차마다 하나씩이다(1년 입문 → 2년 초급 → 3년 중급, 탭마다 165문제).
-// 웹 앱은 '<사이트> 1년' → '2년' → '3년' 탭을 차례로 이어서 읽는다. '… 원본' 탭은 읽지 않는다.
+// 기수별 채널: 채널마다 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보내고, 3년 뒤에는 다시 '1년'부터(새 기수).
+// 한 해에는 채널마다 다른 탭을 쓰므로 F열 표시는 겹치지 않는다(연도를 함께 적는다).
 //   'Programmers N년' 탭: A 문제번호 | B 제목 | C 티어 | D 참여 인원 | E 정답률 | F 완료여부
 //   'SWEA N년' 탭       : A 문제번호 | B 제목 | C 티어(D1~D8) | D 참여 인원 | E 정답률 | F 완료여부 | G 해시코드
 //   'Baekjoon N년' 탭   : A 문제번호 | B 제목 | C 티어(sprout, B5, S3 …) | D 태그 | E 맞힌 사람 | F 완료여부
+// '… 원본' 탭은 읽지 않는다.
 //
 // 설정(한 번만):
 //   - 웹 앱으로 배포(실행: 나, 액세스: 모든 사용자)하고 그 주소를 봇 .env의 CODING_HOOK_URL에 넣는다.
@@ -19,7 +20,7 @@
 // ============================================================
 
 // ===================== 편집기에서 실행하는 함수 =====================
-//   showNextProblems    플랫폼별 다음 문제를 로그로 확인(시트 변경 없음)
+//   showNextProblems    연차 탭마다 첫 문제를 로그로 확인(시트 변경 없음)
 //   stopCodingNotices   예전 발송 트리거를 지움(이제 봇이 보내므로 시간 트리거가 필요 없다)
 
 var PLATFORMS = [
@@ -27,15 +28,9 @@ var PLATFORMS = [
   { key: "swea", label: "SWEA", prefix: "SWEA", cols: 7 },
   { key: "baekjoon", label: "백준", prefix: "Baekjoon", cols: 6 }
 ];
-var YEARS = ["1년", "2년", "3년"];   // 이 순서로 이어서 보낸다
-
-// 플랫폼의 연차 탭들(있는 것만, 순서대로). 하나도 없으면 빈 배열.
-function yearSheets_(book, pf) {
-  return YEARS.map(function (y) { return book.getSheetByName(pf.prefix + " " + y); }).filter(function (sh) { return sh; });
-}
+var YEARS = ["1년", "2년", "3년"];
 var DONE_COL = 6;          // F열: 완료여부
 var MIN_TOKEN_LEN = 32;
-var LIST_MAX = 50;
 
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
@@ -47,50 +42,51 @@ function doPost(e) {
     p.setProperty("CODING_HOOK_TOKEN", token);
   }
   if (!token || body.token !== token) return out_({ ok: false, error: "bad token" });
-  if (body.action === "list") return out_({ ok: true, platforms: listAll_(Math.min(Number(body.limit) || 20, LIST_MAX)) });
+  if (body.action === "list") {
+    if (YEARS.indexOf(body.tab) === -1) return out_({ ok: false, error: "bad tab" });
+    return out_({ ok: true, platforms: listTab_(body.tab) });
+  }
   if (body.action === "done") return out_(markDone_(body.items || []));
   return out_({ ok: false, error: "unknown action" });
 }
 
-// 플랫폼별로 '완료'가 아닌 앞쪽 행을 limit개까지(1년 탭부터 이어서). 연차 탭이 하나도 없으면 null.
-function listAll_(limit) {
+// 그 연차 탭('1년' …)의 행 전부를 플랫폼별로(위에서부터). 탭이 없는 플랫폼은 null.
+function listTab_(tab) {
   var book = SpreadsheetApp.getActiveSpreadsheet(), res = {};
   PLATFORMS.forEach(function (pf) {
-    var sheets = yearSheets_(book, pf);
-    if (!sheets.length) { Logger.log("❌ '" + pf.prefix + " 1년' 같은 연차 탭을 찾을 수 없습니다."); res[pf.key] = null; return; }
+    var sheet = book.getSheetByName(pf.prefix + " " + tab);
+    if (!sheet) { Logger.log("❌ 시트 '" + pf.prefix + " " + tab + "'를 찾을 수 없습니다."); res[pf.key] = null; return; }
     var rows = [];
-    sheets.forEach(function (sheet) {
-      if (rows.length >= limit || sheet.getLastRow() < 2) return;
+    if (sheet.getLastRow() >= 2) {
       var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, pf.cols).getValues();
-      for (var i = 0; i < data.length && rows.length < limit; i++) {
+      for (var i = 0; i < data.length; i++) {
         var r = data[i];
-        if (r[0] === "" || r[0] === null || String(r[DONE_COL - 1]).trim() === "완료") continue;
-        rows.push({ sheet: sheet.getName(), row: i + 2, num: String(r[0]).trim(), title: String(r[1]), tier: String(r[2]), d: r[3], e: r[4], hash: pf.cols >= 7 ? String(r[6] || "") : "" });
+        if (r[0] === "" || r[0] === null) continue;
+        rows.push({ row: i + 2, num: String(r[0]).trim(), title: String(r[1]), tier: String(r[2]), d: r[3], e: r[4],
+                    f: String(r[DONE_COL - 1] || ""), hash: pf.cols >= 7 ? String(r[6] || "") : "" });
       }
-    });
+    }
     res[pf.key] = rows;
   });
   return res;
 }
 
-// [{platform, num}] → 그 플랫폼의 연차 탭(1년부터)에서 그 번호의 첫 행 F열에 '완료'. 찾지 못한 것은 notfound로 돌려준다.
+// [{tab, platform, num, mark}] → '<사이트> <tab>' 탭에서 그 번호의 행 F열에 mark(없으면 '완료'). 찾지 못한 것은 notfound로 돌려준다.
 function markDone_(items) {
   var book = SpreadsheetApp.getActiveSpreadsheet(), marked = [], notfound = [], cache = {};
   items.forEach(function (it) {
     var pf = PLATFORMS.filter(function (x) { return x.key === it.platform; })[0];
-    if (!pf) { notfound.push(it); return; }
-    if (!cache[pf.key]) cache[pf.key] = yearSheets_(book, pf).filter(function (sh) { return sh.getLastRow() >= 2; })
-      .map(function (sh) { return { sheet: sh, nums: sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues() }; });
-    var num = String(it.num).trim();
-    for (var k = 0; k < cache[pf.key].length; k++) {
-      var t = cache[pf.key][k];
-      for (var i = 0; i < t.nums.length; i++) {
-        if (String(t.nums[i][0]).trim() === num) {
-          t.sheet.getRange(i + 2, DONE_COL).setValue("완료");
-          marked.push(it);
-          Logger.log("✅ " + pf.label + " " + num + " 완료 표시(" + t.sheet.getName() + " " + (i + 2) + "행)");
-          return;
-        }
+    var name = pf && YEARS.indexOf(it.tab) !== -1 ? pf.prefix + " " + it.tab : null;
+    var sheet = name && book.getSheetByName(name);
+    if (!sheet || sheet.getLastRow() < 2) { notfound.push(it); return; }
+    if (!cache[name]) cache[name] = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    var nums = cache[name], num = String(it.num).trim();
+    for (var i = 0; i < nums.length; i++) {
+      if (String(nums[i][0]).trim() === num) {
+        sheet.getRange(i + 2, DONE_COL).setValue(String(it.mark || "완료"));
+        marked.push(it);
+        Logger.log("✅ " + name + " " + num + " " + (it.mark || "완료") + "(" + (i + 2) + "행)");
+        return;
       }
     }
     notfound.push(it);
@@ -99,10 +95,12 @@ function markDone_(items) {
 }
 
 function showNextProblems() {
-  var res = listAll_(1);
-  PLATFORMS.forEach(function (pf) {
-    var r = res[pf.key];
-    Logger.log(r === null ? "❌ " + pf.label + ": 탭 없음" : r.length ? "▶ " + pf.label + " 다음: " + r[0].num + "번 " + r[0].title + " [" + r[0].tier + "] (" + r[0].sheet + " " + r[0].row + "행)" : "⚠ " + pf.label + ": 남은 문제 없음");
+  YEARS.forEach(function (tab) {
+    var res = listTab_(tab);
+    PLATFORMS.forEach(function (pf) {
+      var r = res[pf.key];
+      Logger.log(r === null ? "❌ " + pf.prefix + " " + tab + ": 탭 없음" : r.length ? "▶ " + pf.prefix + " " + tab + " 첫 문제: " + r[0].num + "번 " + r[0].title + " [" + r[0].tier + "]" : "⚠ " + pf.prefix + " " + tab + ": 비어 있음");
+    });
   });
 }
 

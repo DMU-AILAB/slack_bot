@@ -115,6 +115,18 @@ CODING_POST_ENABLED = (env("CODING_POST_ENABLED", "false") or "false").lower() =
 CODING_HOOK_URL = env("CODING_HOOK_URL", "") or ""          # 웹 앱 주소(로그에 남기지 않는다)
 CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 앱이 처음 받은 토큰을 등록한다
 CODING_CHANNEL_NAME = env("CODING_CHANNEL_NAME", "2026-코딩테스트") or "2026-코딩테스트"
+# 기수별 채널(2026-12-17): "시작 연도=채널 이름"을 쉼표로. 채널은 시작 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고,
+# 3년이 지나면 그 채널은 다시 1년 탭부터(새 기수). 예: CODING_COHORTS="2027=코딩-1기,2028=코딩-2기,2029=코딩-3기". 비우면 CODING_CHANNEL_NAME 하나(2027년 시작).
+def _cohorts(raw: str) -> tuple[tuple[int, str], ...]:
+    out = []
+    for part in raw.split(","):
+        y, _, name = part.partition("=")
+        if y.strip().isdigit() and name.strip():
+            out.append((int(y.strip()), name.strip().lstrip("#")))
+    return tuple(sorted(out))
+
+
+CODING_COHORTS = _cohorts(env("CODING_COHORTS", "") or "") or ((2027, CODING_CHANNEL_NAME),)
 CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
 # 보내는 달(학기 중만). .env의 CODING_MONTHS="3,4,5,6,9,10,11,12"처럼 바꿀 수 있다. 방학(1·2·7·8월)에는 보내지 않고, 다음 학기에 이어서 보낸다.

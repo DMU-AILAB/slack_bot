@@ -1,18 +1,22 @@
-"""코딩테스트 오늘의 문제: 시트의 문제 목록에서 플랫폼별로 하나씩 골라 코딩테스트 채널에 올린다 (목록은 시트, 게시는 봇).
+"""코딩테스트 오늘의 문제: 시트의 문제 목록에서 플랫폼별로 하나씩 골라 기수별 코딩테스트 채널에 올린다 (목록은 시트, 게시는 봇).
 
 - 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs)을 거쳐 읽는다(시트를 공개 공유하지 않아도 된다).
-- 보내는 달(CODING_MONTHS, 기본 3~6월·9~12월)의 평일(공휴일 제외, CODING_SKIP_HOLIDAYS) CODING_POST_AT 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩 모아 메시지 하나로 올린다.
-  '보내지 않은 것' = 시트에 '완료'가 아니고 NAS 기록에도 없는 것. 사람이 시트에 '완료'를 적어 두면 그 문제는 건너뛴다.
-- 보낸 문제는 data/coding_notice_state.json에 남긴다(기준 기록). 그 뒤 웹 앱으로 시트 F열에도 '완료'를 적는다.
+- 기수별 채널(CODING_COHORTS, "시작 연도=채널"): 채널은 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보낸다.
+  3년이 지나면 같은 채널이 다시 '1년' 탭부터 보낸다(새 기수). 해마다 그해의 탭을 처음부터 보낸다.
+- 시작일(CODING_START_DATE) 이후, 보내는 달(CODING_MONTHS, 기본 3~6월·9~12월)의 평일(공휴일 제외, CODING_SKIP_HOLIDAYS)
+  CODING_POST_AT 이후 하루 한 번, 채널마다 백준·프로그래머스·SWEA에서 그해 그 채널이 아직 보내지 않은 첫 문제를 하나씩 모아 메시지 하나로 올린다.
+  시트 F열에 '건너뜀'이라고 적은 문제는 보내지 않는다.
+- 보낸 문제는 data/coding_notice_state.json에 채널·연도별로 남긴다(기준 기록). 그 뒤 웹 앱으로 그 탭 F열에 '완료 <연도>'를 적는다(사람이 보는 표시).
   시트 쓰기가 실패하면 unsynced에 남겨 다음 주기에 다시 적는다(같은 문제를 다시 보내지는 않는다).
 - 봇이 늦게 켜져도 CODING_LATE_MIN 안이면 그날 문제를 보낸다. 제어판의 coding_send가 꺼져 있으면 보내지 않는다.
+  봇이 초대되지 않은 채널은 건너뛰고(오류 로그) 다른 채널은 보낸다. 초대하면 그날 안에 다음 주기에 보낸다.
 
 명령줄:
-  python -m src.coding.notice --status                       보낸 기록 요약과 다음 문제(상태 변경 없음)
-  python -m src.coding.notice --preview                      다음에 보낼 메시지를 글로 출력(상태 변경 없음)
-  python -m src.coding.notice --test-post --channel 봇-테스트   다음 메시지를 [TEST]로 그 채널에 올림(상태 변경 없음)
-  python -m src.coding.notice --forget programmers 42576     NAS 기록에서 지움(다시 보내려면 시트의 '완료'도 지운다)
-  python -m src.coding.notice --sync                         시트에 아직 적지 못한 '완료'를 지금 적음
+  python -m src.coding.notice --status [--date 2027-03-02]              채널별 진도와 다음 문제(상태 변경 없음)
+  python -m src.coding.notice --preview [--date 2027-03-02]             그날 채널별로 보낼 메시지를 글로 출력(상태 변경 없음)
+  python -m src.coding.notice --test-post --channel 봇-테스트 [--date …]  그 메시지를 [TEST]로 그 채널에 올림(상태 변경 없음)
+  python -m src.coding.notice --forget 코딩-1기 programmers 42576        그 채널의 올해 기록에서 지움(다시 보낸다)
+  python -m src.coding.notice --sync                                    시트에 아직 적지 못한 '완료'를 지금 적음
 """
 import argparse
 import logging
@@ -31,12 +35,13 @@ from src.common.text import kst_now
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-PLATFORMS = [   # (키, 표시 이름) — 메시지 순서(2026-12-17: 백준 → 프로그래머스 → SWEA, 이름은 영문 정식 이름)
+PLATFORMS = [   # (키, 표시 이름) — 메시지 순서(2026-12-17: 백준 → 프로그래머스 → SWEA, 이름은 영문)
     ("baekjoon", "Baekjoon"),
     ("programmers", "Programmers"),
     ("swea", "Software Expert Academy"),
 ]
 LABELS = dict(PLATFORMS)
+YEAR_TABS = ("1년", "2년", "3년")   # 시트 탭 이름의 뒷부분('Baekjoon 1년' …). 기수 1년 차 입문, 2년 차 초급, 3년 차 중급
 
 
 class HookError(RuntimeError):
@@ -58,25 +63,51 @@ def hook(action: str, **kw) -> dict:
     return data
 
 
-def list_candidates(limit: int = 20) -> dict[str, list[dict] | None]:
-    return hook("list", limit=limit)["platforms"]
+def list_candidates(tab: str) -> dict[str, list[dict] | None]:
+    """그 연차 탭('1년' …)의 행 전부(플랫폼별, 위에서부터). 탭이 없는 플랫폼은 None."""
+    return hook("list", tab=tab)["platforms"]
+
+
+# ---------------------------------------------------------------- 기수·연차
+def stage(start_year: int, year: int) -> int | None:
+    """시작 연도가 start_year인 채널이 year에 보낼 연차(0='1년' 1='2년' 2='3년'). 아직 시작 전이면 None. 3년마다 처음부터."""
+    return None if year < start_year else (year - start_year) % len(YEAR_TABS)
+
+
+def active_channels(year: int) -> list[tuple[str, str]]:
+    """그해 보내는 채널들 [(채널, 연차 탭)]."""
+    out = []
+    for start, name in config.CODING_COHORTS:
+        k = stage(start, year)
+        if k is not None:
+            out.append((name, YEAR_TABS[k]))
+    return out
 
 
 # ---------------------------------------------------------------- 상태
+# {"channels": {채널: {"sent": [{year, date, platform, num, title, level}], "days": ["YYYY-MM-DD"]}},
+#  "unsynced": [{tab, platform, num, mark}]}
 def _state_path():
     return config.DATA_DIR / "coding_notice_state.json"
 
 
 def load_state() -> dict:
     st = read_json(_state_path()) or {}
-    st.setdefault("sent", [])
-    st.setdefault("days", [])
+    st.setdefault("channels", {})
     st.setdefault("unsynced", [])
     return st
 
 
+def _ch(st: dict, name: str) -> dict:
+    ch = st["channels"].setdefault(name, {})
+    ch.setdefault("sent", [])
+    ch.setdefault("days", [])
+    return ch
+
+
 def save_state(st: dict) -> None:
-    st["days"] = st["days"][-60:]
+    for ch in st["channels"].values():
+        ch["days"] = ch.get("days", [])[-60:]
     write_json(_state_path(), st, indent=1)
 
 
@@ -91,17 +122,19 @@ def _key(platform: str, num) -> str:
     return f"{platform}:{_num(num)}"
 
 
-def sent_keys(st: dict) -> set[str]:
-    return {_key(x["platform"], x["num"]) for x in st["sent"]}
+def sent_keys(st: dict, channel: str, year: int) -> set[str]:
+    """그 채널이 그해 보낸 문제(해가 바뀌면 다른 탭이므로 그해 것만 본다)."""
+    return {_key(x["platform"], x["num"]) for x in _ch(st, channel)["sent"] if x.get("year") == year}
 
 
 # ---------------------------------------------------------------- 고르기
 def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]]:
     """플랫폼마다 보내지 않은 첫 행. (고른 것 [(플랫폼, 행)], 보낼 게 없는 플랫폼 이름).
-    난이도로 거르지 않는다: 보낼 문제와 순서는 시트의 전송 탭이 정한다."""
+    난이도로 거르지 않는다: 보낼 문제와 순서는 시트의 탭이 정한다. F열이 '건너뜀'인 행은 뺀다."""
     picks, empty = [], []
     for key, label in PLATFORMS:
-        row = next((r for r in (cands.get(key) or []) if _key(key, r["num"]) not in sent), None)
+        row = next((r for r in (cands.get(key) or [])
+                    if _key(key, r["num"]) not in sent and str(r.get("f") or "").strip() != "건너뜀"), None)
         if row:
             picks.append((key, row))
         else:
@@ -197,8 +230,9 @@ def today_label(d: date) -> str:
     return f"{d.month:02d}/{d.day:02d}({WEEKDAY_KO[d.weekday()]})"
 
 
-def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, test: bool = False) -> dict:
-    header = ("🧪 [TEST] " if test else "") + "오늘의 코딩테스트 문제 · " + today_label(today)
+def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, test: bool = False, note: str = "") -> dict:
+    """note는 시험 게시에서 어느 채널용인지 적을 때만(실제 게시에는 넣지 않는다)."""
+    header = ("🧪 [TEST] " if test else "") + "오늘의 코딩테스트 문제 · " + today_label(today) + (f" ({note})" if note else "")
     blocks = [{"type": "header", "text": {"type": "plain_text", "text": header, "emoji": True}},
               {"type": "context", "elements": [{"type": "mrkdwn", "text": "세 문제 중 하나를 골라 풀어 보세요."}]}]
     lines = [header]
@@ -258,66 +292,90 @@ def sync(st: dict | None = None) -> int:
     if not st["unsynced"]:
         return 0
     res = hook("done", items=st["unsynced"])
-    gone = {_key(x["platform"], x["num"]) for x in res.get("marked", []) + res.get("notfound", [])}
+    done = res.get("marked", []) + res.get("notfound", [])
+    gone = {(x.get("tab"), _key(x["platform"], x["num"])) for x in done}
     for x in res.get("notfound", []):
-        log.warning("코딩 완료 표시: 시트에서 %s %s번을 찾지 못함(건너뜀)", LABELS.get(x["platform"], x["platform"]), x["num"])
-    st["unsynced"] = [x for x in st["unsynced"] if _key(x["platform"], x["num"]) not in gone]
+        log.warning("코딩 완료 표시: 시트 %s 탭에서 %s %s번을 찾지 못함(건너뜀)", x.get("tab"), LABELS.get(x["platform"], x["platform"]), x["num"])
+    st["unsynced"] = [x for x in st["unsynced"] if (x.get("tab"), _key(x["platform"], x["num"])) not in gone]
     save_state(st)
     return len(res.get("marked", []))
+
+
+def plan(st: dict, day: date, cands_for=None) -> list[tuple[str, str, list, list]]:
+    """그날 채널별로 보낼 것 [(채널, 탭, picks, empty)]. 이미 보낸 채널은 뺀다. 탭 목록은 탭마다 한 번만 읽는다."""
+    cache, out = {}, []
+    cands_for = cands_for or list_candidates
+    for name, tab in active_channels(day.year):
+        if day.isoformat() in _ch(st, name)["days"]:
+            continue
+        if tab not in cache:
+            cache[tab] = cands_for(tab)
+        picks, empty = pick(cache[tab], sent_keys(st, name, day.year))
+        out.append((name, tab, picks, empty))
+    return out
 
 
 _off_logged: str | None = None
 
 
 def check_and_post(client, now: datetime | None = None) -> bool:
-    """보낼 때가 되었으면 오늘의 문제를 올린다. 올렸으면 True."""
+    """보낼 때가 되었으면 채널마다 오늘의 문제를 올린다. 하나라도 올렸으면 True."""
     global _off_logged
     now = now or kst_now()
+    if not due(now):
+        return False
     st = load_state()
-    today = now.date().isoformat()
-    if today in st["days"] or not due(now):
+    today = now.date()
+    todo = [(name, tab) for name, tab in active_channels(today.year) if today.isoformat() not in _ch(st, name)["days"]]
+    if not todo:
         return False
     if not control.allows("coding_send"):
-        if _off_logged != today:
+        if _off_logged != today.isoformat():
             log.info("코딩 문제: 제어판에서 꺼져 있어 오늘은 보내지 않음")
-            _off_logged = today
+            _off_logged = today.isoformat()
         return False
-    picks, empty = pick(list_candidates(), sent_keys(st))
-    if not picks:
-        log.error("코딩 문제: 세 플랫폼 모두 보낼 문제가 없습니다. 시트에 문제를 추가하세요")
-        st["days"].append(today)        # 오늘은 더 시도하지 않는다
-        save_state(st)
-        return False
-    cid = channel_for(client, config.CODING_CHANNEL_NAME)
-    msg = build_message(picks, empty, now.date())
-    client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
-    for key, r in picks:
-        num = _num(r["num"])
-        st["sent"].append({"date": today, "platform": key, "num": num, "title": r.get("title", ""), "level": level_label(key, r.get("tier"))})
-        st["unsynced"].append({"platform": key, "num": num})
-        log.info("코딩 문제 게시: %s %s번 %s", LABELS[key], num, r.get("title", ""))
-    st["days"].append(today)
+    posted = False
+    for name, tab, picks, empty in plan(st, today):
+        ch = _ch(st, name)
+        if not picks:
+            log.error("코딩 문제: #%s(%s 탭)에 보낼 문제가 없습니다. 시트를 확인하세요", name, tab)
+            ch["days"].append(today.isoformat())        # 오늘은 더 시도하지 않는다
+            continue
+        try:
+            cid = channel_for(client, name)
+        except NotInChannel as e:                        # 그 채널만 건너뛰고 그날은 열어 둔다(초대하면 다음 주기에 보냄)
+            log.error("코딩 문제 게시 못 함: %s", e)
+            continue
+        msg = build_message(picks, empty, today)
+        client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
+        for key, r in picks:
+            num = _num(r["num"])
+            ch["sent"].append({"year": today.year, "date": today.isoformat(), "platform": key, "num": num,
+                               "title": r.get("title", ""), "level": level_label(key, r.get("tier"))})
+            st["unsynced"].append({"tab": tab, "platform": key, "num": num, "mark": f"완료 {today.year}"})
+            log.info("코딩 문제 게시: #%s %s %s번 %s", name, LABELS[key], num, r.get("title", ""))
+        ch["days"].append(today.isoformat())
+        posted = True
     save_state(st)                      # 기준 기록을 먼저 남기고 시트는 그다음(실패해도 다시 보내지 않음)
-    try:
-        sync(st)
-    except HookError as e:
-        log.warning("코딩 완료 표시를 시트에 적지 못함(다음 주기에 다시): %s", e)
-    return True
+    if posted:
+        try:
+            sync(st)
+        except HookError as e:
+            log.warning("코딩 완료 표시를 시트에 적지 못함(다음 주기에 다시): %s", e)
+    return posted
 
 
 def loop(client, stop: threading.Event | None = None) -> None:
     stop = stop or threading.Event()
-    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, 공휴일 %s, 시작일 %s, #%s", *config.CODING_POST_AT,
+    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, 공휴일 %s, 시작일 %s, 채널 %s", *config.CODING_POST_AT,
              "·".join(map(str, config.CODING_MONTHS)), "쉼" if config.CODING_SKIP_HOLIDAYS else "보냄",
-             config.CODING_START_DATE or "없음", config.CODING_CHANNEL_NAME)
+             config.CODING_START_DATE or "없음", ", ".join(f"#{n}({y}~)" for y, n in config.CODING_COHORTS))
     while not stop.is_set():
         try:
             st = load_state()
             if st["unsynced"]:
                 sync(st)
             check_and_post(client)
-        except NotInChannel as e:
-            log.error("코딩 문제 게시 못 함: %s", e)
         except HookError as e:
             log.warning("코딩 문제: %s (다음 주기에 다시)", e)
         except Exception:
@@ -326,17 +384,20 @@ def loop(client, stop: threading.Event | None = None) -> None:
 
 
 # ---------------------------------------------------------------- 명령줄
-def status_text(st: dict, cands: dict | None) -> str:
+def status_text(st: dict, day: date, cands_for=None) -> str:
     lines = []
-    for key, label in PLATFORMS:
-        mine = [x for x in st["sent"] if x["platform"] == key]
-        last = f"마지막 {mine[-1]['date']} {mine[-1]['num']}번 {mine[-1]['title']}" if mine else "보낸 문제 없음"
-        nxt = ""
-        if cands is not None:
-            picks, _ = pick({key: cands.get(key)}, sent_keys(st))
-            nxt = f" / 다음 {picks[0][1]['num']}번 {picks[0][1].get('title', '')}" if picks else " / 다음 없음"
-        lines.append(f"{label}: {len(mine)}문제 보냄, {last}{nxt}")
-    lines.append(f"보낸 날: {len(st['days'])}일 (마지막 {st['days'][-1] if st['days'] else '-'})")
+    cache = {}
+    cands_for = cands_for or list_candidates
+    for name, tab in active_channels(day.year) or []:
+        mine = [x for x in _ch(st, name)["sent"] if x.get("year") == day.year]
+        last = f"마지막 {mine[-1]['date']} {LABELS[mine[-1]['platform']]} {mine[-1]['num']}번" if mine else "보낸 문제 없음"
+        if tab not in cache:
+            cache[tab] = cands_for(tab)
+        picks, _ = pick(cache[tab], sent_keys(st, name, day.year))
+        nxt = ", ".join(f"{LABELS[k]} {r['num']}번" for k, r in picks) or "없음"
+        lines.append(f"#{name} ({day.year}년 {tab} 탭): {len(mine)}문제 보냄, {last} / 다음 {nxt}")
+    if not lines:
+        lines.append(f"{day.year}년에 보내는 채널이 없습니다(CODING_COHORTS: {config.CODING_COHORTS})")
     lines.append(f"시트에 아직 적지 못한 완료: {len(st['unsynced'])}건")
     return "\n".join(lines)
 
@@ -347,36 +408,43 @@ def main(argv=None) -> None:
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--test-post", action="store_true")
     ap.add_argument("--channel", default="봇-테스트")
-    ap.add_argument("--forget", nargs=2, metavar=("PLATFORM", "NUM"))
+    ap.add_argument("--date", help="이 날짜 기준으로 보기(YYYY-MM-DD, 기본 오늘)")
+    ap.add_argument("--forget", nargs=3, metavar=("CHANNEL", "PLATFORM", "NUM"))
     ap.add_argument("--sync", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     st = load_state()
+    day = date.fromisoformat(a.date) if a.date else kst_now().date()
     if a.forget:
-        k = _key(*a.forget)
-        before = len(st["sent"])
-        st["sent"] = [x for x in st["sent"] if _key(x["platform"], x["num"]) != k]
-        st["unsynced"] = [x for x in st["unsynced"] if _key(x["platform"], x["num"]) != k]
+        name, plat, num = a.forget
+        name, k = name.lstrip("#"), _key(plat, num)
+        ch = _ch(st, name)
+        before = len(ch["sent"])
+        ch["sent"] = [x for x in ch["sent"] if not (x.get("year") == day.year and _key(x["platform"], x["num"]) == k)]
         save_state(st)
-        print(f"{k}: NAS 기록 {before - len(st['sent'])}건 지움. 다시 보내려면 시트의 '완료'도 지우세요")
+        print(f"#{name} {day.year}년 {k}: 기록 {before - len(ch['sent'])}건 지움")
         return
     if a.sync:
         print(f"시트에 완료 {sync(st)}건 적음")
         return
-    cands = list_candidates() if (a.status or a.preview or a.test_post) else None
     if a.status:
-        print(status_text(st, cands))
+        print(status_text(st, day))
     if a.preview or a.test_post:
-        picks, empty = pick(cands, sent_keys(st))
-        msg = build_message(picks, empty, kst_now().date(), test=a.test_post)
-        if a.preview:
-            print(msg["text"])
+        client = None
         if a.test_post:
             from slack_sdk import WebClient
             client = WebClient(token=config.env("SLACK_BOT_TOKEN"))
-            client.chat_postMessage(channel=channel_for(client, a.channel), text=msg["text"], blocks=msg["blocks"],
-                                    unfurl_links=False, unfurl_media=False)
-            print(f"#{a.channel}에 올렸습니다")
+        items = plan(st, day)
+        if not items:
+            print(f"{day}에 보낼 채널이 없습니다")
+        for name, tab, picks, empty in items:
+            msg = build_message(picks, empty, day, test=a.test_post, note=f"#{name} · {tab} 탭" if a.test_post else "")
+            if a.preview:
+                print(f"--- #{name} ({tab} 탭)\n{msg['text']}")
+            if a.test_post:
+                client.chat_postMessage(channel=channel_for(client, a.channel), text=msg["text"], blocks=msg["blocks"],
+                                        unfurl_links=False, unfurl_media=False)
+                print(f"#{name}용 메시지를 #{a.channel}에 올렸습니다")
 
 
 if __name__ == "__main__":

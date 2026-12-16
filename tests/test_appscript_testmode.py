@@ -80,19 +80,22 @@ def test_news_normal_vs_test(r):
 
 
 # ---------------------------------------------------------------- 코딩테스트 (게시는 봇, 스크립트는 목록 웹 앱)
-def test_coding_list_returns_rows_not_done_per_platform(r):
+def test_coding_list_returns_all_rows_of_the_year_tab(r):
     x = r["coding_list"]
     assert x["posts"] == [] and x["setValues"] == []
     p = x["returned"]["platforms"]
-    assert [(i["row"], i["num"]) for i in p["programmers"]] == [(3, "181937")]          # '완료' 행은 빼고, 연차 없는 예전 'Programmers' 탭은 읽지 않음
-    assert p["swea"][0]["hash"] == "AV5def" and p["swea"][0]["tier"] == "D3"
-    assert [(i["sheet"], i["row"], i["num"]) for i in p["baekjoon"]] == [("Baekjoon 1년", 3, "2438"), ("Baekjoon 2년", 2, "1271")]   # 1년 다음 2년
+    assert [(i["row"], i["num"], i["f"]) for i in p["programmers"]] == [(2, "181936", "완료"), (3, "181937", "")]   # '완료' 행도 준다(봇이 고름)
+    assert p["swea"][1]["hash"] == "AV5def" and p["swea"][1]["tier"] == "D3"
+    assert [i["num"] for i in p["baekjoon"]] == ["1000", "2438"]                                # 1년 탭만
+    assert [i["num"] for i in r["coding_list_2"]["returned"]["platforms"]["baekjoon"]] == ["1271"]
+    assert r["coding_list_2"]["returned"]["platforms"]["programmers"] is None                  # 2년 탭이 없는 플랫폼
+    assert r["coding_list_bad_tab"]["returned"] == {"ok": False, "error": "bad tab"}
 
 
-def test_coding_done_marks_the_row_with_that_number(r):
+def test_coding_done_writes_the_mark_in_that_tab(r):
     x = r["coding_done"]
-    assert x["returned"]["ok"] and sorted(x["setOn"]) == [["Baekjoon 2년", 2, 6, "완료"], ["SWEA 1년", 3, 6, "완료"]]   # 백준 1271은 2년 탭에 있음
-    assert x["returned"]["notfound"] == [{"platform": "programmers", "num": "999"}]
+    assert x["returned"]["ok"] and sorted(x["setOn"]) == [["Baekjoon 2년", 2, 6, "완료 2028"], ["SWEA 1년", 3, 6, "완료 2027"]]
+    assert [(i["tab"], i["num"]) for i in x["returned"]["notfound"]] == [("1년", "999"), ("1년", "1271")]   # 다른 탭의 번호는 찾지 않음
     assert x["posts"] == []
 
 
@@ -107,7 +110,7 @@ def test_coding_old_trigger_sends_nothing_and_removes_its_triggers(r):
     x = r["coding_old_trigger"]
     assert x["posts"] == [] and x["setValues"] == []
     assert sorted(x["deleted"]) == ["sendCodingProblem/CLOCK", "sendDailyProgrammers/CLOCK"]      # 다른 함수의 트리거는 그대로
-    assert any("다음: 2438번 별 찍기 - 1" in l for l in r["coding_show_next"]["logs"])
+    assert any("Baekjoon 1년 첫 문제: 1000번 A+B" in l for l in r["coding_show_next"]["logs"])
 
 
 # ---------------------------------------------------------------- 편집기에서 고르는 test… 함수
