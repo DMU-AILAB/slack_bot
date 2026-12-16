@@ -75,9 +75,19 @@ def test_only_in_semester_months(hk, monkeypatch):
     for d in (date(2027, 1, 5), date(2027, 2, 2), date(2027, 7, 6), date(2027, 8, 3)):   # 방학 중 화요일
         assert not notice.check_and_post(c, datetime(d.year, d.month, d.day, 9, 5, tzinfo=KST))
     assert c.sent == []
-    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))               # 3월 첫 평일에 다시 시작
+    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))               # 3월 첫 평일(3/1 삼일절 다음)에 다시 시작
     monkeypatch.setattr(config, "CODING_MONTHS", (1,))
     assert not notice.check_and_post(c, datetime(2027, 3, 3, 9, 5, tzinfo=KST))
+
+
+def test_skips_korean_holidays(hk, monkeypatch):
+    c = Client()
+    for d in (date(2027, 3, 1), date(2027, 9, 15), date(2027, 10, 4), date(2027, 10, 11)):   # 삼일절, 추석, 개천절·한글날 대체공휴일
+        assert notice.is_holiday(d)
+        assert not notice.check_and_post(c, datetime(d.year, d.month, d.day, 9, 5, tzinfo=KST))
+    assert c.sent == [] and not notice.is_holiday(date(2027, 3, 2))
+    monkeypatch.setattr(config, "CODING_SKIP_HOLIDAYS", False)
+    assert notice.check_and_post(c, datetime(2027, 3, 1, 9, 5, tzinfo=KST))
 
 def test_sheet_failure_does_not_resend_and_is_retried(hk):
     hk["fail"] = True
