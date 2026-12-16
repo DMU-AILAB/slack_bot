@@ -31,7 +31,7 @@ const LK = JSON.stringify({ data: { activities: { nodes: [
   { id: "5", title: "그림책 공모전", recruitCloseAt: 1797865199999 } ] } } });
 
 function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03:00:00Z", rows = [], tabRows = {}, sheetName, triggers = [], rssCount = 5, comCount = 0, comBase = 100, geekIds = [38001, 38002, 38003], geekStatus = 200, lk = LK, mail = [], details = {}, botOk = true, other = () => null, control = null }) {
-  const out = { deletedRows: [], posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
+  const out = { setOn: [], deletedRows: [], posts: [], appended: [], byTab: {}, headers: [], setValues: [], propSets: [], logs: [], deleted: [], created: [], insertedSheets: [], mails: [], headerRow: {}, rangeSets: [] };
   const store = { ...props };
   // 스프레드시트의 탭들: sheetName(있으면)에 rows가 들어 있고, tabRows로 다른 기존 탭을 줄 수 있다. 없는 탭은 insertSheet로 만들어진다.
   const tabsData = { ...(sheetName ? { [sheetName]: rows } : {}), ...tabRows };
@@ -45,7 +45,7 @@ function run({ emptyTabs, file, extra = "", fn, props = {}, now = "2026-11-21T03
       getValues: () => (r === 1 ? [(out.headerRow[name] || []).slice(c - 1, c - 1 + (nc || 99))]
         : data.slice(r - 2, nr ? r - 2 + nr : undefined).map(x => x.slice(c - 1, c - 1 + (nc || x.length)))),
       setValues: vs => { if (r === 1) out.headerRow[name] = vs[0]; else out.rangeSets.push([r, c, vs]); },
-      getValue: () => "", setValue: v => out.setValues.push([r, c, v]) }) }; })());
+      getValue: () => "", setValue: v => { out.setValues.push([r, c, v]); out.setOn.push([name, r, c, v]); } }), getName: () => name }; })());
   const defaultSheet = mkSheet(sheetName || "default");
   const FakeDate = class extends RealDate { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return new RealDate(now).getTime(); } };
   const ctx = vm.createContext({
@@ -141,7 +141,9 @@ function watchdogScenarios() {
 }
 
 function codingScenarios() {
-  const TK = "c".repeat(32), C = { file: "coding_notice.gs", now: TUE, sheetName: "Programmers", rows: PRG, tabRows: { SWEA: SW, Baekjoon: BOJ } };
+  // 전송 탭은 학년마다 하나('<사이트> 1학년' → '2학년' → '3학년'). 백준은 1학년 탭 2문제 + 2학년 탭 1문제로 학년을 넘어가는지 본다. 이름이 학년 없는 예전 탭은 읽지 않는다.
+  const TK = "c".repeat(32), C = { file: "coding_notice.gs", now: TUE, sheetName: "Programmers 1학년", rows: PRG,
+    tabRows: { "SWEA 1학년": SW, "Baekjoon 1학년": BOJ.slice(0, 2), "Baekjoon 2학년": BOJ.slice(2), Programmers: [["1", "예전 탭", "Lv. 0", 1, 0.9, ""]] } };
   const post = body => `function ping_() { return doPost({ postData: { contents: ${JSON.stringify(JSON.stringify(body))} } }); }`;
   return {
     coding_list: run({ ...C, props: { CODING_HOOK_TOKEN: TK }, extra: post({ token: TK, action: "list", limit: 5 }), fn: "ping_" }),
