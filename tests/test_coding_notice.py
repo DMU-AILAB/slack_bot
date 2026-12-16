@@ -109,8 +109,8 @@ def test_sheet_failure_does_not_resend_and_is_retried(hk):
     assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
     assert notice.check_and_post(c, TUE_9.replace(day=16))
     t = c.sent[1]["text"]
-    assert "42576" not in t and "Baekjoon Online Judge [입문] 1271번 : 엄청난 부자2" in t
-    assert "Programmers, SW Expert Academy: 오늘은 보낼 문제가 없습니다." in t
+    assert "42576" not in t and "Baekjoon [입문] 1271번 : 엄청난 부자2" in t
+    assert "Programmers, Software Expert Academy: 오늘은 보낼 문제가 없습니다." in t
 
 
 def test_switch_off_or_not_in_channel_posts_nothing_and_keeps_day_open(hk, monkeypatch):
@@ -138,12 +138,12 @@ def test_message_layout_matches_old_script():
     t = m["text"]
     assert t.startswith("오늘의 코딩테스트 문제 · 12/15(화)")
     assert "Programmers [초급] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
-    assert "SW Expert Academy [초급] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
-    assert "Baekjoon Online Judge [입문] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
+    assert "Software Expert Academy [초급] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
+    assert "Baekjoon [입문] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
     secs = [b for b in m["blocks"] if b["type"] == "section"]
-    assert [s["text"]["text"].split("*")[1] for s in secs] == ["Baekjoon Online Judge", "Programmers", "SW Expert Academy"]
+    assert [s["text"]["text"].split("*")[1] for s in secs] == ["Baekjoon", "Programmers", "Software Expert Academy"]
     assert not any(b["type"] == "actions" or "accessory" in b for b in m["blocks"])        # 버튼 없이 제목이 링크
-    assert secs[0]["text"]["text"] == "*Baekjoon Online Judge*  `입문`\n*<https://www.acmicpc.net/problem/2438|2438번 : 별 찍기 - 1>*"
+    assert secs[0]["text"]["text"] == "*Baekjoon*  `입문`\n*<https://www.acmicpc.net/problem/2438|2438번 : 별 찍기 - 1>*"
     notes = [b["elements"][0]["text"] for b in m["blocks"] if b["type"] == "context"][1:]
     assert notes[0] == "분류: 구현 · 맞힌 사람 214,946명"
     assert notes[1] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[2]
@@ -164,7 +164,7 @@ def test_forget_and_status(hk, capsys):
     st = notice.load_state()
     assert [x["num"] for x in st["sent"]] == ["42576", "1204"]
     s = notice.status_text(st, hk["cands"])
-    assert "Baekjoon Online Judge: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
+    assert "Baekjoon: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
     assert "Programmers: 1문제 보냄, 마지막 2026-12-15 42576번 완주하지 못한 선수 / 다음 없음" in s
 
 

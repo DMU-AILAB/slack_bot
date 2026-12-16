@@ -32,9 +32,9 @@ log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
 PLATFORMS = [   # (키, 표시 이름) — 메시지 순서(2026-12-17: 백준 → 프로그래머스 → SWEA, 이름은 영문 정식 이름)
-    ("baekjoon", "Baekjoon Online Judge"),
+    ("baekjoon", "Baekjoon"),
     ("programmers", "Programmers"),
-    ("swea", "SW Expert Academy"),
+    ("swea", "Software Expert Academy"),
 ]
 LABELS = dict(PLATFORMS)
 
