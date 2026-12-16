@@ -119,7 +119,7 @@ CODING_POST_AT = (9, 0)                                     # 평일 이 시각 
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
 CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜져도 이 시간 안이면 그날 문제를 보낸다(그 뒤면 건너뜀)
 CODING_POLL_MIN = 5
-CODING_MAX_LEVEL = 3                                        # 이 묶음까지만 보낸다(0 입문 1 초급 2 중급 3 고급). 2026-12-17: 시트를 묶음별 165문제로 다시 짜면서 중급 기간에 Lv.3·D4를 빌려 와 쓰므로 모두 보냄
+CODING_MAX_LEVEL = 2                                        # 이 묶음까지만 보낸다(0 입문 1 초급 2 중급 3 고급). 전송 탭에는 고급이 없음(전체 목록은 '… 원본' 탭)
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다
 CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,
