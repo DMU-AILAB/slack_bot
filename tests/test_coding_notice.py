@@ -30,7 +30,8 @@ class Client:
 
 @pytest.fixture
 def hk(tmp_data, monkeypatch):
-    """웹 앱 모의: list는 cands를, done은 marked로. fail=True면 done이 실패."""
+    """웹 앱 모의: list는 cands를, done은 marked로. fail=True면 done이 실패. 시작일은 따로 시험하므로 끈다."""
+    monkeypatch.setattr(config, "CODING_START_DATE", "")
     h = {"cands": {"programmers": list(PRG), "swea": list(SW), "baekjoon": list(BOJ)}, "done": [], "fail": False}
 
     def hook(action, **kw):
@@ -88,6 +89,14 @@ def test_skips_korean_holidays(hk, monkeypatch):
     assert c.sent == [] and not notice.is_holiday(date(2027, 3, 2))
     monkeypatch.setattr(config, "CODING_SKIP_HOLIDAYS", False)
     assert notice.check_and_post(c, datetime(2027, 3, 1, 9, 5, tzinfo=KST))
+
+
+def test_waits_until_start_date(hk, monkeypatch):
+    monkeypatch.setattr(config, "CODING_START_DATE", "2027-03-01")
+    c = Client()
+    assert not notice.check_and_post(c, TUE_9)                                            # 2026-12-15: 시작 전
+    assert not notice.check_and_post(c, datetime(2027, 3, 1, 9, 5, tzinfo=KST))            # 시작일이지만 삼일절
+    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))
 
 def test_sheet_failure_does_not_resend_and_is_retried(hk):
     hk["fail"] = True

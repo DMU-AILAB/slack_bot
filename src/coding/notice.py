@@ -242,8 +242,10 @@ def is_holiday(d: date) -> bool:
 
 
 def due(now: datetime) -> bool:
-    """보내는 달(CODING_MONTHS)의 평일, 공휴일이 아니고, 게시 시각 이후 CODING_LATE_MIN 안."""
+    """시작일(CODING_START_DATE) 이후, 보내는 달(CODING_MONTHS)의 평일, 공휴일이 아니고, 게시 시각 이후 CODING_LATE_MIN 안."""
     if now.month not in config.CODING_MONTHS:
+        return False
+    if config.CODING_START_DATE and now.date().isoformat() < config.CODING_START_DATE:
         return False
     if config.CODING_SKIP_HOLIDAYS and is_holiday(now.date()):
         return False
@@ -305,8 +307,9 @@ def check_and_post(client, now: datetime | None = None) -> bool:
 
 def loop(client, stop: threading.Event | None = None) -> None:
     stop = stop or threading.Event()
-    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, #%s", *config.CODING_POST_AT,
-             "·".join(map(str, config.CODING_MONTHS)), config.CODING_CHANNEL_NAME)
+    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, 공휴일 %s, 시작일 %s, #%s", *config.CODING_POST_AT,
+             "·".join(map(str, config.CODING_MONTHS)), "쉼" if config.CODING_SKIP_HOLIDAYS else "보냄",
+             config.CODING_START_DATE or "없음", config.CODING_CHANNEL_NAME)
     while not stop.is_set():
         try:
             st = load_state()

@@ -118,6 +118,7 @@ CODING_CHANNEL_NAME = env("CODING_CHANNEL_NAME", "2026-코딩테스트") or "202
 CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
 # 보내는 달(학기 중만). .env의 CODING_MONTHS="3,4,5,6,9,10,11,12"처럼 바꿀 수 있다. 방학(1·2·7·8월)에는 보내지 않고, 다음 학기에 이어서 보낸다.
+CODING_START_DATE = env("CODING_START_DATE", "2027-03-01") or ""   # 이 날짜(YYYY-MM-DD)부터 보낸다. 비우면 바로. 2026-12-17: 2027학년도 1학기에 처음부터 시작
 CODING_SKIP_HOLIDAYS = (env("CODING_SKIP_HOLIDAYS", "true") or "true").lower() == "true"   # 한국 공휴일(대체공휴일 포함)에는 보내지 않음
 CODING_MONTHS = tuple(int(m) for m in (env("CODING_MONTHS", "3,4,5,6,9,10,11,12") or "").split(",") if m.strip().isdigit())
 CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜져도 이 시간 안이면 그날 문제를 보낸다(그 뒤면 건너뜀)
