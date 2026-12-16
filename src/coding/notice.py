@@ -106,24 +106,37 @@ def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]
 
 
 # ---------------------------------------------------------------- 메시지 (예전 coding_notice.gs와 같은 모양)
-def level_label(platform: str, tier) -> str:
+# 세 사이트 공통 난이도 묶음(2026-12-16, docs/CODING_SUBSCRIPTION.md의 묶음 표). 메시지에는 묶음만 보인다.
+#   입문: 프로그래머스 Lv.0 · SWEA D1 · 백준 새싹
+#   초급: Lv.1 · D2 · 브론즈
+#   중급: Lv.2 · D3~D4 · 실버
+#   고급: Lv.3 이상 · D5 이상 · 골드 이상
+LEVELS = ("입문", "초급", "중급", "고급")
+BOJ_TIER = {"B": 1, "S": 2, "G": 3, "P": 3, "D": 3, "R": 3}
+
+
+def level_rank(platform: str, tier) -> int | None:
+    """시트의 사이트 고유 난이도 → 묶음 번호(0 입문 ~ 3 고급). 읽을 수 없으면 None."""
     t = str(tier or "").strip()
     if not t:
-        return "레벨 -"
+        return None
     if platform == "programmers":
         m = re.search(r"\d+", t)
-        return f"레벨 {m.group()}" if m else t
+        return min(int(m.group()), 3) if m else None
     if platform == "swea":
-        u = t.upper()
-        if u.startswith("D") and u[1:].isdigit():
-            return f"레벨 {int(u[1:]) - 1}"
-        return u
+        m = re.fullmatch(r"[Dd]\s*(\d+)", t)
+        if not m:
+            return None
+        d = int(m.group(1))
+        return 0 if d <= 1 else 1 if d == 2 else 2 if d <= 4 else 3
     if t.lower() == "sprout":
-        return "새싹"
-    names = {"B": "브론즈", "S": "실버", "G": "골드", "P": "플래티넘", "D": "다이아몬드", "R": "루비"}
-    if len(t) >= 2 and t[0].upper() in names and t[1:].strip().isdigit():
-        return f"{names[t[0].upper()]} {t[1:].strip()}"
-    return t
+        return 0
+    return BOJ_TIER.get(t[0].upper()) if len(t) >= 2 and t[1:].strip().isdigit() else None
+
+
+def level_label(platform: str, tier) -> str:
+    rank = level_rank(platform, tier)
+    return LEVELS[rank] if rank is not None else "난이도 -"
 
 
 def percent(v) -> str:
@@ -185,10 +198,8 @@ def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, 
         title = f"{_key(key, r['num']).split(':', 1)[1]}번 : {r.get('title', '')}"
         st = stats(key, r)
         blocks.append({"type": "divider"})
-        # 슬랙의 버튼(accessory)은 그 section 글의 맨 윗줄 높이에 붙는다. 문제 제목 줄 옆에 오도록 제목만 따로 section에 둔다
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`"}})
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"<{url}|{_esc(title)}>"},
-                       "accessory": {"type": "button", "text": {"type": "plain_text", "text": "풀러 가기"}, "url": url, "action_id": f"open_{key}"}})
+        # 버튼 없이 굵은 제목이 곧 문제 링크(2026-12-16: 버튼과 제목 링크가 같은 일을 해 하나로)
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`\n*<{url}|{_esc(title)}>*"}})
         if st:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": st}]})
         lines.append(f"{LABELS[key]} [{level}] {title} {url}")

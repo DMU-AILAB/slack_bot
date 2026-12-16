@@ -79,7 +79,7 @@ def test_sheet_failure_does_not_resend_and_is_retried(hk):
     assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
     assert notice.check_and_post(c, TUE_9.replace(day=16))
     t = c.sent[1]["text"]
-    assert "42576" not in t and "백준 [브론즈 5] 1271번 : 엄청난 부자2" in t
+    assert "42576" not in t and "백준 [초급] 1271번 : 엄청난 부자2" in t
     assert "프로그래머스, SWEA: 오늘은 보낼 문제가 없습니다." in t
 
 
@@ -107,16 +107,13 @@ def test_message_layout_matches_old_script():
     m = notice.build_message(picks, empty, date(2026, 12, 15))
     t = m["text"]
     assert t.startswith("오늘의 코딩테스트 문제 · 12/15(화)")
-    assert "프로그래머스 [레벨 1] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
-    assert "SWEA [레벨 1] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
-    assert "백준 [새싹] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
+    assert "프로그래머스 [초급] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
+    assert "SWEA [초급] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
+    assert "백준 [입문] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
     secs = [b for b in m["blocks"] if b["type"] == "section"]
-    labels, titles = secs[0::2], secs[1::2]
-    assert [s["text"]["text"].split("*")[1] for s in labels] == ["프로그래머스", "SWEA", "백준"]
-    assert all("accessory" not in s for s in labels)
-    # 버튼은 문제 제목만 있는 section에 붙어 제목 줄 옆에 온다
-    assert all(s["accessory"]["text"]["text"] == "풀러 가기" and s["text"]["text"].startswith("<http") and "\n" not in s["text"]["text"] for s in titles)
-    assert titles[2]["text"]["text"].endswith("|2438번 : 별 찍기 - 1>")
+    assert [s["text"]["text"].split("*")[1] for s in secs] == ["프로그래머스", "SWEA", "백준"]
+    assert not any(b["type"] == "actions" or "accessory" in b for b in m["blocks"])        # 버튼 없이 제목이 링크
+    assert secs[2]["text"]["text"] == "*백준*  `입문`\n*<https://www.acmicpc.net/problem/2438|2438번 : 별 찍기 - 1>*"
     notes = [b["elements"][0]["text"] for b in m["blocks"] if b["type"] == "context"][1:]
     assert notes[0] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[1]
     assert notes[2] == "분류: 구현 · 맞힌 사람 214,946명"
@@ -124,8 +121,11 @@ def test_message_layout_matches_old_script():
 
 
 def test_labels_and_keys():
-    assert notice.level_label("baekjoon", "S3") == "실버 3" and notice.level_label("swea", "d1") == "레벨 0"
-    assert notice.level_label("programmers", "") == "레벨 -" and notice._key("baekjoon", 1000.0) == "baekjoon:1000"
+    lv = notice.level_label
+    assert [lv("programmers", t) for t in ("Lv. 0", "Lv. 1", "Lv. 2", "Lv. 3", "Lv. 5")] == ["입문", "초급", "중급", "고급", "고급"]
+    assert [lv("swea", t) for t in ("D1", "d2", "D3", "D4", "D5", "D8")] == ["입문", "초급", "중급", "중급", "고급", "고급"]
+    assert [lv("baekjoon", t) for t in ("sprout", "B5", "B1", "S3", "G4", "P1")] == ["입문", "초급", "초급", "중급", "고급", "고급"]
+    assert lv("programmers", "") == "난이도 -" and lv("swea", "?") == "난이도 -" and notice._key("baekjoon", 1000.0) == "baekjoon:1000"
 
 
 def test_forget_and_status(hk, capsys):
