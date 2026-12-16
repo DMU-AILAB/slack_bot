@@ -55,9 +55,9 @@ def test_posts_once_on_weekday_records_on_nas_then_marks_sheet(hk):
     assert not notice.check_and_post(c, TUE_9.replace(minute=30))            # 같은 날 두 번 보내지 않음
     assert len(c.sent) == 1
     st = notice.load_state()
-    assert [(x["platform"], x["num"]) for x in st["sent"]] == [("programmers", "42576"), ("swea", "1204"), ("baekjoon", "2438")]
+    assert [(x["platform"], x["num"]) for x in st["sent"]] == [("baekjoon", "2438"), ("programmers", "42576"), ("swea", "1204")]
     assert st["days"] == ["2026-12-15"] and st["unsynced"] == []
-    assert hk["done"] == [[{"platform": "programmers", "num": "42576"}, {"platform": "swea", "num": "1204"}, {"platform": "baekjoon", "num": "2438"}]]
+    assert hk["done"] == [[{"platform": "baekjoon", "num": "2438"}, {"platform": "programmers", "num": "42576"}, {"platform": "swea", "num": "1204"}]]
 
 
 def test_not_before_time_not_on_weekend_not_too_late(hk):
@@ -109,8 +109,8 @@ def test_sheet_failure_does_not_resend_and_is_retried(hk):
     assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
     assert notice.check_and_post(c, TUE_9.replace(day=16))
     t = c.sent[1]["text"]
-    assert "42576" not in t and "백준 [입문] 1271번 : 엄청난 부자2" in t
-    assert "프로그래머스, SWEA: 오늘은 보낼 문제가 없습니다." in t
+    assert "42576" not in t and "Baekjoon Online Judge [입문] 1271번 : 엄청난 부자2" in t
+    assert "Programmers, SW Expert Academy: 오늘은 보낼 문제가 없습니다." in t
 
 
 def test_switch_off_or_not_in_channel_posts_nothing_and_keeps_day_open(hk, monkeypatch):
@@ -137,16 +137,16 @@ def test_message_layout_matches_old_script():
     m = notice.build_message(picks, empty, date(2026, 12, 15))
     t = m["text"]
     assert t.startswith("오늘의 코딩테스트 문제 · 12/15(화)")
-    assert "프로그래머스 [초급] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
-    assert "SWEA [초급] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
-    assert "백준 [입문] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
+    assert "Programmers [초급] 42576번 : 완주하지 못한 선수 https://school.programmers.co.kr/learn/courses/30/lessons/42576" in t
+    assert "SW Expert Academy [초급] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
+    assert "Baekjoon Online Judge [입문] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
     secs = [b for b in m["blocks"] if b["type"] == "section"]
-    assert [s["text"]["text"].split("*")[1] for s in secs] == ["프로그래머스", "SWEA", "백준"]
+    assert [s["text"]["text"].split("*")[1] for s in secs] == ["Baekjoon Online Judge", "Programmers", "SW Expert Academy"]
     assert not any(b["type"] == "actions" or "accessory" in b for b in m["blocks"])        # 버튼 없이 제목이 링크
-    assert secs[2]["text"]["text"] == "*백준*  `입문`\n*<https://www.acmicpc.net/problem/2438|2438번 : 별 찍기 - 1>*"
+    assert secs[0]["text"]["text"] == "*Baekjoon Online Judge*  `입문`\n*<https://www.acmicpc.net/problem/2438|2438번 : 별 찍기 - 1>*"
     notes = [b["elements"][0]["text"] for b in m["blocks"] if b["type"] == "context"][1:]
-    assert notes[0] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[1]
-    assert notes[2] == "분류: 구현 · 맞힌 사람 214,946명"
+    assert notes[0] == "분류: 구현 · 맞힌 사람 214,946명"
+    assert notes[1] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[2]
     assert notice.build_message(picks, empty, date(2026, 12, 15), test=True)["text"].startswith("🧪 [TEST] ")
 
 
@@ -164,8 +164,8 @@ def test_forget_and_status(hk, capsys):
     st = notice.load_state()
     assert [x["num"] for x in st["sent"]] == ["42576", "1204"]
     s = notice.status_text(st, hk["cands"])
-    assert "백준: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
-    assert "프로그래머스: 1문제 보냄, 마지막 2026-12-15 42576번 완주하지 못한 선수 / 다음 없음" in s
+    assert "Baekjoon Online Judge: 0문제 보냄, 보낸 문제 없음 / 다음 2438번 별 찍기 - 1" in s
+    assert "Programmers: 1문제 보냄, 마지막 2026-12-15 42576번 완주하지 못한 선수 / 다음 없음" in s
 
 
 def test_hook_requires_url_and_long_token(monkeypatch):
@@ -179,4 +179,4 @@ def test_pick_sends_sheet_rows_regardless_of_level():
              "swea": [{"num": "3", "title": "D4 문제", "tier": "D4"}],
              "baekjoon": [{"num": "4", "title": "실버", "tier": "S1"}]}
     picks, empty = notice.pick(cands, set())
-    assert [(k, r["num"]) for k, r in picks] == [("programmers", "1"), ("swea", "3"), ("baekjoon", "4")] and empty == []
+    assert [(k, r["num"]) for k, r in picks] == [("baekjoon", "4"), ("programmers", "1"), ("swea", "3")] and empty == []
