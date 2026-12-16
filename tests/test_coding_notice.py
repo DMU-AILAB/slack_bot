@@ -79,7 +79,7 @@ def test_sheet_failure_does_not_resend_and_is_retried(hk):
     assert notice.sync() == 3 and notice.load_state()["unsynced"] == []
     assert notice.check_and_post(c, TUE_9.replace(day=16))
     t = c.sent[1]["text"]
-    assert "42576" not in t and "백준 [초급] 1271번 : 엄청난 부자2" in t
+    assert "42576" not in t and "백준 [입문] 1271번 : 엄청난 부자2" in t
     assert "프로그래머스, SWEA: 오늘은 보낼 문제가 없습니다." in t
 
 
@@ -123,8 +123,8 @@ def test_message_layout_matches_old_script():
 def test_labels_and_keys():
     lv = notice.level_label
     assert [lv("programmers", t) for t in ("Lv. 0", "Lv. 1", "Lv. 2", "Lv. 3", "Lv. 5")] == ["입문", "초급", "중급", "고급", "고급"]
-    assert [lv("swea", t) for t in ("D1", "d2", "D3", "D4", "D5", "D8")] == ["입문", "초급", "중급", "중급", "고급", "고급"]
-    assert [lv("baekjoon", t) for t in ("sprout", "B5", "B1", "S3", "G4", "P1")] == ["입문", "초급", "초급", "중급", "고급", "고급"]
+    assert [lv("swea", t) for t in ("D1", "d2", "D3", "D4", "D5", "D8")] == ["입문", "초급", "중급", "고급", "고급", "고급"]
+    assert [lv("baekjoon", t) for t in ("sprout", "B5", "B4", "B3", "B1", "S5", "S1", "G4", "P1")] == ["입문", "입문", "입문", "초급", "초급", "중급", "중급", "고급", "고급"]
     assert lv("programmers", "") == "난이도 -" and lv("swea", "?") == "난이도 -" and notice._key("baekjoon", 1000.0) == "baekjoon:1000"
 
 
@@ -146,7 +146,7 @@ def test_hook_requires_url_and_long_token(monkeypatch):
 
 def test_advanced_problems_are_skipped():
     cands = {"programmers": [{"num": "1", "title": "어려움", "tier": "Lv. 3"}, {"num": "2", "title": "보통", "tier": "Lv. 2"}],
-             "swea": [{"num": "3", "title": "D5 문제", "tier": "D5"}],
+             "swea": [{"num": "3", "title": "D4 문제", "tier": "D4"}],
              "baekjoon": [{"num": "4", "title": "골드", "tier": "G5"}, {"num": "5", "title": "모름", "tier": ""}]}
     picks, empty = notice.pick(cands, set())
     assert [(k, r["num"]) for k, r in picks] == [("programmers", "2"), ("baekjoon", "5")] and empty == ["SWEA"]

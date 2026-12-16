@@ -107,13 +107,14 @@ def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]
 
 
 # ---------------------------------------------------------------- 메시지 (예전 coding_notice.gs와 같은 모양)
-# 세 사이트 공통 난이도 묶음(2026-12-16, docs/CODING_SUBSCRIPTION.md의 묶음 표). 메시지에는 묶음만 보인다.
-#   입문: 프로그래머스 Lv.0 · SWEA D1 · 백준 새싹
-#   초급: Lv.1 · D2 · 브론즈
-#   중급: Lv.2 · D3~D4 · 실버
-#   고급: Lv.3 이상 · D5 이상 · 골드 이상
+# 세 사이트 공통 난이도 묶음(2026-12-16, 문제 제목·백준 태그를 보고 경계를 다시 잡음). 메시지에는 묶음만 보인다.
+#   입문(입출력·조건·반복)            : 프로그래머스 Lv.0 · SWEA D1 · 백준 새싹~B4
+#   초급(배열·문자열 구현, 작은 완전탐색): Lv.1 · D2 · B3~B1
+#   중급(스택·큐·해시, 그리디, BFS/DFS, 기초 DP): Lv.2 · D3 · 실버
+#   고급(최단경로·MST·서로소 집합·심화 DP)    : Lv.3 이상 · D4 이상 · 골드 이상
+# 백준 태그 기준: B4까지 기초 태그만인 문제가 92% 이상, S5부터 중급 개념이 절반 이상. SWEA D4는 MST·서로소 집합·플로이드가 중심.
+# 프로그래머스 SQL 문제와 묶음 안의 예외(SWEA D2의 스택·BFS, Lv.2 끝의 고난도)는 사이트 등급 그대로 둔다.
 LEVELS = ("입문", "초급", "중급", "고급")
-BOJ_TIER = {"B": 1, "S": 2, "G": 3, "P": 3, "D": 3, "R": 3}
 
 
 def level_rank(platform: str, tier) -> int | None:
@@ -129,10 +130,15 @@ def level_rank(platform: str, tier) -> int | None:
         if not m:
             return None
         d = int(m.group(1))
-        return 0 if d <= 1 else 1 if d == 2 else 2 if d <= 4 else 3
+        return 0 if d <= 1 else 1 if d == 2 else 2 if d == 3 else 3
     if t.lower() == "sprout":
         return 0
-    return BOJ_TIER.get(t[0].upper()) if len(t) >= 2 and t[1:].strip().isdigit() else None
+    if len(t) < 2 or not t[1:].strip().isdigit():
+        return None
+    g, n = t[0].upper(), int(t[1:].strip())
+    if g == "B":
+        return 0 if n >= 4 else 1
+    return {"S": 2, "G": 3, "P": 3, "D": 3, "R": 3}.get(g)
 
 
 def level_label(platform: str, tier) -> str:
