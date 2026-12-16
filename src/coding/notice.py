@@ -80,11 +80,15 @@ def save_state(st: dict) -> None:
     write_json(_state_path(), st, indent=1)
 
 
-def _key(platform: str, num) -> str:
+def _num(num) -> str:
     s = str(num).strip()
     if s.endswith(".0") and s[:-2].isdigit():   # 시트 숫자 칸이 42576.0으로 올 때
         s = s[:-2]
-    return f"{platform}:{s}"
+    return s
+
+
+def _key(platform: str, num) -> str:
+    return f"{platform}:{_num(num)}"
 
 
 def sent_keys(st: dict) -> set[str]:
@@ -105,7 +109,7 @@ def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]
     return picks, empty
 
 
-# ---------------------------------------------------------------- 메시지 (예전 coding_notice.gs와 같은 모양)
+# ---------------------------------------------------------------- 메시지
 # 세 사이트 공통 난이도 묶음(2026-12-16, 문제 제목·백준 태그를 보고 경계를 다시 잡음). 메시지에는 묶음만 보인다.
 #   입문(입출력·조건·반복)            : 프로그래머스 Lv.0 · SWEA D1 · 백준 새싹~B4
 #   초급(배열·문자열 구현, 작은 완전탐색): Lv.1 · D2 · B3~B1
@@ -128,8 +132,7 @@ def level_rank(platform: str, tier) -> int | None:
         m = re.fullmatch(r"[Dd]\s*(\d+)", t)
         if not m:
             return None
-        d = int(m.group(1))
-        return 0 if d <= 1 else 1 if d == 2 else 2 if d == 3 else 3
+        return min(max(int(m.group(1)) - 1, 0), 3)   # D1 입문, D2 초급, D3 중급, D4 이상 고급
     if t.lower() == "sprout":
         return 0
     if len(t) < 2 or not t[1:].strip().isdigit():
@@ -163,7 +166,7 @@ def _count(v) -> str:
 
 
 def url_for(platform: str, r: dict) -> str:
-    num = _key(platform, r["num"]).split(":", 1)[1]
+    num = _num(r["num"])
     if platform == "programmers":
         return f"https://school.programmers.co.kr/learn/courses/30/lessons/{num}"
     if platform == "swea":
@@ -201,7 +204,7 @@ def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, 
     lines = [header]
     for key, r in picks:
         url, level = url_for(key, r), level_label(key, r.get("tier"))
-        title = f"{_key(key, r['num']).split(':', 1)[1]}번 : {r.get('title', '')}"
+        title = f"{_num(r['num'])}번 : {r.get('title', '')}"
         st = stats(key, r)
         blocks.append({"type": "divider"})
         # 버튼 없이 굵은 제목이 곧 문제 링크(2026-12-16: 버튼과 제목 링크가 같은 일을 해 하나로)
@@ -265,7 +268,7 @@ def check_and_post(client, now: datetime | None = None) -> bool:
     msg = build_message(picks, empty, now.date())
     client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
     for key, r in picks:
-        num = _key(key, r["num"]).split(":", 1)[1]
+        num = _num(r["num"])
         st["sent"].append({"date": today, "platform": key, "num": num, "title": r.get("title", ""), "level": level_label(key, r.get("tier"))})
         st["unsynced"].append({"platform": key, "num": num})
         log.info("코딩 문제 게시: %s %s번 %s", LABELS[key], num, r.get("title", ""))
@@ -283,8 +286,9 @@ def loop(client, stop: threading.Event | None = None) -> None:
     log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, #%s", *config.CODING_POST_AT, config.CODING_CHANNEL_NAME)
     while not stop.is_set():
         try:
-            if load_state()["unsynced"]:
-                sync()
+            st = load_state()
+            if st["unsynced"]:
+                sync(st)
             check_and_post(client)
         except NotInChannel as e:
             log.error("코딩 문제 게시 못 함: %s", e)

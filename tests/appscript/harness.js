@@ -141,9 +141,9 @@ function watchdogScenarios() {
 }
 
 function codingScenarios() {
-  // 전송 탭은 학년마다 하나('<사이트> 1학년' → '2학년' → '3학년'). 백준은 1학년 탭 2문제 + 2학년 탭 1문제로 학년을 넘어가는지 본다. 이름이 학년 없는 예전 탭은 읽지 않는다.
-  const TK = "c".repeat(32), C = { file: "coding_notice.gs", now: TUE, sheetName: "Programmers 1학년", rows: PRG,
-    tabRows: { "SWEA 1학년": SW, "Baekjoon 1학년": BOJ.slice(0, 2), "Baekjoon 2학년": BOJ.slice(2), Programmers: [["1", "예전 탭", "Lv. 0", 1, 0.9, ""]] } };
+  // 전송 탭은 연차마다 하나('<사이트> 1년' → '2년' → '3년'). 백준은 1년 탭 2문제 + 2년 탭 1문제로 연차을 넘어가는지 본다. 이름이 연차 없는 예전 탭은 읽지 않는다.
+  const TK = "c".repeat(32), C = { file: "coding_notice.gs", now: TUE, sheetName: "Programmers 1년", rows: PRG,
+    tabRows: { "SWEA 1년": SW, "Baekjoon 1년": BOJ.slice(0, 2), "Baekjoon 2년": BOJ.slice(2), Programmers: [["1", "예전 탭", "Lv. 0", 1, 0.9, ""]] } };
   const post = body => `function ping_() { return doPost({ postData: { contents: ${JSON.stringify(JSON.stringify(body))} } }); }`;
   return {
     coding_list: run({ ...C, props: { CODING_HOOK_TOKEN: TK }, extra: post({ token: TK, action: "list", limit: 5 }), fn: "ping_" }),

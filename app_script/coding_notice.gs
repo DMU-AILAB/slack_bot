@@ -5,11 +5,11 @@
 //   - action "done": 보낸 문제를 알리면 해당 탭 F열에 '완료'를 적는다.
 // 보낸 문제의 기준 기록은 봇(NAS)에 있다. 시트의 '완료'는 사람이 보기 위한 표시이고, 사람이 미리 '완료'를 적으면 그 문제는 건너뛴다.
 //
-// 스프레드시트 한 파일의 플랫폼별 전송 탭은 학년마다 하나씩이다(1학년 입문 → 2학년 초급 → 3학년 중급, 탭마다 165문제).
-// 웹 앱은 '<사이트> 1학년' → '2학년' → '3학년' 탭을 차례로 이어서 읽는다. '… 원본' 탭은 읽지 않는다.
-//   'Programmers N학년' 탭: A 문제번호 | B 제목 | C 티어 | D 참여 인원 | E 정답률 | F 완료여부
-//   'SWEA N학년' 탭       : A 문제번호 | B 제목 | C 티어(D1~D8) | D 참여 인원 | E 정답률 | F 완료여부 | G 해시코드
-//   'Baekjoon N학년' 탭   : A 문제번호 | B 제목 | C 티어(sprout, B5, S3 …) | D 태그 | E 맞힌 사람 | F 완료여부
+// 스프레드시트 한 파일의 플랫폼별 전송 탭은 연차마다 하나씩이다(1년 입문 → 2년 초급 → 3년 중급, 탭마다 165문제).
+// 웹 앱은 '<사이트> 1년' → '2년' → '3년' 탭을 차례로 이어서 읽는다. '… 원본' 탭은 읽지 않는다.
+//   'Programmers N년' 탭: A 문제번호 | B 제목 | C 티어 | D 참여 인원 | E 정답률 | F 완료여부
+//   'SWEA N년' 탭       : A 문제번호 | B 제목 | C 티어(D1~D8) | D 참여 인원 | E 정답률 | F 완료여부 | G 해시코드
+//   'Baekjoon N년' 탭   : A 문제번호 | B 제목 | C 티어(sprout, B5, S3 …) | D 태그 | E 맞힌 사람 | F 완료여부
 //
 // 설정(한 번만):
 //   - 웹 앱으로 배포(실행: 나, 액세스: 모든 사용자)하고 그 주소를 봇 .env의 CODING_HOOK_URL에 넣는다.
@@ -23,15 +23,15 @@
 //   stopCodingNotices   예전 발송 트리거를 지움(이제 봇이 보내므로 시간 트리거가 필요 없다)
 
 var PLATFORMS = [
-  { key: "programmers", label: "프로그래머스", sheet: "Programmers", cols: 6 },
-  { key: "swea", label: "SWEA", sheet: "SWEA", cols: 7 },
-  { key: "baekjoon", label: "백준", sheet: "Baekjoon", cols: 6 }
+  { key: "programmers", label: "프로그래머스", prefix: "Programmers", cols: 6 },
+  { key: "swea", label: "SWEA", prefix: "SWEA", cols: 7 },
+  { key: "baekjoon", label: "백준", prefix: "Baekjoon", cols: 6 }
 ];
-var YEARS = ["1학년", "2학년", "3학년"];   // 이 순서로 이어서 보낸다
+var YEARS = ["1년", "2년", "3년"];   // 이 순서로 이어서 보낸다
 
-// 플랫폼의 학년 탭들(있는 것만, 순서대로). 하나도 없으면 빈 배열.
+// 플랫폼의 연차 탭들(있는 것만, 순서대로). 하나도 없으면 빈 배열.
 function yearSheets_(book, pf) {
-  return YEARS.map(function (y) { return book.getSheetByName(pf.sheet + " " + y); }).filter(function (sh) { return sh; });
+  return YEARS.map(function (y) { return book.getSheetByName(pf.prefix + " " + y); }).filter(function (sh) { return sh; });
 }
 var DONE_COL = 6;          // F열: 완료여부
 var MIN_TOKEN_LEN = 32;
@@ -52,12 +52,12 @@ function doPost(e) {
   return out_({ ok: false, error: "unknown action" });
 }
 
-// 플랫폼별로 '완료'가 아닌 앞쪽 행을 limit개까지(1학년 탭부터 이어서). 학년 탭이 하나도 없으면 null.
+// 플랫폼별로 '완료'가 아닌 앞쪽 행을 limit개까지(1년 탭부터 이어서). 연차 탭이 하나도 없으면 null.
 function listAll_(limit) {
   var book = SpreadsheetApp.getActiveSpreadsheet(), res = {};
   PLATFORMS.forEach(function (pf) {
     var sheets = yearSheets_(book, pf);
-    if (!sheets.length) { Logger.log("❌ '" + pf.sheet + " 1학년' 같은 학년 탭을 찾을 수 없습니다."); res[pf.key] = null; return; }
+    if (!sheets.length) { Logger.log("❌ '" + pf.prefix + " 1년' 같은 연차 탭을 찾을 수 없습니다."); res[pf.key] = null; return; }
     var rows = [];
     sheets.forEach(function (sheet) {
       if (rows.length >= limit || sheet.getLastRow() < 2) return;
@@ -73,7 +73,7 @@ function listAll_(limit) {
   return res;
 }
 
-// [{platform, num}] → 그 플랫폼의 학년 탭(1학년부터)에서 그 번호의 첫 행 F열에 '완료'. 찾지 못한 것은 notfound로 돌려준다.
+// [{platform, num}] → 그 플랫폼의 연차 탭(1년부터)에서 그 번호의 첫 행 F열에 '완료'. 찾지 못한 것은 notfound로 돌려준다.
 function markDone_(items) {
   var book = SpreadsheetApp.getActiveSpreadsheet(), marked = [], notfound = [], cache = {};
   items.forEach(function (it) {

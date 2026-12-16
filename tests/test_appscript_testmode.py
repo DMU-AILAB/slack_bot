@@ -84,14 +84,14 @@ def test_coding_list_returns_rows_not_done_per_platform(r):
     x = r["coding_list"]
     assert x["posts"] == [] and x["setValues"] == []
     p = x["returned"]["platforms"]
-    assert [(i["row"], i["num"]) for i in p["programmers"]] == [(3, "181937")]          # '완료' 행은 빼고, 학년 없는 예전 'Programmers' 탭은 읽지 않음
+    assert [(i["row"], i["num"]) for i in p["programmers"]] == [(3, "181937")]          # '완료' 행은 빼고, 연차 없는 예전 'Programmers' 탭은 읽지 않음
     assert p["swea"][0]["hash"] == "AV5def" and p["swea"][0]["tier"] == "D3"
-    assert [(i["sheet"], i["row"], i["num"]) for i in p["baekjoon"]] == [("Baekjoon 1학년", 3, "2438"), ("Baekjoon 2학년", 2, "1271")]   # 1학년 다음 2학년
+    assert [(i["sheet"], i["row"], i["num"]) for i in p["baekjoon"]] == [("Baekjoon 1년", 3, "2438"), ("Baekjoon 2년", 2, "1271")]   # 1년 다음 2년
 
 
 def test_coding_done_marks_the_row_with_that_number(r):
     x = r["coding_done"]
-    assert x["returned"]["ok"] and sorted(x["setOn"]) == [["Baekjoon 2학년", 2, 6, "완료"], ["SWEA 1학년", 3, 6, "완료"]]   # 백준 1271은 2학년 탭에 있음
+    assert x["returned"]["ok"] and sorted(x["setOn"]) == [["Baekjoon 2년", 2, 6, "완료"], ["SWEA 1년", 3, 6, "완료"]]   # 백준 1271은 2년 탭에 있음
     assert x["returned"]["notfound"] == [{"platform": "programmers", "num": "999"}]
     assert x["posts"] == []
 
