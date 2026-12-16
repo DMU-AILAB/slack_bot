@@ -142,3 +142,11 @@ def test_hook_requires_url_and_long_token(monkeypatch):
     monkeypatch.setattr(config, "CODING_HOOK_URL", "")
     with pytest.raises(notice.HookError):
         notice.hook("list")
+
+
+def test_advanced_problems_are_skipped():
+    cands = {"programmers": [{"num": "1", "title": "어려움", "tier": "Lv. 3"}, {"num": "2", "title": "보통", "tier": "Lv. 2"}],
+             "swea": [{"num": "3", "title": "D5 문제", "tier": "D5"}],
+             "baekjoon": [{"num": "4", "title": "골드", "tier": "G5"}, {"num": "5", "title": "모름", "tier": ""}]}
+    picks, empty = notice.pick(cands, set())
+    assert [(k, r["num"]) for k, r in picks] == [("programmers", "2"), ("baekjoon", "5")] and empty == ["SWEA"]

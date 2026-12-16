@@ -309,7 +309,7 @@ python app.py --test                         # 테스트 설정으로 봇 실행
 
 ### 5.6 공모전·코딩 문제 게시와 제어판
 - **공모전**(`src/contest/notice.py`, `.env` `CONTEST_POST_ENABLED=true`): 평일 09:00(`CONTEST_POST_AT`) 이후 하루 한 번, 시트에서 아직 올리지 않은 행을 오래된 것부터 `#2-공모전`에 올립니다(주말 수집분은 월요일). 봇이 늦게 켜져도 480분(`CONTEST_LATE_MIN`) 안이면 그날 올리고, 5분(`CONTEST_POLL_MIN`)마다 때가 되었는지만 봅니다. 꺼져 있던 동안 기록된 공고도 3일(`CONTEST_CATCHUP_DAYS`) 안이고 마감 전이면 올립니다. 처음 켤 때는 시트에 이미 있는 공고를 '올린 것'으로 표시해 한꺼번에 올리지 않습니다. 메시지 모양(제목·디데이 → 포스터 → 마감/대상·시상/주최 → 버튼)은 예전 Apps Script의 것을 옮겼고 모델은 쓰지 않습니다. 2026-12-14에 수집(Apps Script)과 게시(봇)를 나눴습니다(토큰을 두 곳에 두었다가 한쪽만 바뀌어 사흘간 조용히 실패한 일 때문).
-- **코딩 문제**(`src/coding/notice.py`, `CODING_POST_ENABLED=true`): 평일 09:00 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩 한 메시지로 `#2026-코딩테스트`에 올리고 웹 앱으로 시트에 '완료'를 적습니다(실패하면 다음 주기에 다시 적음, 같은 문제를 두 번 보내지는 않음). **2026-12-16 현재 제어판 `coding_send`가 꺼져 있어 보내지 않습니다**(켜는 시점은 담당자가 정함).
+- **코딩 문제**(`src/coding/notice.py`, `CODING_POST_ENABLED=true`): 평일 09:00 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩(고급 묶음은 건너뜀, `CODING_MAX_LEVEL`=2 중급까지, 시트에는 그대로) 한 메시지로 `#2026-코딩테스트`에 올리고 웹 앱으로 시트에 '완료'를 적습니다(실패하면 다음 주기에 다시 적음, 같은 문제를 두 번 보내지는 않음). **2026-12-16 현재 제어판 `coding_send`가 꺼져 있어 보내지 않습니다**(켜는 시점은 담당자가 정함).
 - 미리보기·시험(상태를 바꾸지 않음): `python -m src.contest.notice --preview 2`, `--test-post 2 --channel 봇-테스트`, `python -m src.coding.notice --status`, `--preview`, `--test-post --channel 봇-테스트`.
 - 세 게시(공모전·소식·코딩)는 시각 판단과 채널 확인을 `src/common/posting.py`에서 함께 씁니다. 봇이 채널에 없으면 올리지 않고 로그에 남깁니다.
 - **제어판**: 구글 시트 'AILAB 봇 제어판'의 '제어' 탭(키 | 항목 | 켜짐 체크박스 | 설명). 봇은 `.env`의 `CONTROL_SHEET_CSV`로 60초마다 읽고, Apps Script는 `control.gs`(deploy.sh가 함께 올림)로 실행 때마다 읽습니다.
@@ -343,7 +343,7 @@ python app.py --test                         # 테스트 설정으로 봇 실행
 | `DIGEST_*` | 꺼짐, 평일 09:00 한 번 | 정기 소식 게시(5.5). `DIGEST_MIN_SOURCES`=4(뜨거운 감자), `DIGEST_BIG_MIN_SOURCES`=5(엄청 뜨거운 감자), 매체 수 많은 순으로 최대 `DIGEST_MAX_ISSUES`=10개, 모두 모델이 요약 |
 | `NEWS_KEEP_DAYS`, `CACHE_KEEP_DAYS` | 90, 90 | 이보다 오래된 기사는 색인에서 빼고 지움, 캐시 파일(기사 본문·검색·요약·공모전 상세)도 하루 한 번 정리. 뉴스 시트 행은 Apps Script `KEEP_DAYS`(90)가 따로 정리하므로 바꾸면 둘 다 바꿈 |
 | `CONTEST_*` | 꺼짐, 평일 09:00, 480분·5분·3일 | 공모전 게시(5.6): `CONTEST_POST_ENABLED`, 늦게 켜져도 올리는 시간, 확인 간격, 꺼진 동안 쌓인 공고를 올리는 기간 |
-| `CODING_*` | 꺼짐, 평일 09:00, 480분 | 코딩 문제 게시(5.6): `CODING_POST_ENABLED`, 웹 앱 `CODING_HOOK_URL`·`CODING_HOOK_TOKEN`, 채널 `CODING_CHANNEL_NAME` |
+| `CODING_*` | 꺼짐, 평일 09:00, 480분, 중급까지 | 코딩 문제 게시(5.6): `CODING_POST_ENABLED`, 웹 앱 `CODING_HOOK_URL`·`CODING_HOOK_TOKEN`, 채널 `CODING_CHANNEL_NAME` |
 | `CONTROL_SHEET_CSV` | 없음(전부 켜짐) | 제어판 '제어' 탭 주소(5.6) |
 | `ENRICH_*` | 꺼짐, 45일, 30건 | 마감일이 빈 최근 공고의 상세 페이지를 색인 때 읽기(비상용. 보통은 `backfillDetails()`가 시트를 채움) |
 | `WINNERS_*`, `SEARCH_*` | 근거 2건·2출처, 검색 8건·3회 | 수상작 분석의 페이지·검색 상한과 최소 근거 수 |
