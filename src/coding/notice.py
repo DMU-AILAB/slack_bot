@@ -185,9 +185,12 @@ def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, 
         title = f"{_key(key, r['num']).split(':', 1)[1]}번 : {r.get('title', '')}"
         st = stats(key, r)
         blocks.append({"type": "divider"})
-        blocks.append({"type": "section",
-                       "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`\n<{url}|{_esc(title)}>" + (f"\n{st}" if st else "")},
+        # 슬랙의 버튼(accessory)은 그 section 글의 맨 윗줄 높이에 붙는다. 문제 제목 줄 옆에 오도록 제목만 따로 section에 둔다
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`"}})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"<{url}|{_esc(title)}>"},
                        "accessory": {"type": "button", "text": {"type": "plain_text", "text": "풀러 가기"}, "url": url, "action_id": f"open_{key}"}})
+        if st:
+            blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": st}]})
         lines.append(f"{LABELS[key]} [{level}] {title} {url}")
     if empty:
         note = ", ".join(empty) + ": 오늘은 보낼 문제가 없습니다."

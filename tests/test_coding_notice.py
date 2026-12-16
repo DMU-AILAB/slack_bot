@@ -111,10 +111,15 @@ def test_message_layout_matches_old_script():
     assert "SWEA [레벨 1] 1204번 : 최빈수 구하기" in t and "contestProbId=AV5def" in t
     assert "백준 [새싹] 2438번 : 별 찍기 - 1 https://www.acmicpc.net/problem/2438" in t
     secs = [b for b in m["blocks"] if b["type"] == "section"]
-    assert [s["text"]["text"].split("*")[1] for s in secs] == ["프로그래머스", "SWEA", "백준"]
-    assert all(s["accessory"]["text"]["text"] == "풀러 가기" for s in secs)
-    assert "참여 55,278명 · 정답률 50.00%" in secs[0]["text"]["text"] and "정답률 70.21%" in secs[1]["text"]["text"]
-    assert "분류: 구현 · 맞힌 사람 214,946명" in secs[2]["text"]["text"]
+    labels, titles = secs[0::2], secs[1::2]
+    assert [s["text"]["text"].split("*")[1] for s in labels] == ["프로그래머스", "SWEA", "백준"]
+    assert all("accessory" not in s for s in labels)
+    # 버튼은 문제 제목만 있는 section에 붙어 제목 줄 옆에 온다
+    assert all(s["accessory"]["text"]["text"] == "풀러 가기" and s["text"]["text"].startswith("<http") and "\n" not in s["text"]["text"] for s in titles)
+    assert titles[2]["text"]["text"].endswith("|2438번 : 별 찍기 - 1>")
+    notes = [b["elements"][0]["text"] for b in m["blocks"] if b["type"] == "context"][1:]
+    assert notes[0] == "참여 55,278명 · 정답률 50.00%" and "정답률 70.21%" in notes[1]
+    assert notes[2] == "분류: 구현 · 맞힌 사람 214,946명"
     assert notice.build_message(picks, empty, date(2026, 12, 15), test=True)["text"].startswith("🧪 [TEST] ")
 
 
