@@ -94,11 +94,10 @@ def sent_keys(st: dict) -> set[str]:
 # ---------------------------------------------------------------- 고르기
 def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]]:
     """플랫폼마다 보내지 않은 첫 행. (고른 것 [(플랫폼, 행)], 보낼 게 없는 플랫폼 이름).
-    CODING_MAX_LEVEL보다 어려운 묶음은 건너뛴다(지금은 3이라 건너뛰는 것 없음). 난이도를 읽을 수 없는 행은 보낸다."""
+    난이도로 거르지 않는다: 보낼 문제와 순서는 시트의 전송 탭이 정한다."""
     picks, empty = [], []
     for key, label in PLATFORMS:
-        rows = [r for r in (cands.get(key) or []) if (level_rank(key, r.get("tier")) or 0) <= config.CODING_MAX_LEVEL]
-        row = next((r for r in rows if _key(key, r["num"]) not in sent), None)
+        row = next((r for r in (cands.get(key) or []) if _key(key, r["num"]) not in sent), None)
         if row:
             picks.append((key, row))
         else:

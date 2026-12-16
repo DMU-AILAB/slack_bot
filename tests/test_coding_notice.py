@@ -144,16 +144,7 @@ def test_hook_requires_url_and_long_token(monkeypatch):
         notice.hook("list")
 
 
-def test_advanced_problems_are_skipped_when_max_level_is_lower(monkeypatch):
-    monkeypatch.setattr(config, "CODING_MAX_LEVEL", 2)
-    cands = {"programmers": [{"num": "1", "title": "어려움", "tier": "Lv. 3"}, {"num": "2", "title": "보통", "tier": "Lv. 2"}],
-             "swea": [{"num": "3", "title": "D4 문제", "tier": "D4"}],
-             "baekjoon": [{"num": "4", "title": "골드", "tier": "G5"}, {"num": "5", "title": "모름", "tier": ""}]}
-    picks, empty = notice.pick(cands, set())
-    assert [(k, r["num"]) for k, r in picks] == [("programmers", "2"), ("baekjoon", "5")] and empty == ["SWEA"]
-
-
-def test_advanced_problems_are_sent_by_default():
+def test_pick_sends_sheet_rows_regardless_of_level():
     cands = {"programmers": [{"num": "1", "title": "Lv3", "tier": "Lv. 3"}],
              "swea": [{"num": "3", "title": "D4 문제", "tier": "D4"}],
              "baekjoon": [{"num": "4", "title": "실버", "tier": "S1"}]}
