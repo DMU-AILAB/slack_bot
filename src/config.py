@@ -117,6 +117,8 @@ CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 
 CODING_CHANNEL_NAME = env("CODING_CHANNEL_NAME", "2026-코딩테스트") or "2026-코딩테스트"
 CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
+# 보내는 달(학기 중만). .env의 CODING_MONTHS="3,4,5,6,9,10,11,12"처럼 바꿀 수 있다. 방학(1·2·7·8월)에는 보내지 않고, 다음 학기에 이어서 보낸다.
+CODING_MONTHS = tuple(int(m) for m in (env("CODING_MONTHS", "3,4,5,6,9,10,11,12") or "").split(",") if m.strip().isdigit())
 CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜져도 이 시간 안이면 그날 문제를 보낸다(그 뒤면 건너뜀)
 CODING_POLL_MIN = 5
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다

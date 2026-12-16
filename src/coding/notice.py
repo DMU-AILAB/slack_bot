@@ -1,7 +1,7 @@
 """코딩테스트 오늘의 문제: 시트의 문제 목록에서 플랫폼별로 하나씩 골라 코딩테스트 채널에 올린다 (목록은 시트, 게시는 봇).
 
 - 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs)을 거쳐 읽는다(시트를 공개 공유하지 않아도 된다).
-- 평일 CODING_POST_AT 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩 모아 메시지 하나로 올린다.
+- 보내는 달(CODING_MONTHS, 기본 3~6월·9~12월)의 평일 CODING_POST_AT 이후 하루 한 번, 프로그래머스·SWEA·백준에서 '보내지 않은 첫 문제'를 하나씩 모아 메시지 하나로 올린다.
   '보내지 않은 것' = 시트에 '완료'가 아니고 NAS 기록에도 없는 것. 사람이 시트에 '완료'를 적어 두면 그 문제는 건너뛴다.
 - 보낸 문제는 data/coding_notice_state.json에 남긴다(기준 기록). 그 뒤 웹 앱으로 시트 F열에도 '완료'를 적는다.
   시트 쓰기가 실패하면 unsynced에 남겨 다음 주기에 다시 적는다(같은 문제를 다시 보내지는 않는다).
@@ -225,6 +225,9 @@ def channel_for(client, name: str) -> str:
 
 
 def due(now: datetime) -> bool:
+    """보내는 달(CODING_MONTHS)의 평일, 게시 시각 이후 CODING_LATE_MIN 안."""
+    if now.month not in config.CODING_MONTHS:
+        return False
     return posting.in_window(now, config.CODING_POST_AT, config.CODING_WEEKDAYS, config.CODING_LATE_MIN)
 
 
@@ -283,7 +286,8 @@ def check_and_post(client, now: datetime | None = None) -> bool:
 
 def loop(client, stop: threading.Event | None = None) -> None:
     stop = stop or threading.Event()
-    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, #%s", *config.CODING_POST_AT, config.CODING_CHANNEL_NAME)
+    log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, #%s", *config.CODING_POST_AT,
+             "·".join(map(str, config.CODING_MONTHS)), config.CODING_CHANNEL_NAME)
     while not stop.is_set():
         try:
             st = load_state()

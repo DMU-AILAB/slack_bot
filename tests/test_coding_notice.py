@@ -68,6 +68,17 @@ def test_not_before_time_not_on_weekend_not_too_late(hk):
     assert len(c.sent) == 1
 
 
+
+def test_only_in_semester_months(hk, monkeypatch):
+    c = Client()
+    assert config.CODING_MONTHS == (3, 4, 5, 6, 9, 10, 11, 12)
+    for d in (date(2027, 1, 5), date(2027, 2, 2), date(2027, 7, 6), date(2027, 8, 3)):   # 방학 중 화요일
+        assert not notice.check_and_post(c, datetime(d.year, d.month, d.day, 9, 5, tzinfo=KST))
+    assert c.sent == []
+    assert notice.check_and_post(c, datetime(2027, 3, 2, 9, 5, tzinfo=KST))               # 3월 첫 평일에 다시 시작
+    monkeypatch.setattr(config, "CODING_MONTHS", (1,))
+    assert not notice.check_and_post(c, datetime(2027, 3, 3, 9, 5, tzinfo=KST))
+
 def test_sheet_failure_does_not_resend_and_is_retried(hk):
     hk["fail"] = True
     c = Client()
