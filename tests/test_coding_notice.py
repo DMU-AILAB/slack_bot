@@ -69,13 +69,14 @@ def test_posts_once_on_weekday_records_on_nas_then_marks_sheet(hk):
                            {"tab": "1년", "platform": "swea", "num": "1204", "mark": "완료 2027"}]]
 
 
-def test_cohort_stage_by_year_and_rotation(monkeypatch):
-    assert [notice.stage(2027, y) for y in (2026, 2027, 2028, 2029, 2030, 2031)] == [None, 0, 1, 2, 0, 1]   # 3년 뒤 다시 1년 탭
+def test_cohort_stage_by_year_then_stops(monkeypatch):
+    assert [notice.stage(2027, y) for y in (2026, 2027, 2028, 2029, 2030, 2031)] == [None, 0, 1, 2, None, None]   # 3년 뒤 멈춤
     monkeypatch.setattr(config, "CODING_COHORTS", ((2027, "a"), (2028, "b"), (2029, "c")))
     assert notice.active_channels(2027) == [("a", "1년")]
     assert notice.active_channels(2028) == [("a", "2년"), ("b", "1년")]
     assert notice.active_channels(2029) == [("a", "3년"), ("b", "2년"), ("c", "1년")]
-    assert notice.active_channels(2030) == [("a", "1년"), ("b", "3년"), ("c", "2년")]
+    assert notice.active_channels(2030) == [("b", "3년"), ("c", "2년")]
+    assert notice.active_channels(2032) == []
     assert config._cohorts("2028=b, 2027=#a,x=y,2029=") == ((2027, "a"), (2028, "b"))
 
 
@@ -229,3 +230,11 @@ def test_pick_sends_sheet_rows_regardless_of_level():
              "baekjoon": [{"num": "4", "title": "실버", "tier": "S1"}]}
     picks, empty = notice.pick(cands, set())
     assert [(k, r["num"]) for k, r in picks] == [("baekjoon", "4"), ("programmers", "1"), ("swea", "3")] and empty == []
+
+
+def test_default_cohorts_5th_gets_year2_6th_gets_year1(monkeypatch):
+    """기본 설정: 5기(2026 입학)는 2027년에 2년 탭, 6기는 1년 탭. 2029년에 5기는 끝."""
+    monkeypatch.setattr(config, "CODING_COHORTS", config._cohorts("2026=코딩테스트-5기,2027=코딩테스트-6기"))
+    assert notice.active_channels(2027) == [("코딩테스트-5기", "2년"), ("코딩테스트-6기", "1년")]
+    assert notice.active_channels(2028) == [("코딩테스트-5기", "3년"), ("코딩테스트-6기", "2년")]
+    assert notice.active_channels(2029) == [("코딩테스트-6기", "3년")]

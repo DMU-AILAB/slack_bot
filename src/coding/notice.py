@@ -2,7 +2,7 @@
 
 - 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs)을 거쳐 읽는다(시트를 공개 공유하지 않아도 된다).
 - 기수별 채널(CODING_COHORTS, "시작 연도=채널"): 채널은 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보낸다.
-  3년이 지나면 같은 채널이 다시 '1년' 탭부터 보낸다(새 기수). 해마다 그해의 탭을 처음부터 보낸다.
+  3년이 지나면 그 채널에는 더 보내지 않는다(새 기수는 새 채널). 해마다 그해의 탭을 처음부터 보낸다.
 - 시작일(CODING_START_DATE) 이후, 보내는 달(CODING_MONTHS, 기본 3~6월·9~12월)의 평일(공휴일 제외, CODING_SKIP_HOLIDAYS)
   CODING_POST_AT 이후 하루 한 번, 채널마다 백준·프로그래머스·SWEA에서 그해 그 채널이 아직 보내지 않은 첫 문제를 하나씩 모아 메시지 하나로 올린다.
   시트 F열에 '건너뜀'이라고 적은 문제는 보내지 않는다.
@@ -70,8 +70,9 @@ def list_candidates(tab: str) -> dict[str, list[dict] | None]:
 
 # ---------------------------------------------------------------- 기수·연차
 def stage(start_year: int, year: int) -> int | None:
-    """시작 연도가 start_year인 채널이 year에 보낼 연차(0='1년' 1='2년' 2='3년'). 아직 시작 전이면 None. 3년마다 처음부터."""
-    return None if year < start_year else (year - start_year) % len(YEAR_TABS)
+    """시작 연도가 start_year인 채널이 year에 보낼 연차(0='1년' 1='2년' 2='3년'). 시작 전이거나 3년이 지났으면 None."""
+    k = year - start_year
+    return k if 0 <= k < len(YEAR_TABS) else None
 
 
 def active_channels(year: int) -> list[tuple[str, str]]:
