@@ -23,6 +23,7 @@ from src.common import posting
 from src.common.files import read_json, write_json
 from src.common.posting import NotInChannel  # noqa: F401  (밖에서 notice.NotInChannel로 잡는다)
 from src.common.text import kst_now
+from src.contest.render import same_contest
 from src.sources import sheets
 
 log = logging.getLogger(__name__)
@@ -163,15 +164,25 @@ def check_and_post(client, now: datetime | None = None) -> int:
             _off_logged = today
         return 0
     cid = channel_for(client, config.CHANNEL_NAMES["contest"])
-    todo = pending(read_rows(), set(st.get("posted", [])), now)
+    rows = read_rows()
+    posted_ids = set(st.get("posted", []))
+    todo = pending(rows, posted_ids, now)
     if not todo:
         _done_today(st, today)
         return 0
+    done = [r for r in rows if r.activity_id in posted_ids]
     n = 0
     for r in todo:
+        twin = next((p for p in done if same_contest(r.title, r.deadline, p.title, p.deadline)), None)
+        if twin:                                # 같은 대회의 다른 공고(링커리어에 두 번 올라옴): 올리지 않고 올린 것으로 표시
+            st.setdefault("posted", []).append(r.activity_id)
+            save_state(st)
+            log.info("공모전 게시 건너뜀(이미 올린 '%s'와 같은 대회): %s", twin.title, r.title)
+            continue
         post(client, cid, r, now.date())
         st.setdefault("posted", []).append(r.activity_id)
         save_state(st)
+        done.append(r)
         n += 1
         log.info("공모전 게시: %s (마감 %s)", r.title, r.deadline or "-")
     _done_today(st, today)

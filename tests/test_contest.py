@@ -262,3 +262,16 @@ def test_filler_words_are_not_a_topic():
         assert cq.is_broad(t), (q, t)
     assert cq.analyze("괜찮은 영상 공모전 추천해줘", d).topic == "영상"
     assert cq.analyze("해커톤 참가할 만한 거", d).topic == "해커톤"
+
+
+def test_same_contest_posted_twice_on_linkareer_is_recognized():
+    from src.contest.render import drop_same_contests, same_contest
+    d = date(2027, 1, 7)
+    assert same_contest("AI Co-Scientist Challenge Korea 2027 (AI 연구동료 경진대회)", d, "AI Co-Scientist Challenge Korea 2027 대회", d)
+    assert same_contest("[과기정통부] AI 해커톤 2027 (~1/7)", d, "AI 해커톤 2027", d)
+    assert not same_contest("AI Co-Scientist Challenge Korea 2027 대회", d, "AI Co-Scientist Challenge Korea 2027 대회", date(2027, 1, 8))  # 마감일이 다르면 다른 대회
+    assert not same_contest("2027 AI 공모전 1차", d, "2027 AI 공모전 2차", d)                    # 숫자만 다르면 다른 회차
+    assert not same_contest("AI 서비스 기획 공모전", d, "AI 영상 콘텐츠 공모전", d)
+    assert not same_contest("공모전", None, "공모전", None)                                     # 마감일을 모르면 단정하지 않음
+    items = [{"title": "AI 해커톤 2027", "deadline": d}, {"title": "AI 해커톤 2027 본선", "deadline": d}, {"title": "영상 공모전", "deadline": d}]
+    assert [i["title"] for i in drop_same_contests(items)] == ["AI 해커톤 2027", "영상 공모전"]

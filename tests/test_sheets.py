@@ -193,3 +193,24 @@ def test_delete_older_removes_only_old_documents_and_their_hashes(tmp_data, monk
     assert sorted(col.get()["ids"]) == ["b", "c"]                                   # 시각 모름(0)은 남긴다
     assert read_json(store.HASH_FILE) == {"news:b": "h", "news:c": "h"}             # 지운 문서의 해시도 지워 다시 들어오면 새로 색인
     store.get_store.cache_clear()
+
+
+def test_news_refresh_fails_when_no_sheet_could_be_read_and_notes_partial_failures(tmp_data, monkeypatch):
+    """시트를 하나도 못 읽으면 갱신 실패(답에 '갱신 실패' 안내, 다음에 다시 시도). 일부만 실패하면 메시지에 몇 개인지 남긴다."""
+    from src.rag import indexer
+    monkeypatch.setenv("SHEET_CSV_NEWS_INAI", "https://x/pub?gid=1&output=csv")
+    monkeypatch.setenv("SHEET_CSV_NEWS_AITIMES", "https://x/pub?gid=2&output=csv")
+    for k in ("SHEET_CSV_NEWS_GEEKNEWS", "SHEET_CSV_NEWS_EXTRA"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: (0, len(docs)))
+    monkeypatch.setattr(indexer, "delete_older", lambda *a: 0)
+    monkeypatch.setattr(indexer, "ensure_embedding_model", lambda: False)
+
+    def boom(u):
+        raise RuntimeError("HTTPError")
+    monkeypatch.setattr(indexer.sheets, "fetch_csv", boom)
+    ok, msg = indexer.refresh_channel("news")
+    assert not ok and indexer.state.is_stale("news")
+    monkeypatch.setattr(indexer.sheets, "fetch_csv", lambda u: boom(u) if "gid=2" in u else [])
+    ok, msg = indexer.refresh_channel("news")
+    assert ok and "시트 2개 중 1개 읽기 실패" in msg

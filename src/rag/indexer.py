@@ -163,13 +163,17 @@ def index_news() -> str:
             return e
     with ThreadPoolExecutor(max_workers=max(1, min(12, len(tabs)))) as ex:   # 탭 11개를 차례로 받으면 10초 넘게 걸려(그동안 질문이 기다림) 동시에 받는다
         got = list(ex.map(fetch, [u for _, u in tabs]))
+    failed = 0
     for (key, _), res in zip(tabs, got):                # 합치는 순서는 탭 순서 그대로
         if isinstance(res, Exception):
             log.warning("소식 시트 %s 읽기 실패: %s", key, type(res).__name__)
+            failed += 1
             continue
         for r in sheets.parse_news_rows(res):
             recs[_news_key(r.url)] = _news_rec(r)
 
+    if tabs and failed == len(tabs):                    # 하나도 못 읽었으면 실패로: 답에 '갱신 실패' 안내가 붙고 다음 질문 때 다시 시도한다
+        raise RuntimeError(f"소식 시트 {len(tabs)}개를 모두 읽지 못함")
     feed_n = _merge_feed(recs, feeds.load_items()) if config.FEED_POLL_ENABLED else 0   # 봇이 직접 읽은 RSS(켰을 때만)
 
     cutoff = int((kst_now() - timedelta(days=config.NEWS_KEEP_DAYS)).timestamp())   # 이보다 오래된 기사는 색인하지 않고 지운다
@@ -193,7 +197,9 @@ def index_news() -> str:
     changed, total = upsert_changed("news", docs)
     removed = delete_older("news", "published_epoch", cutoff)
     msg = f"소식 {len(recs)}건(RSS로 추가 {feed_n}건, {config.NEWS_KEEP_DAYS}일 지난 {old}건 제외), 문서 {total}개 중 {changed}개 갱신"
-    return msg + (f", 오래된 문서 {removed}개 삭제" if removed else "")
+    msg += f", 오래된 문서 {removed}개 삭제" if removed else ""
+    # 일부 탭을 못 읽으면 그 매체 기사가 빠진 수가 찍힌다(색인에서 지우지는 않음). 숫자가 줄어든 이유를 로그에 남긴다
+    return msg + (f" · 시트 {len(tabs)}개 중 {failed}개 읽기 실패(그 매체 기사는 기존 색인 그대로)" if failed else "")
 
 
 # ---------------------------------------------------------------- 진입점

@@ -167,3 +167,28 @@ def test_recent_news_topic_by_distance_then_newest_and_plain_latest(monkeypatch)
     assert [x["title"] for x in impl.recent_news("", limit=2, today=TODAY)] == ["기사4", "기사3"]
     assert store.calls[-1][2]["published_epoch"]["$gte"] > 0
     assert impl.recent_news("", days=999, limit=0, today=TODAY)[0]["title"] == "기사4"            # 범위를 벗어난 값은 1~60일, 1~10건으로
+
+
+def test_recent_news_skips_fixed_corners_like_cartoons(monkeypatch):
+    m = [{"title": "[AI카툰] 이번 주 만평", "source_name": "S", "date": "2026-12-05", "url": "c", "published_epoch": 9},
+         {"title": "엔비디아 신제품", "source_name": "S", "date": "2026-12-04", "url": "n", "published_epoch": 8}]
+    store = FakeStore(m, hits=[(m[0], 0.1), (m[1], 0.2)])
+    monkeypatch.setattr(impl, "get_store", lambda name: store)
+    assert [x["url"] for x in impl.recent_news("", today=TODAY)] == ["n"]
+    assert [x["url"] for x in impl.recent_news("엔비디아", today=TODAY)] == ["n"]
+
+
+def test_ordinal_beyond_the_last_list_asks_to_pick_within_range(env):
+    from src import followup
+    last = [{"id": str(i), "title": f"공모전 {i}", "url": "u"} for i in range(1, 6)]
+    assert followup.out_of_range_text("여섯 번째 공모전 마감은?", "contest", last).startswith("직전 목록은 5건입니다. 1~5번째")
+    assert followup.out_of_range_text("7번째 시상 알려줘", "contest", last)
+    assert followup.out_of_range_text("다섯 번째 공모전 마감은?", "contest", last) is None
+    assert followup.out_of_range_text("마지막 공모전", "contest", last) is None
+    assert followup.out_of_range_text("여섯 번째 기사", "news", last) is None
+    assert followup.resolve("여섯 번째 공고 시상은?", "contest", last + [{"id": "6", "title": "공모전 6", "url": "u"}])[1].startswith("공모전 6")
+    graph = env
+    cfg = {"configurable": {"thread_id": "oob"}}
+    graph.update_state(cfg, {"last_channel": "contest", "last_results": last}, as_node="format")
+    st = ask(graph, "여섯 번째 공모전 마감 며칠 남았어?", thread="oob")
+    assert st.values["answer"].startswith("직전 목록은 5건입니다") and st.values["last_results"] == last

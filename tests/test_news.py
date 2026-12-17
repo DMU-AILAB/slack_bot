@@ -414,3 +414,14 @@ def test_article_excerpt_cache_does_not_mix_urls_with_the_same_ending(tmp_data, 
     monkeypatch.setattr(web, "fetch_html", lambda url: pages[url])
     a, b = (flow.article_excerpt(u) for u in pages)
     assert a.startswith("가") and b.startswith("나")
+
+
+def test_name_typo_in_summary_is_restored_from_the_title():
+    """12/16 정기 게시: 제목은 '퀀텀에이아이'인데 요약은 '퀴텀에이아이'. 한 글자 틀린 고유명사는 기사 표기로 되돌린다."""
+    from src.news import summary as sm
+    items = [{"title": "퀀텀에이아이, 신한라이프 'AI 개발 에이전트' 구축 사업 착수", "url": "u", "source_name": "디지털투데이",
+              "excerpt": "퀀텀에이아이는 신한라이프의 AX 기반 지능형 개발 에이전트 구축 사업에 착수했다고 15일 밝혔다."}]
+    out = sm.grounded_summary("퀴텀에이아이는 신한라이프의 지능형 개발 에이전트 구축 사업에 착수했다.", items)
+    assert "퀀텀에이아이는" in out and "퀴텀" not in out
+    assert sm.fix_name_typos("신한라이프가 착수했다고 밝혔다.", items) == "신한라이프가 착수했다고 밝혔다."    # 맞는 말은 그대로
+    assert sm.fix_name_typos("발표한다고", [{"title": "구글 발표했다고", "excerpt": ""}]) == "발표한다고"         # 활용형은 기준이 아님

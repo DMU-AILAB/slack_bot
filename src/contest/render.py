@@ -13,6 +13,38 @@ def dedupe_words(t: str) -> str:
     return re.sub(r"(\S{2,})(\s+\1)+", r"\1", t)
 
 
+def _title_key(t: str) -> str:
+    """비교용 제목: 앞의 [꼬리표]와 끝의 (~M/D)를 떼고 글자·숫자만(소문자)."""
+    s = re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", str(t or ""))
+    s = re.sub(r"\(\s*~[^)]*\)\s*$", "", s)
+    return re.sub(r"[^0-9a-z가-힣]", "", s.lower())
+
+
+def same_contest(title_a: str, deadline_a, title_b: str, deadline_b) -> bool:
+    """링커리어에 같은 대회가 공고 두 개로 올라온 경우(2026-12-14·17 'AI Co-Scientist Challenge Korea 2027'):
+    마감일이 같고, 제목 앞부분이 짧은 쪽의 80% 이상 같으면 같은 대회로 본다. 'OO 1차'·'OO 2차'처럼 숫자만 다르면 다른 대회."""
+    if not deadline_a or deadline_a != deadline_b:
+        return False
+    a, b = _title_key(title_a), _title_key(title_b)
+    if min(len(a), len(b)) < 6:
+        return bool(a) and a == b
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    if n < len(a) and n < len(b) and a[n].isdigit() and b[n].isdigit():
+        return False
+    return n >= 0.8 * min(len(a), len(b))
+
+
+def drop_same_contests(items: list[dict]) -> list[dict]:
+    """목록에서 같은 대회의 두 번째 공고부터 뺀다(앞의 것이 남는다). 항목은 title·deadline을 가진 dict."""
+    out: list[dict] = []
+    for i in items:
+        if not any(same_contest(i["title"], i.get("deadline"), o["title"], o.get("deadline")) for o in out):
+            out.append(i)
+    return out
+
+
 # ---------------------------------------------------------------- 시상
 def prize_text_ok(t: str) -> bool:
     """'시상' 칸에 일정표·안내문 같은 엉뚱한 글이 들어온 경우를 거른다: 상금·상장·등급 같은 시상 낱말이 있어야 한다."""

@@ -20,7 +20,7 @@ from src.contest import flow as contest_flow
 from src.contest import winners
 from src.contest.query import analyze as contest_analyze
 from src.contest.query import find_title
-from src.followup import resolve as resolve_followup
+from src.followup import out_of_range_text, resolve as resolve_followup
 from src.news import flow as news_flow
 from src.rag import indexer, state as rstate
 from src.toolbox import flow as tool_flow, route as tool_route
@@ -86,6 +86,10 @@ def _names_a_contest(question: str) -> bool:
 def parse(s: BotState) -> dict:
     out: dict[str, Any] = dict(VOLATILE)
     out["today"] = s.get("today") or kst_today().isoformat()
+    oob = out_of_range_text(s["question"], s.get("last_channel"), s.get("last_results"))
+    if oob:                                    # 목록보다 큰 번호: 엉뚱한 공고를 찾아 답하지 않는다(직전 목록은 그대로 둔다)
+        out.update(channel="contest", answer=oob)
+        return out
     tc = tool_route.detect(s["question"], s.get("last_channel"), s.get("last_results"), _today({**s, "today": out["today"]}))
     if tc:                                     # 마감 일수·기사 제목 목록은 MCP 도구로 처리한다
         out.update(channel="tool", tool=tc)

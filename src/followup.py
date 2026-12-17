@@ -3,8 +3,8 @@ import re
 
 from src.common.text import norm_text
 
-_ORD = re.compile(r"(첫|두|세|네|다섯|\d+)\s*번째|마지막")
-_ORD_NUM = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5}
+_ORD = re.compile(r"(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열|\d+)\s*번째|마지막")
+_ORD_NUM = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
 _THAT_CONTEST = re.compile(r"(이|그|저)\s*(공모전|공고|대회)|그거|이거|방금|위\s*(공모전|공고)|거기")
 
 
@@ -16,6 +16,21 @@ def ordinal_index(q: str, n: int) -> int | None:
         return n - 1
     k = _ORD_NUM.get(m[1]) or int(m[1])
     return k - 1 if 1 <= k <= n else None
+
+
+def out_of_range_text(question: str, last_channel: str | None, last_results: list[dict] | None) -> str | None:
+    """직전 공모전 목록보다 큰 번호('여섯 번째', 목록은 5건)를 물으면 엉뚱한 검색 대신 고를 수 있는 범위를 알려 준다."""
+    if last_channel != "contest" or not last_results:
+        return None
+    m = _ORD.search(norm_text(question))
+    if not m or m[0] == "마지막":
+        return None
+    k = _ORD_NUM.get(m[1]) or int(m[1])
+    n = len(last_results)
+    if 1 <= k <= n:
+        return None
+    pick = "1번째" if n == 1 else f"1~{n}번째"
+    return f"직전 목록은 {n}건입니다. {pick} 중에서 골라 다시 물어봐 주세요. (다른 공모전이면 이름을 함께 알려 주세요)"
 
 
 def _resolve_single_contest(q: str, last_results: list[dict]) -> tuple[str, str] | None:

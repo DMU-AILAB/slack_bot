@@ -415,3 +415,29 @@ def test_deadline_enrichment_alone_does_not_prefetch_every_open_contest(tmp_data
     monkeypatch.setattr(indexer, "upsert_changed", lambda n, docs: (0, len(docs)))
     indexer.index_contest()
     assert read == ["62"]
+
+
+@pytest.fixture
+def seeded_many(tmp_data, monkeypatch):
+    """새로 올라온 공고가 LIST_MAX보다 많고, 같은 대회가 공고 두 개로 들어 있는 색인."""
+    from src import config
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_data / "chroma")
+    monkeypatch.setattr(store, "HASH_FILE", tmp_data / "cache" / "index_hash.json")
+    monkeypatch.setattr(store, "embeddings", lambda: DeterministicFakeEmbedding(size=32))
+    store.get_store.cache_clear()
+    rows = [row(str(i), f"AI 공모전 주제{chr(0xAC00 + i * 100)}", date(2026, 12, i + 1),
+                collected=datetime(2026, 11, 18, 12, i, tzinfo=KST)) for i in range(1, 13)]
+    rows += [row("90", "AI Co-Scientist Challenge Korea 2027 대회", date(2027, 1, 7)),
+             row("91", "AI Co-Scientist Challenge Korea 2027 (AI 연구동료 경진대회)", date(2027, 1, 7))]
+    store.upsert_changed("contest", [d for r in rows for d in contest_docs(r, None)])
+    yield
+    store.get_store.cache_clear()
+
+
+def test_new_list_says_how_many_and_same_contest_shows_once(seeded_many):
+    text, last = flow.answer("이번 주에 새로 올라온 공모전은?", TODAY)
+    assert "새로 올라온 공모전 13건 중 10건" in text.split("\n")[0] and "외 3건이 더 있습니다" in text      # 14건 중 같은 대회 1건은 하나로
+    text, last = flow.answer("모집 중인 공모전 알려줘", TODAY)
+    assert sum("Co-Scientist" in x["title"] for x in last) <= 1
+    text, last = flow.answer("Co-Scientist 공모전", TODAY)
+    assert sum("Co-Scientist" in x["title"] for x in last) == 1

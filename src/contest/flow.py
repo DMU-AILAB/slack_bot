@@ -7,7 +7,7 @@ from src import config
 from src.common.text import date_int, dday, escape_slack, fmt_day, kst_today
 from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, section_text
 from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions, is_broad
-from src.contest.render import dedupe_words, fmt_won, prize_amount, prize_text_ok, render_item, targets_label
+from src.contest.render import dedupe_words, drop_same_contests, fmt_won, prize_amount, prize_text_ok, render_item, targets_label
 from src.rag import state
 from src.rag.store import get_store
 from src.sources import web
@@ -178,7 +178,7 @@ def _answer_deadline(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
         metas = [m for m, _ in unique_by_activity(res, 30)]
     else:
         metas = store.get(where={"$and": [flt, {"section": "overview"}]}, include=["metadatas"])["metadatas"]
-    items, fnote = apply_facets([_item(m, today) for m in metas], cq.facets)
+    items, fnote = apply_facets(drop_same_contests([_item(m, today) for m in metas]), cq.facets)
     span = fmt_day(since, today) if since == cq.until else f"{fmt_day(since, today)} ~ {fmt_day(cq.until, today)}"
     empty = f"{span}에 마감되는 공모전을 자료에서 찾지 못했습니다."
     if not items:
@@ -200,9 +200,12 @@ def _answer_new(cq: ContestQuery, today: date) -> tuple[str, list[dict]]:
     metas = get_store("contest").get(where=flt, include=["metadatas"])["metadatas"]
     if not cq.include_closed:
         metas = [m for m in metas if not m.get("has_deadline") or m["deadline_ts"] >= date_int(today)]
-    items, ynote = drop_below_college([_item(m, today) for m in metas], cq.facets)
-    items = sorted(items, key=lambda i: -i["collected_ts"])[:LIST_MAX]
-    return _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전*", "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.", ynote)
+    items, ynote = drop_below_college(drop_same_contests([_item(m, today) for m in metas]), cq.facets)
+    total = len(items)
+    items = sorted(items, key=lambda i: -i["collected_ts"])[:LIST_MAX]             # 가장 최근에 올라온 것부터 LIST_MAX건
+    shown_n = f" 중 {len(items)}건" if total > len(items) else ""
+    return _compose_list(items, today, f"*최근 {cq.window_days}일 새로 올라온 공모전 {total}건{shown_n}*",
+                         "최근 새로 올라온 공모전을 자료에서 찾지 못했습니다.", ynote, more=total - len(items))
 
 
 def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, list[dict]]:
@@ -219,7 +222,7 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
         res = store.similarity_search_with_score(
             cq.topic or question, k=config.TOP_K_CONTEST * 6, filter=None if cq.include_closed else open_filter(today))
         uniq = unique_by_activity(res, 40)
-    pool, note = apply_facets([_item(m, today) for m, _ in uniq], cq.facets)
+    pool, note = apply_facets(drop_same_contests([_item(m, today) for m, _ in uniq]), cq.facets)
     if browse and not by_prize:
         pool.sort(key=lambda i: (i["deadline"] is None, i["deadline"] or date.max))
     if by_prize:

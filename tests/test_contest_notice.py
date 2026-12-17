@@ -160,3 +160,18 @@ def test_switch_off_or_missing_channel_does_not_read_the_sheet_and_logs_once_a_d
     with caplog.at_level("ERROR"):
         notice.loop(Client(member=False), Stop())
     assert sum("게시 못 함" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_same_contest_posted_again_under_a_new_id_is_skipped(setup):
+    """링커리어에 같은 대회가 공고 두 개로 올라오면(마감일 같고 제목이 거의 같음) 두 번째는 올리지 않고 올린 것으로 표시한다."""
+    rows = setup
+    notice.save_state({"posted": ["1"]})
+    d = date(2027, 1, 7)
+    rows += [row(1, datetime(2026, 12, 13, 12, 40, tzinfo=KST), d, title="AI Co-Scientist Challenge Korea 2027 대회"),
+             row(2, datetime(2026, 12, 14, 12, 40, tzinfo=KST), d, title="AI Co-Scientist Challenge Korea 2027 (AI 연구동료 경진대회)"),
+             row(3, datetime(2026, 12, 14, 12, 41, tzinfo=KST), d, title="AI 영상 공모전"),
+             row(4, datetime(2026, 12, 14, 12, 42, tzinfo=KST), d, title="AI 영상 공모전 (~1/7)")]   # 같은 회차에 새로 둘 다 들어온 경우도
+    c = Client()
+    assert notice.check_and_post(c, NOW) == 1
+    assert [m["text"].split("\n")[0] for m in c.sent][0].startswith("AI 영상 공모전")
+    assert notice.load_state()["posted"] == ["1", "2", "3", "4"]

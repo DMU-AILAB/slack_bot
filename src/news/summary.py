@@ -185,10 +185,39 @@ def article_sentence(items: list[dict]) -> str:
     return short_headline(ordered[0]["title"]) if items else ""
 
 
+_HANGUL_RUN = re.compile(r"[가-힣]{4,}")
+_VERB_END = ("다", "고", "며", "서", "요", "니", "면", "게", "지")
+
+
+def _one_off(a: str, b: str) -> bool:
+    return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1
+
+
+def fix_name_typos(text: str, items: list[dict]) -> str:
+    """기사 제목의 고유명사를 한 글자만 틀리게 쓴 것('퀀텀에이아이' → '퀴텀에이아이', 12/16 정기 게시)을 기사 표기로 되돌린다.
+    제목에 나온 네 글자 이상 한글 낱말만 기준으로 삼고, '발표한다' 같은 활용형(어미로 끝나는 말)은 기준에서 뺀다.
+    요약 쪽 낱말이 기사 어딘가에 그대로 있으면 오타가 아니므로 두지 않는다."""
+    source = " ".join(f"{it.get('title', '')} {it.get('excerpt', '')}" for it in items)
+    names = sorted({w for it in items for w in _HANGUL_RUN.findall(it.get("title", "")) if not w.endswith(_VERB_END)},
+                   key=len, reverse=True)
+    if not names:
+        return text
+
+    def repl(m: re.Match) -> str:
+        tok = m[0]
+        for w in names:
+            head = tok[:len(w)]
+            if len(w) <= len(tok) and head not in source and _one_off(head, w):
+                return w + tok[len(w):]
+        return tok
+    return _HANGUL_RUN.sub(repl, text or "")
+
+
 def grounded_summary(summary: str, items: list[dict]) -> str:
     """요약이 기사로 뒷받침되지 않거나(낱말의 30% 넘게 기사에 없음) 오타가 있으면 모델 문장을 버리고 기사 문장(article_sentence)을 쓴다.
     전체는 통과해도 둘째 문장만 따로 약하면 그 문장은 뺀다(qwen3가 첫 문장은 기사대로 쓰고 둘째 문장에 해석을 덧붙이는 일이 있었다:
     '이 취약점은 … 불안을 유발하지 않아야 한다고 설명했다' — 전체 0.81, 둘째 문장 0.67, 12/07 사흘치)."""
+    summary = fix_name_typos(summary, items)
     if not summary_ok(summary, items):
         return article_sentence(items) or summary
     capped = cap_summary(summary)

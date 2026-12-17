@@ -7,6 +7,7 @@ from src import config
 from src.common.text import KST, kst_today
 from src.contest import flow as contest_flow
 from src.contest.query import find_title
+from src.rag.indexer import is_news_title
 from src.rag.store import get_store
 
 
@@ -49,12 +50,14 @@ def recent_news(topic: str = "", days: int = 7, limit: int = 5, today: date | No
     since = int(datetime.combine(today - timedelta(days=days - 1), datetime.min.time(), tzinfo=KST).timestamp())
     store = get_store("news")
     flt = {"published_epoch": {"$gte": since}}
+    # 만평·서평 같은 고정 코너는 소식 답과 같이 뺀다(is_news_title)
     if topic.strip():
-        res = [(d.metadata, s) for d, s in store.similarity_search_with_score(topic, k=limit * 2, filter=flt)
-               if s <= config.NEWS_TOPIC_MAX_DISTANCE]
+        res = [(d.metadata, s) for d, s in store.similarity_search_with_score(topic, k=limit * 3, filter=flt)
+               if s <= config.NEWS_TOPIC_MAX_DISTANCE and is_news_title(d.metadata.get("title", ""))]
         metas = sorted([m for m, _ in res][:limit], key=lambda m: -m.get("published_epoch", 0))
     else:
-        metas = sorted(store.get(where=flt, include=["metadatas"])["metadatas"], key=lambda m: -m.get("published_epoch", 0))[:limit]
+        got = store.get(where=flt, include=["metadatas"])["metadatas"] or []
+        metas = sorted((m for m in got if is_news_title(m.get("title", ""))), key=lambda m: -m.get("published_epoch", 0))[:limit]
     return [{"title": m["title"], "source": m.get("source_name", ""), "date": m.get("date", ""), "url": m["url"]} for m in metas]
 
 
