@@ -363,6 +363,7 @@ def check_and_post(client, now: datetime | None = None) -> bool:
         if not picks:
             log.error("코딩 문제: #%s(%s 탭)에 보낼 문제가 없습니다. 시트를 확인하세요", name, tab)
             ch["days"].append(today.isoformat())        # 오늘은 더 시도하지 않는다
+            save_state(st)
             continue
         msg = build_message(picks, empty, today)
         client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
@@ -374,7 +375,8 @@ def check_and_post(client, now: datetime | None = None) -> bool:
             log.info("코딩 문제 게시: #%s %s %s번 %s", name, LABELS[key], num, r.get("title", ""))
         ch["days"].append(today.isoformat())
         posted = True
-    save_state(st)                      # 기준 기록을 먼저 남기고 시트는 그다음(실패해도 다시 보내지 않음)
+        save_state(st)                  # 채널마다 바로 저장: 다음 채널에서 오류가 나도 이 채널에 다시 보내지 않는다.
+                                        # 기준 기록을 먼저 남기고 시트는 그다음(시트 쓰기가 실패해도 다시 보내지 않음)
     if posted:
         try:
             sync(st)

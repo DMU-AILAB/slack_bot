@@ -137,28 +137,36 @@ def due(now: datetime) -> bool:
     return posting.in_window(now, config.CONTEST_POST_AT, config.CONTEST_WEEKDAYS, config.CONTEST_LATE_MIN)
 
 
+_off_logged: str | None = None          # 제어판에서 꺼져 있다는 로그는 하루 한 번
+_missing_logged: str | None = None      # 채널이 없거나 초대 전이라는 오류 로그도 하루 한 번
+
+
 def check_and_post(client, now: datetime | None = None) -> int:
     """올릴 때가 되었으면 새 공고를 올리고 올린 수를 돌려준다. 한 건씩 올릴 때마다 상태를 저장한다(중간에 멈춰도 다시 올리지 않게).
-    다 올렸으면(올릴 것이 없었어도) 오늘은 끝(days). 제어판에서 꺼져 있거나 실패하면 허용 시간 안에서 다음 주기에 다시."""
+    다 올렸으면(올릴 것이 없었어도) 오늘은 끝(days). 제어판에서 꺼져 있거나 실패하면 허용 시간 안에서 다음 주기에 다시.
+    제어판과 채널을 먼저 확인하고 시트는 그다음에 읽는다(꺼져 있거나 채널이 없을 때 5분마다 시트를 읽지 않게)."""
+    global _off_logged
     now = now or kst_now()
     st = load_state()
     today = now.date().isoformat()
     if not due(now) or (st is not None and today in st.get("days", [])):
         return 0
-    rows = read_rows()
     if st is None:                              # 처음: 시트의 기존 공고는 이미 올린 것으로(예전에는 Apps Script가 올렸다)
+        rows = read_rows()
         st = {"posted": [r.activity_id for r in rows], "started": now.isoformat(timespec="minutes")}
         save_state(st)
         log.info("공모전 게시 시작: 시트의 기존 공고 %d건은 이미 올린 것으로 봅니다", len(st["posted"]))
         return 0
-    todo = pending(rows, set(st.get("posted", [])), now)
+    if not control.allows("contest_send"):      # 꺼져 있거나 채널이 없으면 시트를 읽지 않는다(5분마다 읽고 로그 남기지 않게)
+        if _off_logged != today:
+            log.info("공모전 게시: 제어판에서 꺼져 있어 오늘은 올리지 않음(켜면 허용 시간 안에서 올림)")
+            _off_logged = today
+        return 0
+    cid = channel_for(client, config.CHANNEL_NAMES["contest"])
+    todo = pending(read_rows(), set(st.get("posted", [])), now)
     if not todo:
         _done_today(st, today)
         return 0
-    if not control.allows("contest_send"):
-        log.info("공모전 게시: 제어판에서 꺼져 있어 %d건을 올리지 않음", len(todo))
-        return 0
-    cid = channel_for(client, config.CHANNEL_NAMES["contest"])
     n = 0
     for r in todo:
         post(client, cid, r, now.date())
@@ -177,13 +185,17 @@ def _done_today(st: dict, today: str) -> None:
 
 def loop(client, stop: threading.Event | None = None) -> None:
     """백그라운드 스레드. 실패하면 다음 주기에 다시(올리지 못한 공고는 상태에 없으므로 그대로 남는다)."""
+    global _missing_logged
     stop = stop or threading.Event()
     log.info("공모전 게시 켜짐: 평일 %02d:%02d, #%s", *config.CONTEST_POST_AT, config.CHANNEL_NAMES["contest"])
     while not stop.is_set():
         try:
             check_and_post(client)
         except NotInChannel as e:
-            log.error("공모전 게시 못 함: %s", e)
+            day = kst_now().date().isoformat()
+            if _missing_logged != day:
+                log.error("공모전 게시 못 함: %s", e)
+                _missing_logged = day
         except Exception:
             log.exception("공모전 게시 실패(다음 주기에 다시 시도)")
         stop.wait(config.CONTEST_POLL_MIN * 60)

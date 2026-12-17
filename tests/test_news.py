@@ -403,3 +403,14 @@ def test_issue_answer_layout_title_summary_then_counts(monkeypatch):
     block = nf.render_issues([c], metas)[0][0]
     lines = block.split("\n")
     assert lines[0] == "1. *제목*" and lines[1].strip() == "요약 문장이다." and lines[2].strip().startswith("_기사 4건 · 매체 4곳_ · <https://ex.com/")
+
+
+def test_article_excerpt_cache_does_not_mix_urls_with_the_same_ending(tmp_data, monkeypatch):
+    from src.news import flow
+    from src.sources import web
+    tail = "/news/articleView.html?idxno=" + "1" * 80
+    pages = {"https://a.example" + tail: "<article><p>" + "가" * 40 + "</p></article>",
+             "https://b.example" + tail: "<article><p>" + "나" * 40 + "</p></article>"}
+    monkeypatch.setattr(web, "fetch_html", lambda url: pages[url])
+    a, b = (flow.article_excerpt(u) for u in pages)
+    assert a.startswith("가") and b.startswith("나")

@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 import pytest
 
-from src import config, control
+from src import control
 from src.common import posting
 from src.common.text import KST
 from src.contest import notice
@@ -35,6 +35,8 @@ class Client:
 def setup(tmp_data, monkeypatch):
     rows = []
     monkeypatch.setattr(notice, "read_rows", lambda: list(rows))
+    monkeypatch.setattr(notice, "_off_logged", None)
+    monkeypatch.setattr(notice, "_missing_logged", None)
     monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: "C1")
     monkeypatch.setattr(control, "allows", lambda key: True)
     return rows
@@ -128,3 +130,33 @@ def test_posts_once_on_weekday_mornings_from_nine(setup):
     assert notice.check_and_post(c, datetime(2026, 12, 14, 12, 50, tzinfo=KST)) == 0    # 오늘은 이미 함
     assert notice.check_and_post(c, datetime(2026, 12, 15, 9, 0, tzinfo=KST)) == 1      # 다음 날 09시에
     assert notice.check_and_post(c, datetime(2026, 12, 16, 17, 1, tzinfo=KST)) == 0 and len(c.sent) == 2   # 허용 시간(8시간) 지남
+
+
+def test_switch_off_or_missing_channel_does_not_read_the_sheet_and_logs_once_a_day(setup, monkeypatch, caplog):
+    """꺼져 있거나 채널이 없으면 시트를 읽지 않고(5분마다 읽지 않게), 로그는 하루 한 번."""
+    notice.save_state({"posted": []})
+    reads = []
+    monkeypatch.setattr(notice, "read_rows", lambda: reads.append(1) or [])
+    monkeypatch.setattr(control, "allows", lambda key: key != "contest_send")
+    with caplog.at_level("INFO"):
+        for m in (0, 5, 10):
+            assert notice.check_and_post(Client(), NOW.replace(minute=m)) == 0
+    assert reads == [] and sum("꺼져 있어" in r.getMessage() for r in caplog.records) == 1
+    monkeypatch.setattr(control, "allows", lambda key: True)
+    with pytest.raises(notice.NotInChannel):
+        notice.check_and_post(Client(member=False), NOW)
+    assert reads == []
+
+    ticks = iter([False, False, True])
+
+    class Stop:
+        def is_set(self):
+            return next(ticks)
+
+        def wait(self, _):
+            pass
+    caplog.clear()
+    monkeypatch.setattr(notice, "kst_now", lambda: NOW)
+    with caplog.at_level("ERROR"):
+        notice.loop(Client(member=False), Stop())
+    assert sum("게시 못 함" in r.getMessage() for r in caplog.records) == 1

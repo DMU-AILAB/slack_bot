@@ -261,3 +261,22 @@ def test_cohort_config_parsing_falls_back():
     assert config._pattern("코딩-{x}기") == config._pattern("코딩") == config._pattern("{}") == "코딩테스트-{n}기"
     assert config._first_cohort("7=2028") == (7, 2028)
     assert config._first_cohort("오기=2026") == config._first_cohort("") == (5, 2026)
+
+
+def test_failure_on_second_channel_does_not_resend_to_the_first(hk, monkeypatch):
+    """앞 채널에 올린 뒤 다음 채널에서 오류가 나도 앞 채널 기록은 남아, 다음 주기에 앞 채널에 다시 보내지 않는다."""
+    monkeypatch.setattr(config, "CODING_COHORTS", ((2026, "코딩-0기"), (2027, "코딩-1기")))
+
+    class Flaky(Client):
+        def chat_postMessage(self, **kw):
+            if kw["channel"] == "코딩-1기" and not getattr(self, "ok", False):
+                raise RuntimeError("rate_limited")
+            return super().chat_postMessage(**kw)
+    c = Flaky()
+    with pytest.raises(RuntimeError):
+        notice.check_and_post(c, TUE_9)
+    assert [m["channel"] for m in c.sent] == ["코딩-0기"]
+    assert notice.load_state()["channels"]["코딩-0기"]["days"] == ["2027-03-02"]
+    c.ok = True
+    assert notice.check_and_post(c, TUE_9.replace(minute=10))
+    assert [m["channel"] for m in c.sent] == ["코딩-0기", "코딩-1기"]                # 0기에는 한 번만

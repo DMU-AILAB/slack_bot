@@ -1,4 +1,5 @@
 """인공지능-소식 답변 (상세구현명세서 8.2): 이슈 요약형(군집화)과 주제 검색형. 요약 본체는 src/news/summary.py."""
+import hashlib
 import logging
 import re
 import time
@@ -55,7 +56,7 @@ def _footer(nq: NewsQuery, lib: NS | None = None) -> str:
 
 # ---------------------------------------------------------------- 기사 본문 발췌
 def article_excerpt(url: str, limit: int = 600) -> str:
-    key = re.sub(r"\W+", "_", url)[-80:]
+    key = hashlib.sha1(url.encode()).hexdigest()       # URL 끝부분만 쓰면 끝이 같은 두 기사가 같은 캐시를 쓸 수 있다
     hit = web.cache_get("articles", key)
     if hit is not None:
         return hit.get("text", "")
@@ -86,7 +87,7 @@ def link_article(c, metas: list[dict]) -> dict | None:
 def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[list[str], list[dict]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질문 답과 정기 게시(digest=True)가 함께 쓴다.
 
-    질문 답: '제목 — 요약 (기사 N건 · 매체)' 아래 줄에 기사 제목 링크 최대 3개. 본문 읽기는 NEWS_BODY_FETCH_MAX건·NEWS_FETCH_BUDGET_SEC초.
+    질문 답: 굵은 제목 / 요약 / '기사 N건 · 매체 M곳'(묶음 전체 기준)과 기사 제목 링크 최대 3개를 줄 나눔. 본문 읽기는 NEWS_BODY_FETCH_MAX건·NEWS_FETCH_BUDGET_SEC초.
     정기 게시: 요약 문장 자체를 묶음 중심에 가까운 언론 기사 링크로(GeekNews 글뿐이면 링크 없음), 기사 수 표시 없음.
       본문 읽기는 DIGEST_BODY_FETCH_MAX건·DIGEST_FETCH_BUDGET_SEC초, 앞쪽 DIGEST_MODEL_ISSUES개만 모델로 요약하고 나머지는 기사 첫 문장."""
     fetch_max = config.DIGEST_BODY_FETCH_MAX if digest else config.NEWS_BODY_FETCH_MAX

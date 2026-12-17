@@ -110,3 +110,60 @@ def test_warm_restarts_the_server_only_when_the_index_changed(monkeypatch, tmp_d
     st = config.STATE_FILE.stat().st_mtime + 5
     os.utime(config.STATE_FILE, (st, st))                            # 색인 갱신
     assert tc.warm() and started == [1, 1]
+
+
+# ---------------------------------------------------------------- 도구 본체(impl): 모델 없이 결정적으로
+class _Doc:
+    def __init__(self, m):
+        self.metadata, self.page_content = m, ""
+
+
+class FakeStore:
+    """Chroma 대신: get은 메타데이터 전부, 검색은 넣어 둔 순서와 거리 그대로."""
+    def __init__(self, metas, hits=()):
+        self.metas, self.hits, self.calls = metas, list(hits), []
+
+    def get(self, where=None, include=None):
+        return {"metadatas": list(self.metas)}
+
+    def similarity_search_with_score(self, query, k=4, filter=None):
+        self.calls.append((query, k, filter))
+        return [(_Doc(m), d) for m, d in self.hits][:k]
+
+
+def _contest(aid, title, deadline=None):
+    return {"activity_id": aid, "title": title, "url": f"https://x/{aid}", "section": "overview",
+            "has_deadline": deadline is not None, "deadline_ts": int(deadline.strftime("%Y%m%d")) if deadline else 0}
+
+
+def test_days_left_by_id_title_or_close_meaning_and_not_found(monkeypatch):
+    metas = [_contest("1", "AI 해커톤 2026", date(2026, 12, 10)), _contest("2", "영상 공모전")]
+    store = FakeStore(metas, hits=[(metas[0], 0.3)])
+    monkeypatch.setattr(impl, "get_store", lambda name: store)
+    assert impl.days_left("1", TODAY) == {"found": True, "id": "1", "title": "AI 해커톤 2026", "url": "https://x/1",
+                                          "deadline": "2026-12-10", "days_left": 5}
+    assert impl.days_left("영상 공모전", TODAY)["deadline"] is None                        # 마감일 미상은 None(지어내지 않음)
+    assert impl.days_left("인공지능 대회", TODAY)["id"] == "1"                              # 제목이 안 맞으면 의미 검색(충분히 가까울 때만)
+    store.hits = [(metas[0], 0.9)]
+    assert impl.days_left("요리 대회", TODAY) == {"found": False, "query": "요리 대회"}
+
+
+def test_search_contests_limits_dedupes_and_filters_open(monkeypatch):
+    a, b = _contest("1", "A", date(2026, 12, 9)), _contest("2", "B", date(2026, 12, 6))
+    store = FakeStore([a, b], hits=[(a, 0.1), (a, 0.2), (b, 0.3)])                        # 같은 공고의 다른 조각은 한 번만
+    monkeypatch.setattr(impl, "get_store", lambda name: store)
+    got = impl.search_contests("AI", limit=50, today=TODAY)
+    assert [(x["id"], x["days_left"]) for x in got] == [("1", 4), ("2", 1)]
+    assert store.calls[-1][1] == 40 and "$and" in store.calls[-1][2]                      # limit은 10까지, 모집 중 조건 포함
+    impl.search_contests("AI", only_open=False, today=TODAY)
+    assert store.calls[-1][2] == {"section": "overview"}
+
+
+def test_recent_news_topic_by_distance_then_newest_and_plain_latest(monkeypatch):
+    m = [{"title": f"기사{i}", "source_name": "S", "date": f"2026-12-0{i}", "url": f"u{i}", "published_epoch": i} for i in range(1, 5)]
+    store = FakeStore(m, hits=[(m[0], 0.1), (m[2], 0.2), (m[3], config.NEWS_TOPIC_MAX_DISTANCE + 0.01)])
+    monkeypatch.setattr(impl, "get_store", lambda name: store)
+    assert [x["title"] for x in impl.recent_news("엔비디아", today=TODAY)] == ["기사3", "기사1"]   # 먼 기사는 빼고 최신순
+    assert [x["title"] for x in impl.recent_news("", limit=2, today=TODAY)] == ["기사4", "기사3"]
+    assert store.calls[-1][2]["published_epoch"]["$gte"] > 0
+    assert impl.recent_news("", days=999, limit=0, today=TODAY)[0]["title"] == "기사4"            # 범위를 벗어난 값은 1~60일, 1~10건으로

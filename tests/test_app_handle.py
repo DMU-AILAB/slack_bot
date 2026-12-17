@@ -34,12 +34,16 @@ def test_unsupported_channel_replaces_ack_message(env):
     assert last["ts"] == "100.3" and "지원하지 않습니다" in last["text"] and last["unfurl_links"] is False
 
 
-def test_ambiguous_then_choice_resumes_same_thread(env):
+def test_ambiguous_then_choice_resumes_same_thread(env, monkeypatch):
     graph, c = env
+    from src.graph import contest_flow, news_flow
+    monkeypatch.setattr("src.graph.indexer.refresh_if_stale", lambda n: True)           # 실제 Ollama·색인 없이(빠르고 PC마다 같게)
+    monkeypatch.setattr(contest_flow, "answer", lambda q, today: ("공모전 답", []))
+    monkeypatch.setattr(news_flow, "answer", lambda q, today: ("소식 답", []))
     run(graph, c, "오늘 올라온 거 알려줘")
     assert c.updates[-1]["text"].startswith("어느 채널")
     run(graph, c, "2")
-    assert c.updates[-1]["text"] and not c.updates[-1]["text"].startswith("어느 채널")
+    assert c.updates[-1]["text"] in ("공모전 답", "소식 답")
 
 
 def test_expired_pending_asks_to_resend(env, monkeypatch):
