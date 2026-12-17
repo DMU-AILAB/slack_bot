@@ -133,7 +133,10 @@ def unsupported_text(name: str) -> str:
 
 
 def retired_text() -> str:
-    return unsupported_text(config.CODING_CHANNEL_PATTERN.format(n="N"))   # 기수별 채널(#코딩테스트-N기)
+    """코딩 질문: 봇이 답하지 않는다는 것과 함께 문제가 어디에 올라오는지 알려 준다(기수별 채널 #코딩테스트-N기)."""
+    ch = config.CODING_CHANNEL_PATTERN.format(n="N")
+    return (f"코딩테스트 문제는 학기 중 평일 09:00에 `#{ch}` 채널(기수별)에 올라옵니다. 봇은 코딩 질문에는 답하지 않고, "
+            "아래 2개 채널 자료로 답합니다.\n1. 공모전 (`#2-공모전`)\n2. 인공지능-소식 (`#인공지능-소식`)")
 
 
 def chat_text() -> str:

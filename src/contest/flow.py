@@ -163,7 +163,7 @@ def _compose_list(items: list[dict], today: date, header: str, empty_msg: str, n
         parts.append("*마감일 확인 필요*  (모집 중인지 단정할 수 없습니다)")
         parts += [render_item(i, today) for i in unknown]
     if more > 0:
-        parts.append(f"_외 {more}건이 더 있습니다. 조건을 좁히거나 '마감 임박한 공모전'처럼 물어보세요._")
+        parts.append(f"_외 {more}건이 더 있습니다. '대학생 영상 공모전', '이번 달 마감 공모전'처럼 조건을 좁혀 물어보세요._")
     parts.append(_footer())
     return "\n\n".join(parts), known + unknown
 
@@ -244,7 +244,8 @@ def _answer_search(cq: ContestQuery, question: str, today: date) -> tuple[str, l
         note = "\n".join(x for x in (note, f"※ {' · '.join(skipped)} 조건은 자료에서 확인할 수 없어 걸러내지 못했습니다. 공고마다 대상을 확인해 주세요.") if x)
     order_label = "상금 높은순" if by_prize else "지난 공고 먼저(최근순)" if cq.include_closed else "마감 임박순"
     order = "given" if by_prize else "past_first" if cq.include_closed else "deadline"
-    return _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items)}건*  · {order_label}",
+    shown_n = f" 중 {len(items)}건" if more else ""                  # '5건'만 보이면 전체가 5건인 줄 안다(외 N건과 함께 전체 수를 먼저)
+    return _compose_list(items, today, f"*{'공모전' if cq.include_closed else '모집 중인 공모전'} {len(items) + more}건{shown_n}*  · {order_label}",
                          "조건에 맞는 모집 중 공모전을 자료에서 찾지 못했습니다.", note, order=order, more=more)
 
 

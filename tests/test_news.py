@@ -390,3 +390,16 @@ def test_cluster_summary_is_reused_for_the_same_articles_and_failures_are_not_sa
     other = [dict(items[0], excerpt="MS가 새 음성 모델을 공개했다. 받아쓰기가 빨라졌다.")]
     sm.summarize_cluster(other)
     assert len(calls) > 2                                            # 발췌가 바뀌면(새 기사 등) 다시 요약
+
+
+def test_issue_answer_layout_title_summary_then_counts(monkeypatch):
+    """이슈 답: 제목 / 요약 / '기사 N건 · 매체 M곳' + 링크를 줄을 나눠(매체 수는 묶음 전체 기준)."""
+    from src.news import flow as nf, summary as nsm
+    from src.news.cluster import Cluster
+    monkeypatch.setattr(nsm, "summarize_cluster", lambda items: ("제목", "요약 문장이다."))
+    metas = [{"title": f"기사 {i} 제목", "url": f"https://ex.com/{i}", "source_name": s, "summary": "설명.",
+              "published_epoch": 1797400000 + i} for i, s in enumerate(["IT조선", "데이터넷", "테크42", "디지털투데이"])]
+    c = Cluster(members=[0, 1, 2, 3], n_articles=4, n_sources=4, newest_epoch=1797400003, central=[0, 1, 2])
+    block = nf.render_issues([c], metas)[0][0]
+    lines = block.split("\n")
+    assert lines[0] == "1. *제목*" and lines[1].strip() == "요약 문장이다." and lines[2].strip().startswith("_기사 4건 · 매체 4곳_ · <https://ex.com/")

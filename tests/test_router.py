@@ -24,7 +24,7 @@ def test_coding_questions_get_retired_notice():
         p = router.parse(q)
         assert p.retired and p.channel is None, q
     assert not router.parse("공모전 힌트").retired                      # 다른 채널 키워드가 있으면 그 채널로
-    assert router.retired_text().startswith("`#코딩테스트-N기` 채널은 지원하지 않습니다") and "더 이상" not in router.retired_text()
+    assert router.retired_text().startswith("코딩테스트 문제는 학기 중 평일 09:00에 `#코딩테스트-N기` 채널") and "답하지 않고" in router.retired_text() and "더 이상" not in router.retired_text()
 
 
 def test_ambiguous_asks_back():

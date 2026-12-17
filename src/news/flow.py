@@ -110,9 +110,9 @@ def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[l
             target = link_article(c, metas)
             blocks.append(f"{rank}. *{escape_slack(title)}*\n   " + (f"<{target['url']}|{text}>" if target else text))
         else:
-            srcs = ", ".join(sorted({it["source_name"] for it in items}))
+            # 제목 / 요약 / 집계·링크를 줄을 나눠(한 줄에 모두 이으면 슬랙에서 길게 감겨 읽기 어려웠다). 매체 수는 묶음 전체 기준
             links = " · ".join(f"<{it['url']}|{escape_slack(clip(it['title'], 40))}>" for it in items[:3])
-            blocks.append(f"{rank}. *{escape_slack(title)}* — {escape_slack(summary)}  (기사 {c.n_articles}건 · {srcs})\n   {links}")
+            blocks.append(f"{rank}. *{escape_slack(title)}*\n   {escape_slack(summary)}\n   _기사 {c.n_articles}건 · 매체 {c.n_sources}곳_ · {links}")
         shown += [{"id": it["url"], "title": it["title"], "url": it["url"]} for it in items[:3]]
     return blocks, shown
 
