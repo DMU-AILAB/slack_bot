@@ -232,9 +232,24 @@ def test_pick_sends_sheet_rows_regardless_of_level():
     assert [(k, r["num"]) for k, r in picks] == [("baekjoon", "4"), ("programmers", "1"), ("swea", "3")] and empty == []
 
 
-def test_default_cohorts_5th_gets_year2_6th_gets_year1(monkeypatch):
-    """기본 설정: 5기(2026 입학)는 2027년에 2년 탭, 6기는 1년 탭. 2029년에 5기는 끝."""
-    monkeypatch.setattr(config, "CODING_COHORTS", config._cohorts("2026=코딩테스트-5기,2027=코딩테스트-6기"))
+def test_pattern_channels_by_year(monkeypatch):
+    """기본(패턴): 5기=2026 입학. 2027년 5기 2년 탭·6기 1년 탭, 해마다 새 기수가 저절로 붙고 3년 지난 기수는 빠진다. 4기 이전은 없음."""
+    monkeypatch.setattr(config, "CODING_COHORTS", ())
+    monkeypatch.setattr(config, "CODING_CHANNEL_PATTERN", "코딩테스트-{n}기")
+    monkeypatch.setattr(config, "CODING_FIRST_COHORT", (5, 2026))
+    assert notice.active_channels(2026) == [("코딩테스트-5기", "1년")]
     assert notice.active_channels(2027) == [("코딩테스트-5기", "2년"), ("코딩테스트-6기", "1년")]
-    assert notice.active_channels(2028) == [("코딩테스트-5기", "3년"), ("코딩테스트-6기", "2년")]
-    assert notice.active_channels(2029) == [("코딩테스트-6기", "3년")]
+    assert notice.active_channels(2028) == [("코딩테스트-5기", "3년"), ("코딩테스트-6기", "2년"), ("코딩테스트-7기", "1년")]
+    assert notice.active_channels(2029) == [("코딩테스트-6기", "3년"), ("코딩테스트-7기", "2년"), ("코딩테스트-8기", "1년")]
+    assert notice.active_channels(2035) == [("코딩테스트-12기", "3년"), ("코딩테스트-13기", "2년"), ("코딩테스트-14기", "1년")]
+
+
+def test_missing_channel_logged_once_a_day(hk, monkeypatch, caplog):
+    """아직 만들지 않은 채널(새 기수)은 건너뛰고 오류 로그는 하루 한 번."""
+    monkeypatch.setattr(notice, "_missing_logged", set())
+    monkeypatch.setattr(posting.slack_history, "find_channel_id", lambda c, name: None)
+    c = Client()
+    with caplog.at_level("ERROR"):
+        assert not notice.check_and_post(c, TUE_9)
+        assert not notice.check_and_post(c, TUE_9.replace(minute=40))
+    assert c.sent == [] and sum("찾지 못했습니다" in r.getMessage() for r in caplog.records) == 1

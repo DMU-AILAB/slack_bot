@@ -1,7 +1,7 @@
 """코딩테스트 오늘의 문제: 시트의 문제 목록에서 플랫폼별로 하나씩 골라 기수별 코딩테스트 채널에 올린다 (목록은 시트, 게시는 봇).
 
 - 시트는 코딩 Apps Script 웹 앱(app_script/coding_notice.gs)을 거쳐 읽는다(시트를 공개 공유하지 않아도 된다).
-- 기수별 채널(CODING_COHORTS, "시작 연도=채널"): 채널은 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보낸다.
+- 기수별 채널(CODING_CHANNEL_PATTERN '코딩테스트-{n}기', CODING_FIRST_COHORT 5기=2026년 입학): 채널은 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보낸다.
   3년이 지나면 그 채널에는 더 보내지 않는다(새 기수는 새 채널). 해마다 그해의 탭을 처음부터 보낸다.
 - 시작일(CODING_START_DATE) 이후, 보내는 달(CODING_MONTHS, 기본 3~6월·9~12월)의 평일(공휴일 제외, CODING_SKIP_HOLIDAYS)
   CODING_POST_AT 이후 하루 한 번, 채널마다 백준·프로그래머스·SWEA에서 그해 그 채널이 아직 보내지 않은 첫 문제를 하나씩 모아 메시지 하나로 올린다.
@@ -75,10 +75,20 @@ def stage(start_year: int, year: int) -> int | None:
     return k if 0 <= k < len(YEAR_TABS) else None
 
 
+def cohorts(year: int) -> list[tuple[int, str]]:
+    """그해 보낼 수 있는 기수 채널 [(입학 연도, 채널 이름)]. CODING_COHORTS를 직접 적었으면 그것, 아니면 패턴으로 계산
+    (그해와 앞의 두 해에 입학한 기수, 첫 기수보다 앞은 빼고)."""
+    if config.CODING_COHORTS:
+        return list(config.CODING_COHORTS)
+    first_n, first_year = config.CODING_FIRST_COHORT
+    return [(y, config.CODING_CHANNEL_PATTERN.format(n=first_n + y - first_year))
+            for y in range(max(first_year, year - len(YEAR_TABS) + 1), year + 1)]
+
+
 def active_channels(year: int) -> list[tuple[str, str]]:
     """그해 보내는 채널들 [(채널, 연차 탭)]."""
     out = []
-    for start, name in config.CODING_COHORTS:
+    for start, name in cohorts(year):
         k = stage(start, year)
         if k is not None:
             out.append((name, YEAR_TABS[k]))
@@ -317,6 +327,7 @@ def plan(st: dict, day: date, cands_for=None) -> list[tuple[str, str, list, list
 
 
 _off_logged: str | None = None
+_missing_logged: set[tuple[str, str]] = set()    # (날짜, 채널): 채널이 없거나 초대 전이면 하루 한 번만 오류 로그
 
 
 def check_and_post(client, now: datetime | None = None) -> bool:
@@ -345,7 +356,9 @@ def check_and_post(client, now: datetime | None = None) -> bool:
         try:
             cid = channel_for(client, name)
         except NotInChannel as e:                        # 그 채널만 건너뛰고 그날은 열어 둔다(초대하면 다음 주기에 보냄)
-            log.error("코딩 문제 게시 못 함: %s", e)
+            if (today.isoformat(), name) not in _missing_logged:
+                _missing_logged.add((today.isoformat(), name))
+                log.error("코딩 문제 게시 못 함: %s", e)
             continue
         msg = build_message(picks, empty, today)
         client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)
@@ -370,7 +383,9 @@ def loop(client, stop: threading.Event | None = None) -> None:
     stop = stop or threading.Event()
     log.info("코딩 문제 게시 켜짐: 평일 %02d:%02d, %s월, 공휴일 %s, 시작일 %s, 채널 %s", *config.CODING_POST_AT,
              "·".join(map(str, config.CODING_MONTHS)), "쉼" if config.CODING_SKIP_HOLIDAYS else "보냄",
-             config.CODING_START_DATE or "없음", ", ".join(f"#{n}({y}~)" for y, n in config.CODING_COHORTS))
+             config.CODING_START_DATE or "없음",
+             ", ".join(f"#{n}({y}~)" for y, n in config.CODING_COHORTS) or
+             "#%s (%d기=%d년 입학부터)" % (config.CODING_CHANNEL_PATTERN, *config.CODING_FIRST_COHORT))
     while not stop.is_set():
         try:
             st = load_state()
@@ -398,7 +413,7 @@ def status_text(st: dict, day: date, cands_for=None) -> str:
         nxt = ", ".join(f"{LABELS[k]} {r['num']}번" for k, r in picks) or "없음"
         lines.append(f"#{name} ({day.year}년 {tab} 탭): {len(mine)}문제 보냄, {last} / 다음 {nxt}")
     if not lines:
-        lines.append(f"{day.year}년에 보내는 채널이 없습니다(CODING_COHORTS: {config.CODING_COHORTS})")
+        lines.append(f"{day.year}년에 보내는 채널이 없습니다({cohorts(day.year)})")
     lines.append(f"시트에 아직 적지 못한 완료: {len(st['unsynced'])}건")
     return "\n".join(lines)
 

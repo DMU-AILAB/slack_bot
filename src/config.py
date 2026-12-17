@@ -114,9 +114,15 @@ CONTEST_CATCHUP_DAYS = env_int("CONTEST_CATCHUP_DAYS", 3)   # 봇이 꺼져 있�
 CODING_POST_ENABLED = (env("CODING_POST_ENABLED", "false") or "false").lower() == "true"
 CODING_HOOK_URL = env("CODING_HOOK_URL", "") or ""          # 웹 앱 주소(로그에 남기지 않는다)
 CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 앱이 처음 받은 토큰을 등록한다
-# 기수별 채널(2026-12-17): "시작 연도=채널 이름"을 쉼표로. 채널은 시작 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고
-# 3년이 지나면 더 보내지 않는다. 새 기수가 들어오면 채널을 만들어 봇을 초대하고 한 항목을 더한다(예: ",2028=코딩테스트-7기").
-# 5기(2026년 입학)는 봇이 보내기 시작하는 2027년에 2년 탭부터 받는다.
+# 기수별 채널(2026-12-17): 기수 채널은 시작(입학) 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고 멈춘다.
+# 채널 이름은 패턴으로 해마다 계산한다: CODING_FIRST_COHORT="5=2026"(5기가 2026년 입학) → 2027년은 5기(2년 탭)·6기(1년 탭),
+# 2028년은 5기·6기·7기 … 새 기수는 패턴대로 채널(#코딩테스트-7기)을 만들고 봇을 초대하기만 하면 된다. 5기보다 앞 기수에는 보내지 않는다.
+CODING_CHANNEL_PATTERN = env("CODING_CHANNEL_PATTERN", "코딩테스트-{n}기") or "코딩테스트-{n}기"
+_fc = (env("CODING_FIRST_COHORT", "5=2026") or "5=2026").partition("=")
+CODING_FIRST_COHORT = (int(_fc[0]), int(_fc[2]))            # (기수, 입학 연도)
+
+
+# 패턴을 쓰지 않을 때만: "시작 연도=채널 이름"을 쉼표로 직접 적는다(적으면 패턴 대신 이것만 쓴다).
 def _cohorts(raw: str) -> tuple[tuple[int, str], ...]:
     out = []
     for part in raw.split(","):
@@ -126,7 +132,7 @@ def _cohorts(raw: str) -> tuple[tuple[int, str], ...]:
     return tuple(sorted(out))
 
 
-CODING_COHORTS = _cohorts(env("CODING_COHORTS", "") or "2026=코딩테스트-5기,2027=코딩테스트-6기")
+CODING_COHORTS = _cohorts(env("CODING_COHORTS", "") or "")
 CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
 # 보내는 달(학기 중만). .env의 CODING_MONTHS="3,4,5,6,9,10,11,12"처럼 바꿀 수 있다. 방학(1·2·7·8월)에는 보내지 않고, 다음 학기에 이어서 보낸다.
