@@ -137,10 +137,15 @@ def ignored_conditions(q: str) -> list[str]:
     return [name for name, rx in _UNFILTERED if re.search(rx, q)]
 
 
+# 주제가 아닌 군말(2026-12-17: '참가할 만한 거 추천해줘'가 주제 '참가할 만한 거'로 검색되어 모집 중 목록과 다른 공고가 나왔다)
+_FILLER = re.compile(r"^(?:(?:참가|참여|지원|응모|도전)(?:할|해\s*볼)?|나갈|들어갈|해\s*볼|할)?\s*만한$|^(?:거|것|추천|추천해|괜찮은?|좋은)$")
+
+
 def clean_topic(q: str) -> str:
     t = _STOP.sub(" ", norm_text(q))
     t = re.sub(r"[을를이가은는에서의도로]\s+", " ", t + " ")
-    return norm_text(t)
+    t = re.sub(r"((?:참가|참여|지원|응모|도전)(?:할|해\s*볼)?|나갈|들어갈|해\s*볼|할)\s+만한", r"\1만한", t)   # '참가할 만한' → 한 낱말
+    return norm_text(" ".join(w for w in t.split() if not _FILLER.match(w)))
 
 
 _BROAD = {"ai", "인공지능", "대학생", "대학원생", "청소년", "일반인", "직장인", "학생", "누구나"}

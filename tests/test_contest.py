@@ -252,3 +252,13 @@ def test_find_title_prefers_title_with_same_word_order():
               "2": "NHN 게임 X AI 해커톤", "3": "2026 AI 해커톤 챌린지", "4": "제2회 AI 해커톤"}
     assert find_title("AI 게임 해커톤 심사 기준 알려줘", titles, allow_single=True) == "1"
     assert find_title("AI 해커톤 수상작 특징 분석해줘", titles) is None
+
+
+def test_filler_words_are_not_a_topic():
+    """'참가할 만한 거 추천해줘'는 주제 없는 모집 중 목록(모집 중 전체를 마감순)과 같아야 한다(2026-12-17 테스트 채널에서 다른 공고가 나옴)."""
+    d = date(2026, 12, 17)
+    for q in ("참가할 만한 거 추천해줘", "참가할 만한 공모전 추천", "들어갈만한 공모전 있어?"):
+        t = cq.analyze(q, d).topic
+        assert cq.is_broad(t), (q, t)
+    assert cq.analyze("괜찮은 영상 공모전 추천해줘", d).topic == "영상"
+    assert cq.analyze("해커톤 참가할 만한 거", d).topic == "해커톤"
