@@ -5,7 +5,7 @@
        python scripts/seed_test_channel.py --keep-dates
 
 안전장치
-- 운영 채널(2-공모전, 인공지능-소식, 2026-코딩테스트)에는 절대 올리지 않는다.
+- 운영 채널(2-공모전, 인공지능-소식, 코딩테스트-N기)에는 절대 올리지 않는다.
 - 이미 같은 내용이 있으면 건너뛴다(여러 번 실행해도 중복되지 않음).
 필요한 권한: chat:write, channels:read/history, 비공개 채널이면 groups:read/history. 봇이 채널에 초대되어 있어야 한다.
 """
@@ -63,7 +63,8 @@ def _post_args(m: dict) -> dict:
 def seed(client, channel_name: str, today: date | None = None, dry_run: bool = False,
          keep_dates: bool = False) -> list[str]:
     """게시한(또는 dry-run이면 게시할) 메시지 이름 목록을 돌려준다."""
-    if channel_name in PRODUCTION_CHANNELS:
+    coding = re.fullmatch(re.escape(config.CODING_CHANNEL_PATTERN).replace(re.escape("{n}"), r"\d+"), channel_name.lstrip("#"))
+    if channel_name in PRODUCTION_CHANNELS or coding:
         raise SeedError(f"'{channel_name}'은 운영 채널입니다. 테스트 채널에만 올릴 수 있습니다.")
     msgs = build_messages(today or kst_today(), keep_dates)
     if dry_run:

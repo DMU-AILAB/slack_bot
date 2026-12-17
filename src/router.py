@@ -3,6 +3,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from src import config
 from src.common.text import norm_text
 
 CHANNEL_LABEL = {"contest": "공모전", "news": "인공지능-소식"}
@@ -132,7 +133,7 @@ def unsupported_text(name: str) -> str:
 
 
 def retired_text() -> str:
-    return unsupported_text("2026-코딩테스트")
+    return unsupported_text(config.CODING_CHANNEL_PATTERN.format(n="N"))   # 기수별 채널(#코딩테스트-N기)
 
 
 def chat_text() -> str:

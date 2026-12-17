@@ -253,3 +253,11 @@ def test_missing_channel_logged_once_a_day(hk, monkeypatch, caplog):
         assert not notice.check_and_post(c, TUE_9)
         assert not notice.check_and_post(c, TUE_9.replace(minute=40))
     assert c.sent == [] and sum("찾지 못했습니다" in r.getMessage() for r in caplog.records) == 1
+    assert hk["lists"] == []                                                       # 채널이 없으면 시트도 읽지 않음
+
+
+def test_cohort_config_parsing_falls_back():
+    assert config._pattern("코딩-{n}기") == "코딩-{n}기"
+    assert config._pattern("코딩-{x}기") == config._pattern("코딩") == config._pattern("{}") == "코딩테스트-{n}기"
+    assert config._first_cohort("7=2028") == (7, 2028)
+    assert config._first_cohort("오기=2026") == config._first_cohort("") == (5, 2026)

@@ -5,7 +5,7 @@
 //   - action "done" {items: [{tab, platform, num, mark}]}: 보낸 문제를 알리면 그 탭 F열에 mark('완료 2027' 등)를 적는다.
 // 보낸 문제의 기준 기록은 봇(NAS)에 기수 채널·연도별로 있다. 시트 F열은 사람이 보는 표시이고, '건너뜀'이라고 적은 문제는 봇이 보내지 않는다.
 //
-// 기수별 채널: 채널마다 시작 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보내고, 3년 뒤에는 다시 '1년'부터(새 기수).
+// 기수별 채널(#코딩테스트-{n}기): 채널마다 입학 연도에 '1년' 탭(입문), 다음 해 '2년'(초급), 그다음 해 '3년'(중급)을 보내고 멈춘다.
 // 한 해에는 채널마다 다른 탭을 쓰므로 F열 표시는 겹치지 않는다(연도를 함께 적는다).
 //   'Programmers N년' 탭: A 문제번호 | B 제목 | C 티어 | D 참여 인원 | E 정답률 | F 완료여부
 //   'SWEA N년' 탭       : A 문제번호 | B 제목 | C 티어(D1~D8) | D 참여 인원 | E 정답률 | F 완료여부 | G 해시코드
@@ -113,6 +113,7 @@ function sendCodingProblem() {
   stopCodingNotices();
 }
 function sendDailyProgrammers() { sendCodingProblem(); }
+function sendDailySWEA() { sendCodingProblem(); }
 
 function stopCodingNotices() {
   var n = 0;

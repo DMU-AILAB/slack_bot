@@ -9,13 +9,14 @@
 - 보낸 문제는 data/coding_notice_state.json에 채널·연도별로 남긴다(기준 기록). 그 뒤 웹 앱으로 그 탭 F열에 '완료 <연도>'를 적는다(사람이 보는 표시).
   시트 쓰기가 실패하면 unsynced에 남겨 다음 주기에 다시 적는다(같은 문제를 다시 보내지는 않는다).
 - 봇이 늦게 켜져도 CODING_LATE_MIN 안이면 그날 문제를 보낸다. 제어판의 coding_send가 꺼져 있으면 보내지 않는다.
-  봇이 초대되지 않은 채널은 건너뛰고(오류 로그) 다른 채널은 보낸다. 초대하면 그날 안에 다음 주기에 보낸다.
+  채널이 아직 없거나 봇이 초대되지 않았으면 그 채널만 건너뛰고(시트도 읽지 않음, 오류 로그는 하루 한 번) 다른 채널은 보낸다.
+  채널을 만들고 초대하면 그날 안에 다음 주기에 보낸다.
 
 명령줄:
   python -m src.coding.notice --status [--date 2027-03-02]              채널별 진도와 다음 문제(상태 변경 없음)
   python -m src.coding.notice --preview [--date 2027-03-02]             그날 채널별로 보낼 메시지를 글로 출력(상태 변경 없음)
   python -m src.coding.notice --test-post --channel 봇-테스트 [--date …]  그 메시지를 [TEST]로 그 채널에 올림(상태 변경 없음)
-  python -m src.coding.notice --forget 코딩-1기 programmers 42576        그 채널의 올해 기록에서 지움(다시 보낸다)
+  python -m src.coding.notice --forget 코딩테스트-6기 programmers 42576  그 채널의 올해 기록에서 지움(다시 보낸다)
   python -m src.coding.notice --sync                                    시트에 아직 적지 못한 '완료'를 지금 적음
 """
 import argparse
@@ -312,12 +313,12 @@ def sync(st: dict | None = None) -> int:
     return len(res.get("marked", []))
 
 
-def plan(st: dict, day: date, cands_for=None) -> list[tuple[str, str, list, list]]:
-    """그날 채널별로 보낼 것 [(채널, 탭, picks, empty)]. 이미 보낸 채널은 뺀다. 탭 목록은 탭마다 한 번만 읽는다."""
+def plan(st: dict, day: date, cands_for=None, only=None) -> list[tuple[str, str, list, list]]:
+    """그날 채널별로 보낼 것 [(채널, 탭, picks, empty)]. 이미 보낸 채널은 뺀다(only를 주면 그 채널만). 탭 목록은 탭마다 한 번만 읽는다."""
     cache, out = {}, []
     cands_for = cands_for or list_candidates
     for name, tab in active_channels(day.year):
-        if day.isoformat() in _ch(st, name)["days"]:
+        if day.isoformat() in _ch(st, name)["days"] or (only is not None and name not in only):
             continue
         if tab not in cache:
             cache[tab] = cands_for(tab)
@@ -346,19 +347,22 @@ def check_and_post(client, now: datetime | None = None) -> bool:
             log.info("코딩 문제: 제어판에서 꺼져 있어 오늘은 보내지 않음")
             _off_logged = today.isoformat()
         return False
-    posted = False
-    for name, tab, picks, empty in plan(st, today):
-        ch = _ch(st, name)
-        if not picks:
-            log.error("코딩 문제: #%s(%s 탭)에 보낼 문제가 없습니다. 시트를 확인하세요", name, tab)
-            ch["days"].append(today.isoformat())        # 오늘은 더 시도하지 않는다
-            continue
+    cids = {}
+    for name, _tab in todo:                              # 채널부터 확인: 없거나 초대 전이면 시트도 읽지 않고 그날은 열어 둔다
         try:
-            cid = channel_for(client, name)
-        except NotInChannel as e:                        # 그 채널만 건너뛰고 그날은 열어 둔다(초대하면 다음 주기에 보냄)
+            cids[name] = channel_for(client, name)
+        except NotInChannel as e:
             if (today.isoformat(), name) not in _missing_logged:
                 _missing_logged.add((today.isoformat(), name))
                 log.error("코딩 문제 게시 못 함: %s", e)
+    if not cids:
+        return False
+    posted = False
+    for name, tab, picks, empty in plan(st, today, only=cids):
+        ch, cid = _ch(st, name), cids[name]
+        if not picks:
+            log.error("코딩 문제: #%s(%s 탭)에 보낼 문제가 없습니다. 시트를 확인하세요", name, tab)
+            ch["days"].append(today.isoformat())        # 오늘은 더 시도하지 않는다
             continue
         msg = build_message(picks, empty, today)
         client.chat_postMessage(channel=cid, text=msg["text"], blocks=msg["blocks"], unfurl_links=False, unfurl_media=False)

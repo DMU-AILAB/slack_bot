@@ -117,9 +117,24 @@ CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 
 # 기수별 채널(2026-12-17): 기수 채널은 시작(입학) 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고 멈춘다.
 # 채널 이름은 패턴으로 해마다 계산한다: CODING_FIRST_COHORT="5=2026"(5기가 2026년 입학) → 2027년은 5기(2년 탭)·6기(1년 탭),
 # 2028년은 5기·6기·7기 … 새 기수는 패턴대로 채널(#코딩테스트-7기)을 만들고 봇을 초대하기만 하면 된다. 5기보다 앞 기수에는 보내지 않는다.
-CODING_CHANNEL_PATTERN = env("CODING_CHANNEL_PATTERN", "코딩테스트-{n}기") or "코딩테스트-{n}기"
-_fc = (env("CODING_FIRST_COHORT", "5=2026") or "5=2026").partition("=")
-CODING_FIRST_COHORT = (int(_fc[0]), int(_fc[2]))            # (기수, 입학 연도)
+def _pattern(raw: str) -> str:
+    """채널 이름 패턴. {n}(기수) 말고 다른 중괄호가 있거나 {n}이 없으면 기본값(잘못된 설정으로 봇이 멈추지 않게)."""
+    try:
+        if "{n}" in raw and raw.format(n=1):
+            return raw.strip().lstrip("#")
+    except (KeyError, IndexError, ValueError):
+        pass
+    return "코딩테스트-{n}기"
+
+
+def _first_cohort(raw: str) -> tuple[int, int]:
+    """"기수=입학 연도" → (기수, 연도). 읽을 수 없으면 (5, 2026)."""
+    n, _, y = raw.partition("=")
+    return (int(n), int(y)) if n.strip().isdigit() and y.strip().isdigit() else (5, 2026)
+
+
+CODING_CHANNEL_PATTERN = _pattern(env("CODING_CHANNEL_PATTERN", "") or "코딩테스트-{n}기")
+CODING_FIRST_COHORT = _first_cohort(env("CODING_FIRST_COHORT", "") or "5=2026")   # (기수, 입학 연도)
 
 
 # 패턴을 쓰지 않을 때만: "시작 연도=채널 이름"을 쉼표로 직접 적는다(적으면 패턴 대신 이것만 쓴다).

@@ -39,6 +39,9 @@ def test_refuses_production_channels():
     for name in config.DEFAULT_CHANNEL_NAMES.values():
         with pytest.raises(seed.SeedError):
             seed.seed(FakeSlack(channels=(name,)), name, TODAY)
+    for name in ("코딩테스트-5기", "코딩테스트-12기"):                     # 기수별 코딩 채널도 운영 채널
+        with pytest.raises(seed.SeedError):
+            seed.seed(FakeSlack(channels=(name,)), name, TODAY)
 
 
 def test_missing_channel_message():
