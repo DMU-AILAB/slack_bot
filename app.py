@@ -142,10 +142,10 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
         log.info("처리 완료 user=%s q=%s", uh, short_q(text))
     except llm.LLMUnavailable:
         log.warning("Ollama 연결 실패 user=%s", uh)
-        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_OLLAMA_DOWN)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_OLLAMA_DOWN, notify_user=user if progress.should_notify() else None)
     except Exception:
         log.exception("처리 실패 user=%s q=%s", uh, short_q(text))
-        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_ERROR)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, slack_io.MSG_ERROR, notify_user=user if progress.should_notify() else None)
     finally:
         model_gate.listener.reset(token)
 

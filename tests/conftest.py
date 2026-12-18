@@ -16,6 +16,16 @@ def _isolated_cache(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path_factory.mktemp("cache"))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_slack(monkeypatch):
+    """테스트는 실제 슬랙에 닿지 않는다. 개발 PC의 .env 토큰으로 채널을 조회해 그 PC에서만 통과하던 테스트가 있었다(2026-12-18, 새 PC에서 실패).
+    슬랙이 필요한 테스트는 가짜 클라이언트를 넘기거나 이 함수들을 다시 지정한다."""
+    from src.rag import indexer
+    monkeypatch.setattr(indexer, "slack_client", lambda: None)
+    monkeypatch.setattr(indexer, "_channel_ids", {})
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "")
+
+
 @pytest.fixture
 def fixtures():
     return FIX

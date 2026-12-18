@@ -144,6 +144,7 @@ def test_run_job_posts_once_records_state_and_preview_is_read_only(tmp_data, fak
     monkeypatch.setattr(digest, "collect", lambda s, u: (metas, emb))
     monkeypatch.setattr(digest, "post", lambda client, text, start=0: posted.append(text))
     monkeypatch.setattr(digest.indexer, "refresh_channel", lambda n: (True, "ok"))
+    monkeypatch.setattr(digest.indexer, "channel_id", lambda key: "C1")     # 실제 슬랙에 채널을 묻지 않게(.env 토큰이 없는 PC에서도 같은 결과)
     assert digest.run_job(object(), now=now)
     st = digest.load_state()
     assert st["days"] == ["2026-12-01"] and st["last_headline_epoch"] == int(now.timestamp())

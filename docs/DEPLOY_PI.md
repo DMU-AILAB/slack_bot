@@ -15,7 +15,7 @@ NAS로 쓰는 라즈베리파이 4 Model B(RAM 4GB, 저장소 512GB SSD, Debian 
 ## 0. 사전 준비
 - 파이를 8GB 모델로 교체하고 같은 SD 카드/SSD로 부팅. IP `192.168.0.59` 유지(공유기 DHCP 예약 권장).
 - 노트북이 같은 Wi-Fi(`204_WIFI`)에 있거나 Tailscale로 연결(파이의 Tailscale 주소는 관리 콘솔에서 확인. 스크립트에 `sync_to_pi.sh visionguide@<주소>`처럼 넘긴다).
-- SSH는 **키 인증**으로 쓰고 비밀번호 로그인은 끕니다 (`ssh-copy-id`, 이후 `/etc/ssh/sshd_config`의 `PasswordAuthentication no`). 방화벽(UFW)도 켭니다: `sudo ufw allow 22,80,139,445/tcp && sudo ufw enable`. Ollama(11434)는 `127.0.0.1`에만 열려 있어 외부에서 접근되지 않습니다.
+- SSH는 **키 인증**으로 쓰고 비밀번호 로그인은 끕니다 (`ssh-copy-id`, 이후 `/etc/ssh/sshd_config`의 `PasswordAuthentication no`). 방화벽(UFW)도 켭니다: `sudo ufw allow 22,80,139,445/tcp && sudo ufw enable`. Ollama(11434)는 `127.0.0.1`에만 열려 있어 외부에서 접근되지 않습니다. ⚠ 2026-12-18 확인: 비밀번호 로그인은 아직 켜져 있습니다(`sshd -T`의 `passwordauthentication yes`). 관리할 사람의 키를 모두 등록한 뒤 끕니다. 다른 PC에서 관리하는 방법은 `docs/HANDOVER.md` 3.6.
 
 ## 1. 코드 보내기 (노트북에서)
 ```bash

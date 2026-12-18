@@ -19,7 +19,9 @@ def test_unsupported_channel_answers_immediately(graph):
     assert "지원하지 않습니다" in out["answer"] and "공모전" in out["answer"]
 
 
-def test_ambiguous_interrupts_then_resumes_with_choice(graph):
+def test_ambiguous_interrupts_then_resumes_with_choice(graph, monkeypatch):
+    from src.graph import news_flow
+    monkeypatch.setattr(news_flow, "answer", lambda q, today: ("소식 답", []))    # 실제 Ollama 없이(없는 PC에서는 2분 넘게 기다리다 실패했다)
     c = cfg("amb")
     out = graph.invoke({"question": "오늘 올라온 거 알려줘", "today": "2026-11-14"}, c)
     assert out["__interrupt__"][0].value["text"].startswith("어느 채널")

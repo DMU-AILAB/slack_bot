@@ -85,3 +85,17 @@ def test_slow_answer_in_a_channel_is_posted_as_a_new_message_mentioning_the_aske
     app.handle(graph, c, "C1", "U1", "이번 주 인공지능 소식 알려줘", "100.2", "100.1", "100.3")
     assert c.posts and c.posts[-1]["text"] == "<@U1> 소식 답" and c.posts[-1]["thread_ts"] == "100.1"
     assert c.updates[-1]["text"] == slack_io.MSG_ANSWER_BELOW
+
+
+def test_error_after_a_long_wait_is_also_posted_as_a_new_message(env, monkeypatch):
+    """예상 시간을 보고 기다린 사람에게 오류 안내도 알림이 가야 한다(고쳐 쓰면 알림이 없다)."""
+    graph, c = env
+    from src.graph import news_flow
+
+    def boom(q, today):
+        raise RuntimeError("x")
+    monkeypatch.setattr("src.graph.indexer.refresh_if_stale", lambda n: True)
+    monkeypatch.setattr(news_flow, "answer", boom)
+    monkeypatch.setattr(config, "NOTIFY_AFTER_SEC", 0)
+    app.handle(graph, c, "C1", "U1", "이번 주 인공지능 소식 알려줘", "100.2", "100.1", "100.3")
+    assert c.posts and c.posts[-1]["text"] == "<@U1> " + slack_io.MSG_ERROR
