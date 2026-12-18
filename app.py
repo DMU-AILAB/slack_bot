@@ -138,7 +138,7 @@ def handle(graph, client, channel: str, user: str, text: str, ts: str, thread_ts
             slack_io.post_answer(client, channel, post_ts, ack_ts, interrupt_text)
             return
         answer = graph.get_state(cfg).values.get("answer") or "답변을 만들지 못했습니다."
-        slack_io.post_answer(client, channel, post_ts, ack_ts, answer)
+        slack_io.post_answer(client, channel, post_ts, ack_ts, answer, notify_user=user if progress.should_notify() else None)
         log.info("처리 완료 user=%s q=%s", uh, short_q(text))
     except llm.LLMUnavailable:
         log.warning("Ollama 연결 실패 user=%s", uh)

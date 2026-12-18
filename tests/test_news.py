@@ -425,3 +425,95 @@ def test_name_typo_in_summary_is_restored_from_the_title():
     assert "퀀텀에이아이는" in out and "퀴텀" not in out
     assert sm.fix_name_typos("신한라이프가 착수했다고 밝혔다.", items) == "신한라이프가 착수했다고 밝혔다."    # 맞는 말은 그대로
     assert sm.fix_name_typos("발표한다고", [{"title": "구글 발표했다고", "excerpt": ""}]) == "발표한다고"         # 활용형은 기준이 아님
+
+
+def test_summary_is_reused_when_the_same_articles_are_regrouped(monkeypatch):
+    """기간이 다른 질문·다시 묶은 이슈·정기 게시처럼 대표 기사가 조금 달라도 두 건 이상 겹치면 모델을 다시 부르지 않는다."""
+    from src import llm
+    from src.news import summary as sm
+
+    def art(n, src):
+        return {"title": f"오픈AI, 새 추론 모델 공개 {n}", "url": f"https://news.example/{n}", "source_name": src,
+                "published_epoch": n, "excerpt": "오픈AI가 새 추론 모델을 공개했다."}
+    calls = []
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: calls.append(1) or "제목: 오픈AI 새 추론 모델 공개\n요약: 오픈AI가 새 추론 모델을 공개했다.")
+    first = sm.summarize_cluster([art(1, "A"), art(2, "B"), art(3, "C")])
+    assert len(calls) == 1
+    again = sm.summarize_cluster([art(2, "B"), art(3, "C"), art(4, "D")])          # 두 건 겹침: 같은 사건
+    assert again == first and len(calls) == 1
+    sm.summarize_cluster([art(3, "C"), art(5, "E"), art(6, "F")])                    # 한 건만 겹치면 다른 묶음일 수 있으니 새로 요약
+    assert len(calls) == 2
+    assert sm.summarize_cluster([art(1, "A")]) == first and len(calls) == 2          # 기사 하나짜리는 그 기사가 든 묶음의 요약
+
+
+def test_question_waits_for_the_same_issue_answer_being_prepared(monkeypatch):
+    """미리 만들기가 같은 답을 만드는 중에 질문이 오면 따로 만들지 않고 그 결과를 쓴다(모델을 나눠 써 둘 다 느려지던 문제)."""
+    import threading
+    import time as _t
+    from datetime import datetime
+    from src.news import flow
+    flow._ISSUE_CACHE.clear()
+    calls, started = [], threading.Event()
+
+    def slow(nq, lib=None):
+        calls.append(1)
+        started.set()
+        _t.sleep(0.3)
+        return "답", [{"id": "u", "title": "t", "url": "u"}]
+    monkeypatch.setattr(flow, "_compute_issues", slow)
+    monkeypatch.setattr(flow.state, "last_refresh", lambda name: datetime(2026, 12, 7, 9, 0))
+    nq = analyze("이번 주 중요한 이슈 3가지", TODAY)
+    warm = threading.Thread(target=flow.answer_issues, args=(nq,))
+    warm.start()
+    started.wait(2)
+    assert flow.answer_issues(nq)[0] == "답"
+    warm.join()
+    assert len(calls) == 1
+    flow._ISSUE_CACHE.clear()
+
+
+def test_issue_answer_announces_how_many_need_summarizing_and_the_expected_time(monkeypatch):
+    """저장된 요약이 없는 이슈만 세어 '3개 중 2개(1/2) · 남은 시간 약 N분 · 새 메시지로 알림'을 진행 표시에 건다."""
+    from src import config, model_gate
+    from src.news import flow as nf, summary as nsm
+    from src.news.cluster import Cluster
+    metas = [{"title": f"기사 {i} 제목", "url": f"https://ex.com/{i}", "source_name": f"매체{i}", "summary": "설명.",
+              "published_epoch": 1797400000 + i} for i in range(3)]
+    top = [Cluster(members=[i], n_articles=1, n_sources=1, newest_epoch=1797400000 + i, central=[i]) for i in range(3)]
+    monkeypatch.setattr(nsm, "cached_summary", lambda items: ("저장", "저장된 요약.") if items[0]["url"].endswith("/1") else None)
+    monkeypatch.setattr(nsm, "summarize_cluster", lambda items: ("제목", "요약."))
+    monkeypatch.setattr(nsm, "_avg_sec", None)
+    monkeypatch.setattr(config, "NEWS_SUMMARY_EST_SEC", 150)
+    notes = []
+    token = model_gate.listener.set(notes.append)
+    try:
+        nf.render_issues(top, metas)
+        nf.render_issues(top, metas, digest=True)                                  # 정기 게시는 기다리는 사람이 없어 안내하지 않는다
+    finally:
+        model_gate.listener.reset(token)
+    assert len(notes) == 2 and all(n.startswith(model_gate.NOTE_PREFIX) for n in notes)
+    assert "3개 중 2개" in notes[0] and "(1/2)" in notes[0] and "약 5분" in notes[0] and "알림" in notes[0]
+    assert "(2/2)" in notes[1] and "약 2분" in notes[1]
+
+
+def test_question_waiting_for_the_same_answer_is_told_so(monkeypatch):
+    import threading
+    from datetime import datetime
+    from src import model_gate
+    from src.news import flow
+    flow._ISSUE_CACHE.clear()
+    monkeypatch.setattr(flow, "_compute_issues", lambda nq, lib=None: ("답", [{"id": "u", "title": "t", "url": "u"}]))
+    monkeypatch.setattr(flow.state, "last_refresh", lambda name: datetime(2026, 12, 7, 9, 0))
+    nq = analyze("이번 주 중요한 이슈 3가지", TODAY)
+    t = flow.state.last_refresh("news")
+    lock = flow._key_lock((nq.since.date(), nq.until.date(), nq.top_n, t.timestamp()))
+    notes = []
+    lock.acquire()
+    threading.Timer(0.2, lock.release).start()                                     # 미리 만들기가 잠시 뒤 끝난다
+    token = model_gate.listener.set(notes.append)
+    try:
+        assert flow.answer_issues(nq)[0] == "답"
+    finally:
+        model_gate.listener.reset(token)
+    assert notes and "만들고 있습니다" in notes[0]
+    flow._ISSUE_CACHE.clear()

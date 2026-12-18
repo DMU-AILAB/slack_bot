@@ -69,3 +69,11 @@ def _notify(event: str) -> None:
             fn(event)
         except Exception:          # 진행 표시 실패가 모델 호출을 막으면 안 된다
             pass
+
+
+def announce(text: str) -> None:
+    """오래 걸리는 작업이 진행 표시에 직접 안내문(예상 시간 등)을 건다. 이 질문의 진행 표시가 없으면(백그라운드) 아무것도 안 한다."""
+    _notify(NOTE_PREFIX + text)
+
+
+NOTE_PREFIX = "note:"

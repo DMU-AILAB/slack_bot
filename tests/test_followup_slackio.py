@@ -60,3 +60,52 @@ def test_post_answer_without_thread_posts_continuation_in_the_channel():
     c2 = Fake()
     slack_io.post_answer(c2, "C1", "222.2", "111.1", long_text)
     assert c2.posts and all(p["thread_ts"] == "222.2" for p in c2.posts)
+
+
+class _Fake:
+    def __init__(self):
+        self.updates, self.posts = [], []
+
+    def chat_update(self, **kw):
+        self.updates.append(kw)
+
+    def chat_postMessage(self, **kw):
+        self.posts.append(kw)
+
+
+def test_long_answer_is_posted_as_a_new_message_so_the_asker_gets_notified():
+    """고쳐 쓴 메시지는 알림이 가지 않으므로, 오래 걸린 답은 새 메시지로. 채널은 질문한 사람을 부르고 DM은 부르지 않는다."""
+    from src import slack_io
+    c = _Fake()
+    slack_io.post_answer(c, "C1", "222.2", "111.1", "답 본문", notify_user="U9")
+    assert c.updates[-1]["ts"] == "111.1" and c.updates[-1]["text"] == slack_io.MSG_ANSWER_BELOW
+    assert len(c.posts) == 1 and c.posts[0]["text"] == "<@U9> 답 본문" and c.posts[0]["thread_ts"] == "222.2"
+    d = _Fake()
+    slack_io.post_answer(d, "D1", None, "111.1", "답 본문", notify_user="U9")
+    assert d.posts[0]["text"] == "답 본문" and "thread_ts" not in d.posts[0]
+    q = _Fake()
+    slack_io.post_answer(q, "C1", "222.2", "111.1", "답 본문")                      # 빨리 끝난 답은 지금처럼 고쳐 쓴다
+    assert q.updates[-1]["text"] == "답 본문" and not q.posts
+
+
+def test_progress_keeps_the_estimate_and_decides_when_to_notify(monkeypatch):
+    from src import config, model_gate, slack_io
+
+    class C:
+        def __init__(self):
+            self.texts = []
+
+        def chat_update(self, channel, ts, text):
+            self.texts.append(text)
+    c = C()
+    p = slack_io.Progress(c, "D1", "1.0")
+    assert not p.should_notify()
+    p.model_event(model_gate.NOTE_PREFIX + "남은 시간은 약 5분")
+    p.model_event("generate")                                                      # 일반 문구로 예상 시간을 덮지 않는다
+    p.update("news_answer")
+    p.model_event("wait")
+    assert c.texts[0] == "남은 시간은 약 5분" and len(c.texts) == 2 and c.texts[1].startswith("남은 시간은 약 5분\n")
+    assert p.should_notify()
+    q = slack_io.Progress(c, "D1", "1.0")
+    monkeypatch.setattr(config, "NOTIFY_AFTER_SEC", 0)                             # 안내가 없어도 오래 걸렸으면 알림
+    assert q.should_notify()

@@ -3,6 +3,7 @@ import logging
 import time
 
 from src import config
+from src.model_gate import NOTE_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -12,10 +13,12 @@ MSG_OLLAMA_DOWN = "답을 만드는 모델이 응답하지 않습니다. 잠시 
 # 모델 호출 단계별 안내(질문이나 자료 내용은 넣지 않는다)
 MODEL_EVENT_LABELS = {
     "wait": "다른 질문의 답을 만드는 중이라 잠시 기다리는 중…",
-    "generate": "답을 생성하는 중… (모델이 문장을 쓰는 단계라 몇 분 걸릴 수 있습니다)",
+    "generate": "답을 생성하는 중… (모델이 문장을 쓰는 단계라 몇 분 걸릴 수 있습니다. 오래 걸리면 다 된 뒤 새 메시지로 알려 드립니다)",
 }
 MSG_ERROR = "처리 중 오류가 났습니다. 잠시 뒤 다시 시도해 주세요."
 MSG_PAUSED = "지금은 운영자가 봇 답변을 잠시 멈춰 두었습니다. 잠시 뒤 다시 질문해 주세요."
+MSG_ANSWER_BELOW = "답을 다 만들어 아래 새 메시지로 올렸습니다."
+MSG_NOTIFY_HINT = "다 되면 답을 새 메시지로 올려 알림이 가게 할게요. 다른 일을 하다 오셔도 됩니다."
 MSG_EXPIRED = "이전 질문의 답변 대기 시간이 지났습니다. 질문을 다시 보내 주세요."
 
 # 그래프 노드 이름 → 진행 문구 (사용자 질문이나 자료 내용은 넣지 않는다)
@@ -66,33 +69,63 @@ def split_message(text: str, limit: int = config.MAX_CHARS_PER_MESSAGE) -> list[
     return fixed
 
 
-def post_answer(client, channel: str, thread_ts: str | None, ack_ts: str, text: str) -> None:
-    """첫 조각은 '읽는 중…' 메시지를 교체하고, 나머지는 같은 스레드에(thread_ts가 None이면 채널에 이어서) 보낸다."""
+def post_answer(client, channel: str, thread_ts: str | None, ack_ts: str, text: str, notify_user: str | None = None) -> None:
+    """첫 조각은 '읽는 중…' 메시지를 교체하고, 나머지는 같은 스레드에(thread_ts가 None이면 채널에 이어서) 보낸다.
+    notify_user가 있으면(오래 걸린 답) 고쳐 쓴 메시지는 알림이 가지 않으므로 답을 모두 새 메시지로 올리고,
+    채널에서는 질문한 사람을 불러 알림이 가게 한다(DM은 새 메시지만으로 알림이 간다). '읽는 중…' 메시지는 안내 한 줄로 바꾼다."""
     parts = split_message(text)
     opts = dict(unfurl_links=False, unfurl_media=False)
+    where = {"thread_ts": thread_ts} if thread_ts else {}
+    if notify_user:
+        try:
+            client.chat_update(channel=channel, ts=ack_ts, text=MSG_ANSWER_BELOW)
+        except Exception:
+            log.debug("안내 문구로 바꾸기 실패", exc_info=True)
+        if not channel.startswith("D"):
+            parts[0] = f"<@{notify_user}> " + parts[0]
+        for p in parts:
+            client.chat_postMessage(channel=channel, text=p, **where, **opts)
+        return
     client.chat_update(channel=channel, ts=ack_ts, text=parts[0], **opts)
     for p in parts[1:]:
-        client.chat_postMessage(channel=channel, text=p, **({"thread_ts": thread_ts} if thread_ts else {}), **opts)
+        client.chat_postMessage(channel=channel, text=p, **where, **opts)
 
 
 class Progress:
-    """같은 메시지를 갱신해 진행 상황을 보인다. 슬랙 호출 제한 때문에 최소 간격을 둔다."""
+    """같은 메시지를 갱신해 진행 상황을 보인다. 슬랙 호출 제한 때문에 최소 간격을 둔다.
+    작업이 안내문(예상 시간)을 걸면 그 뒤로는 일반 문구('생성하는 중…')로 덮지 않고, 답은 알림이 가도록 새 메시지로 올린다."""
 
     def __init__(self, client, channel: str, ack_ts: str):
         self.client, self.channel, self.ack_ts = client, channel, ack_ts
         self.last_sent, self.last_text = 0.0, MSG_READING
+        self.started = time.time()
+        self.note: str | None = None
 
     def update(self, node: str, extra: str = "") -> None:
         label = PROGRESS_LABELS.get(node)
-        if not label:
+        if not label or self.note:
             return
         self._send(label + (f" {extra}" if extra else ""))
 
     def model_event(self, event: str) -> None:
-        """모델 잠금에서 오는 알림('wait', 'generate'). 기다림·생성 시작은 사용자가 알아야 하므로 간격 제한 없이 바로 보인다."""
+        """모델 잠금에서 오는 알림('wait', 'generate', 'note:안내문'). 사용자가 알아야 하므로 간격 제한 없이 바로 보인다."""
+        if event.startswith(NOTE_PREFIX):
+            self.note = event[len(NOTE_PREFIX):]
+            self._send(self.note, force=True)
+            return
+        if self.note:
+            if event == "wait":
+                self._send(self.note + "\n_(지금은 다른 질문의 답을 먼저 만드는 중이라, 그 뒤에 이어서 합니다)_", force=True)
+            elif event == "generate":
+                self._send(self.note, force=True)
+            return
         label = MODEL_EVENT_LABELS.get(event)
         if label:
             self._send(label, force=True)
+
+    def should_notify(self) -> bool:
+        """예상 시간을 안내했거나 NOTIFY_AFTER_SEC를 넘겼으면 답을 새 메시지로(알림이 가게)."""
+        return bool(self.note) or time.time() - self.started >= config.NOTIFY_AFTER_SEC
 
     def _send(self, text: str, force: bool = False) -> None:
         now = time.time()

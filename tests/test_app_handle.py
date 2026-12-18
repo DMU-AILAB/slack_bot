@@ -73,3 +73,15 @@ def test_unexpected_error_hides_details(env, monkeypatch):
     monkeypatch.setattr("src.graph.indexer.refresh_if_stale", lambda n: True)
     run(graph, c, "#공모전 이번 주 마감", thread="300.1")
     assert c.updates[-1]["text"] == slack_io.MSG_ERROR and "ZeroDivision" not in c.updates[-1]["text"]
+
+
+def test_slow_answer_in_a_channel_is_posted_as_a_new_message_mentioning_the_asker(env, monkeypatch):
+    """handle()이 진행 표시의 판단(오래 걸림)을 답 올리기까지 이어 주는지: 새 메시지 + 질문자 호출, 읽는 중 메시지는 안내로."""
+    graph, c = env
+    from src.graph import news_flow
+    monkeypatch.setattr("src.graph.indexer.refresh_if_stale", lambda n: True)
+    monkeypatch.setattr(news_flow, "answer", lambda q, today: ("소식 답", []))
+    monkeypatch.setattr(config, "NOTIFY_AFTER_SEC", 0)
+    app.handle(graph, c, "C1", "U1", "이번 주 인공지능 소식 알려줘", "100.2", "100.1", "100.3")
+    assert c.posts and c.posts[-1]["text"] == "<@U1> 소식 답" and c.posts[-1]["thread_ts"] == "100.1"
+    assert c.updates[-1]["text"] == slack_io.MSG_ANSWER_BELOW

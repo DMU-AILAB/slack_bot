@@ -57,7 +57,7 @@ def think_off(model: str) -> bool:
     """이 모델을 부를 때 생각 모드를 끌지. 요약 모델과 같은 사건 확인 모델이 다를 수 있어 모델마다 따진다."""
     return GEN_THINK == "off" or (GEN_THINK == "auto" and (model or "").lower().startswith("qwen3"))
 
-NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 450~750토큰이라 2048로 충분(NAS 메모리 여유 확보)
+NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 약 500~1050토큰(2026-12-18 NAS 실측)이라 2048로 충분(NAS 메모리 여유 확보)
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)
 LLM_TIMEOUT_SEC = env_int("LLM_TIMEOUT_SEC", 120)      # 느린 CPU에서는 300 정도로
@@ -158,8 +158,9 @@ CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜�
 CODING_POLL_MIN = 5
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다
 CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
-# 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 노트북(요약 15~70초)에서는 첫 질문이 빨라지지만,
-# CPU만 있는 파이에서는 한 번에 수 분 동안 모델을 붙잡아 그동안 들어온 질문이 기다리므로 끈다(deploy/env.pi.example).
+# 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 파이에서는 요약 한 번에 2분 안팎이라 한동안 껐지만,
+# 같은 기사 묶음의 요약을 다시 쓰게 되면서(2026-12-18) 갱신마다 새로 요약할 이슈는 0~1개라 파이에서도 켠다.
+# 그동안 모델이 필요한 질문은 예상 시간 안내를 보고 기다리고, 목록 질문은 모델 호출 사이에 끼어 답한다.
 NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
 DIGEST_POST_AT = (9, 0)                                     # 평일 이 시각에 하루 한 번(2026-12-15: 공모전·코딩과 같은 09시). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
@@ -201,6 +202,10 @@ MAX_CHARS_PER_MESSAGE = 3500
 PENDING_TTL_MIN = 10
 CHECKPOINT_TTL_DAYS = 7                     # 이 기간 동안 쓰지 않은 스레드의 대화 기억은 지운다(src/thread_memory.py)
 PROGRESS_MIN_INTERVAL_SEC = 1.0
+# 이만큼 넘게 걸린 답(또는 예상 시간을 안내한 답)은 '읽는 중…' 메시지를 고쳐 쓰지 않고 새 메시지로 올린다(고쳐 쓴 메시지는 알림이 가지 않는다)
+NOTIFY_AFTER_SEC = env_int("NOTIFY_AFTER_SEC", 60)
+# 이슈 하나를 새로 요약하는 예상 시간(초). 2026-12-18 NAS 실측: 입력 약 1000토큰 읽기 1분 45초~2분 + 문장 쓰기 25~45초. 실행 중에는 실제 잰 값으로 바뀐다
+NEWS_SUMMARY_EST_SEC = env_int("NEWS_SUMMARY_EST_SEC", 150)
 
 # 내부 키 → 슬랙 채널 이름. 테스트 때는 환경변수로 바꾼다.
 #   CHANNEL_NAME_ALL=봇-테스트            두 채널 모두 한 채널로 (파서는 형식이 맞는 메시지만 읽음)

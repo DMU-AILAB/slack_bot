@@ -2,6 +2,7 @@
 import hashlib
 import logging
 import re
+import threading
 import time
 from collections import Counter
 from datetime import date, datetime
@@ -10,7 +11,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 from bs4 import BeautifulSoup
 
-from src import config
+from src import config, model_gate, slack_io
 from src.common.text import KST, brief, clip, escape_slack, kst_today, tidy_punct
 from src.news import cluster as cl
 from src.news import summary as sm
@@ -84,6 +85,14 @@ def link_article(c, metas: list[dict]) -> dict | None:
     return newest_press_article(c.members, metas)
 
 
+def eta_text(total: int, need: int, done: int) -> str:
+    """'이슈 3개 중 2개를 새로 요약하는 중(1/2) · 남은 시간 약 5분' + 알림 안내."""
+    left = (need - done) * sm.seconds_per_summary()
+    mins = max(1, round(left / 60))
+    return (f"중요한 이슈 {total}개 중 {need}개는 저장된 요약이 없어 새로 요약하는 중입니다 ({done + 1}/{need}).\n"
+            f"남은 시간은 약 {mins}분으로 예상합니다. {slack_io.MSG_NOTIFY_HINT}")
+
+
 def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[list[str], list[dict]]:
     """순위가 매겨진 군집들을 (요약 + 링크) 문단으로 만든다. 소식 질문 답과 정기 게시(digest=True)가 함께 쓴다.
 
@@ -93,8 +102,8 @@ def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[l
     fetch_max = config.DIGEST_BODY_FETCH_MAX if digest else config.NEWS_BODY_FETCH_MAX
     deadline = time.monotonic() + (config.DIGEST_FETCH_BUDGET_SEC if digest else config.NEWS_FETCH_BUDGET_SEC)
     max_model = config.DIGEST_MODEL_ISSUES if digest else None
-    fetched, blocks, shown = 0, [], []
-    for rank, c in enumerate(top, 1):
+    fetched, blocks, shown, groups = 0, [], [], []
+    for c in top:
         items = []
         for i in cl.pick_representatives(c, metas):
             m = metas[i]
@@ -102,9 +111,15 @@ def render_issues(top: list, metas: list[dict], digest: bool = False) -> tuple[l
             if not excerpt and fetched < fetch_max and time.monotonic() < deadline:     # 사이트의 요청 간격 때문에 시간 예산도 둔다
                 excerpt, fetched = article_excerpt(m["url"]), fetched + 1
             items.append({**m, "excerpt": sm.strip_byline(excerpt)[:600]})
+        groups.append(items)
+    # 질문 답: 저장된 요약이 없는 이슈 수로 예상 시간을 진행 표시에 건다(NAS에서 이슈 하나 2~3분). 정기 게시는 기다리는 사람이 없다
+    todo = [] if digest else [r for r, items in enumerate(groups, 1) if sm.cached_summary(items) is None]
+    for rank, (c, items) in enumerate(zip(top, groups), 1):
         if max_model is not None and rank > max_model:
             title, summary = sm.short_headline(items[0]["title"]), sm.plain_tone(sm.article_sentence(items))
         else:
+            if rank in todo:
+                model_gate.announce(eta_text(len(top), len(todo), todo.index(rank)))
             title, summary = sm.summarize_cluster(items)
         if digest:
             text = (escape_slack(summary) or escape_slack(items[0]["title"])).replace("|", "/")
@@ -127,15 +142,33 @@ def answer_issues(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]
     """이슈 요약은 모델을 여러 번 불러 15~70초가 걸리고 봇은 한 번에 한 질문만 처리하므로, 같은 기간·개수의 답은 자료가 갱신되기 전까지 잠시 재사용한다."""
     t = state.last_refresh("news")
     key = (nq.since.date(), nq.until.date(), nq.top_n, t.timestamp() if t else 0)
-    hit = _ISSUE_CACHE.get(key)
-    if hit and time.time() - hit[0] < ISSUE_CACHE_TTL_SEC:
-        return hit[1], hit[2]
-    text, shown = _compute_issues(nq, lib)
-    if shown:
-        if len(_ISSUE_CACHE) >= ISSUE_CACHE_MAX:
-            _ISSUE_CACHE.pop(min(_ISSUE_CACHE, key=lambda k: _ISSUE_CACHE[k][0]))
-        _ISSUE_CACHE[key] = (time.time(), text, shown)
-    return text, shown
+    # 미리 만들기(백그라운드)가 같은 답을 만드는 중이면 따로 또 만들지 않고 끝나기를 기다렸다가 그 답을 쓴다
+    # (두 작업이 모델을 번갈아 쓰면 둘 다 두 배로 오래 걸렸다: 재시작 직후 질문이 약 5분)
+    lock = _key_lock(key)
+    if lock.locked():                                       # 진행 표시가 '정리하는 중…'에 몇 분씩 멈춰 보이지 않게
+        model_gate.announce(f"같은 기간의 이슈 요약을 지금 만들고 있습니다. 끝나는 대로 바로 드릴게요. {slack_io.MSG_NOTIFY_HINT}")
+    with lock:
+        hit = _ISSUE_CACHE.get(key)
+        if hit and time.time() - hit[0] < ISSUE_CACHE_TTL_SEC:
+            return hit[1], hit[2]
+        text, shown = _compute_issues(nq, lib)
+        if shown:
+            if len(_ISSUE_CACHE) >= ISSUE_CACHE_MAX:
+                _ISSUE_CACHE.pop(min(_ISSUE_CACHE, key=lambda k: _ISSUE_CACHE[k][0]))
+            _ISSUE_CACHE[key] = (time.time(), text, shown)
+        return text, shown
+
+
+_KEY_LOCKS: dict[tuple, threading.Lock] = {}
+_KEY_LOCKS_GUARD = threading.Lock()
+
+
+def _key_lock(key: tuple) -> threading.Lock:
+    with _KEY_LOCKS_GUARD:
+        if len(_KEY_LOCKS) > ISSUE_CACHE_MAX * 2:          # 쓰지 않는(잠기지 않은) 잠금은 정리
+            for k in [k for k, lk in _KEY_LOCKS.items() if not lk.locked()]:
+                del _KEY_LOCKS[k]
+        return _KEY_LOCKS.setdefault(key, threading.Lock())
 
 
 def _compute_issues(nq: NewsQuery, lib: NS | None = None) -> tuple[str, list[dict]]:

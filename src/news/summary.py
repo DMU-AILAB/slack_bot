@@ -8,6 +8,7 @@
 import hashlib
 import logging
 import re
+import time
 from collections import Counter
 from datetime import datetime
 
@@ -243,18 +244,75 @@ def parse_cluster_output(out: str, items: list[dict]) -> tuple[str, str]:
 def summarize_cluster(items: list[dict]) -> tuple[str, str]:
     """이슈(기사 묶음) 요약. 같은 기사·같은 발췌로 만든 프롬프트면 저장해 둔 요약을 다시 쓴다(매시간 색인을 갱신해도
     묶음이 그대로인 이슈는 모델을 부르지 않는다. 질문 답·미리 만들기·정기 게시가 함께 쓴다)."""
+    if hit := cached_summary(items):
+        return hit
     prompt = cluster_prompt(items)
-    key = hashlib.sha1(f"{SUMMARY_CACHE_VERSION}\n{config.GEN_MODEL}\n{prompt}".encode()).hexdigest()
-    if hit := web.cache_get("summaries", key, max_age_hours=SUMMARY_CACHE_DAYS * 24):
-        return hit["title"], hit["summary"]
+    started = time.monotonic()
     title, summary, ok = _summarize_cluster(items, prompt)
     if ok:                                                  # 모델 실패로 만든 대체 문장은 저장하지 않는다(다음에 다시 시도)
-        web.cache_put("summaries", key, {"title": title, "summary": summary})
+        _record_duration(time.monotonic() - started)
+        web.cache_put("summaries", _prompt_key(prompt), {"title": title, "summary": summary})
+        remember_by_articles(items, title, summary)
     return title, summary
+
+
+def _prompt_key(prompt: str) -> str:
+    return hashlib.sha1(f"{SUMMARY_CACHE_VERSION}\n{config.GEN_MODEL}\n{prompt}".encode()).hexdigest()
+
+
+def cached_summary(items: list[dict]) -> tuple[str, str] | None:
+    """모델 없이 낼 수 있는 요약(같은 프롬프트의 저장분, 없으면 같은 기사들이 든 묶음의 요약). 없으면 None."""
+    if hit := web.cache_get("summaries", _prompt_key(cluster_prompt(items)), max_age_hours=SUMMARY_CACHE_DAYS * 24):
+        return hit["title"], hit["summary"]
+    return reuse_by_articles(items)
+
+
+_avg_sec: float | None = None
+
+
+def _record_duration(sec: float) -> None:
+    """실제로 걸린 요약 시간의 이동 평균(예상 시간 안내용). 재시도까지 포함한 한 이슈의 시간."""
+    global _avg_sec
+    _avg_sec = sec if _avg_sec is None else 0.7 * _avg_sec + 0.3 * sec
+
+
+def seconds_per_summary() -> float:
+    """이슈 하나를 새로 요약하는 데 걸릴 것으로 보는 시간. 이 실행에서 잰 값이 없으면 설정값(NAS 실측 기준)."""
+    return _avg_sec if _avg_sec is not None else float(config.NEWS_SUMMARY_EST_SEC)
 
 
 SUMMARY_CACHE_VERSION = 1      # 요약 규칙(후처리)을 바꾸면 올려서 예전 저장분을 쓰지 않게 한다
 SUMMARY_CACHE_DAYS = 30
+REUSE_MIN_SHARED = 2           # 대표 기사 중 이만큼(대표가 이보다 적으면 전부) 겹치면 같은 사건으로 보고 저장된 요약을 다시 쓴다
+
+
+def _article_key(url: str) -> str:
+    return hashlib.sha1(f"{SUMMARY_CACHE_VERSION}\n{config.GEN_MODEL}\n{url}".encode()).hexdigest()
+
+
+def remember_by_articles(items: list[dict], title: str, summary: str) -> None:
+    """기사 주소마다 '이 기사가 들어간 묶음의 요약'을 적어 둔다. 기간이 다른 질문·한 시간 뒤 다시 묶은 이슈·아침 정기 게시가
+    대표 기사가 조금 달라 프롬프트가 바뀌어도, 같은 기사들이면 모델을 다시 부르지 않고 이 요약을 쓴다(NAS에서 이슈당 약 42초)."""
+    urls = [it["url"] for it in items if it.get("url")]
+    for u in urls:
+        web.cache_put("summary_by_url", _article_key(u), {"urls": urls, "title": title, "summary": summary})
+
+
+def reuse_by_articles(items: list[dict]) -> tuple[str, str] | None:
+    """대표 기사 중 REUSE_MIN_SHARED개(대표가 그보다 적으면 전부)가 함께 들어 있던 묶음의 요약. 여러 개면 가장 많이 겹치는 것."""
+    urls = {it["url"] for it in items if it.get("url")}
+    if not urls or len(urls) < len(items):                  # 주소 없는 기사가 섞이면 같은 묶음인지 알 수 없다
+        return None
+    need = min(REUSE_MIN_SHARED, len(urls))
+    best, best_n = None, 0
+    for u in urls:
+        hit = web.cache_get("summary_by_url", _article_key(u), max_age_hours=SUMMARY_CACHE_DAYS * 24)
+        if not hit or not hit.get("summary"):
+            continue
+        n = len(urls & set(hit.get("urls", [])))
+        if n >= need and n > best_n:
+            best, best_n = hit, n
+    return (best["title"], best["summary"]) if best else None
 
 
 def _summarize_cluster(items: list[dict], prompt: str) -> tuple[str, str, bool]:
