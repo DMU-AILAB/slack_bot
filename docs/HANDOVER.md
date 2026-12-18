@@ -173,7 +173,7 @@ ssh visionguide@<NAS 주소> 'sudo -n systemctl restart ailab-bot'   # 재시작
 
 **③ 코드 받기와 테스트.** 3.1처럼 `git clone` → `.venv` → `pip install -r requirements.txt`. **테스트는 `.env`·Ollama·슬랙 없이 돕니다**(2026-12-18, `.env`·Ollama 없이 새로 받은 저장소에서 전부 통과 확인). 로컬에서 봇을 직접 켜 보려면 `.env`가 필요한데, **운영 값은 NAS의 `/srv/nas/ailab-bot/app/.env`가 원본**입니다. `scp`로 새 PC에 복사하되(`chmod 600 .env`), 그 PC에서는 `--test`로만 켭니다(NAS와 같은 토큰이라 운영 설정으로 켜면 두 곳이 답하고 게시가 중복됨). `HEARTBEAT_URL`·`DIGEST_ENABLED`·`CONTEST_POST_ENABLED`·`CODING_POST_ENABLED` 줄은 새 PC의 `.env`에서 지웁니다. 생성·임베딩 모델을 쓰는 질문을 해 보려면 Ollama와 두 모델(3.1)도 설치합니다.
 
-**④ NAS에 올리기.** `bash deploy/sync_to_pi.sh visionguide@<NAS 주소>`(기본 주소는 같은 Wi-Fi의 `192.168.0.59`) → 위 재시작 명령. 동기화는 작업 폴더를 그대로 보내므로(커밋 여부와 무관), 먼저 `pytest`를 통과시키고 커밋한 상태에서 올립니다. `.env`·`data/`·로그는 보내지 않습니다.
+**④ NAS에 올리기.** `bash deploy/sync_to_pi.sh visionguide@<NAS 주소>`(기본 주소는 같은 Wi-Fi의 `192.168.0.59`) → 위 재시작 명령. 동기화는 작업 폴더를 그대로 보내므로(커밋 여부와 무관), 먼저 `pytest`를 통과시키고 커밋한 상태에서 올립니다. `.env`·`data/`·로그는 보내지 않습니다. 동기화는 **노트북에 없는 파일을 NAS 앱 폴더에서 지우므로**(`--delete`), NAS에서 만든 파일은 앱 폴더(`/srv/nas/ailab-bot/app`) 밖에 둡니다. 예외는 `.env`와 `.env.*`(예: `.env.bak-날짜` 백업)뿐입니다. 2026-12-18에 앱 폴더에 둔 `.env` 백업이 동기화로 지워진 뒤 `.env.*`를 예외에 더했습니다(`.env.example`은 계속 보냄).
 
 **⑤ Apps Script 올리기(clasp).** 다음은 저장소에 없고 노트북에만 있던 것이라 새 PC에서 다시 만듭니다(모두 `.gitignore` 대상, 커밋 금지).
 
