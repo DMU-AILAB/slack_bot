@@ -8,7 +8,9 @@
 입력: 소식 이슈 요약, 공모전 항목 요약, 임베딩(문서 청크·질문).
 """
 import argparse
+import glob
 import json
+import random
 import sys
 import time
 import urllib.request
@@ -18,12 +20,53 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 # ---------------------------------------------------------------- make (이 PC)
+
+
+def contest_cases():
+    """캐시된 공모전 상세 중 모델이 요약하는 긴 항목(시상·자격·주제·심사)의 요약 입력."""
+    from src import config
+    from src.contest import detail
+    cases = []
+    for f in sorted(glob.glob(str(config.CACHE_DIR / "contests" / "*.json"))):
+        d = json.load(open(f, encoding="utf-8"))
+        v = d.get("value", d) if isinstance(d, dict) else d
+        for k in ("prize", "eligibility", "theme", "criteria"):
+            t = (v.get("sections") or {}).get(k) or ""
+            plain = detail.focus(k, t) if t else ""
+            if len(plain) > detail.SHORT_SECTION_CHARS and not detail.is_tabular(plain):
+                title = "공모전"
+                cases.append({"key": k, "title": title, "body": f"{title}\n{detail.ASPECT_LABEL[k]}: {t}", "text": plain})
+    return cases
+
+
+def news_cases(n: int, seed: int = 7):
+    """소식 색인을 군집해 기사 2건 이상인 묶음 n개의 이슈 요약 입력(봇과 같은 프롬프트)."""
+    import numpy as np
+    from src.news import cluster as cl, summary as flow
+    from src.rag.store import get_store
+    g = get_store("news").get(include=["embeddings", "metadatas"])
+    metas, emb = list(g["metadatas"]), np.array(g["embeddings"])
+    keep = [i for i, m in enumerate(metas) if m.get("ai_related", True)]
+    metas, emb = [metas[i] for i in keep], emb[keep]
+    labels = cl.cluster_embeddings(emb)
+    groups = {}
+    for i, lb in enumerate(labels):
+        groups.setdefault(lb, []).append(i)
+    multi = [m for m in groups.values() if len(m) >= 2]
+    random.Random(seed).shuffle(multi)
+    cases = []
+    for mem in multi[:n]:
+        c = cl.Cluster(members=mem, n_articles=len(mem), n_sources=1, newest_epoch=0)
+        items = [{**metas[i], "excerpt": (metas[i].get("summary") or "")[:600]} for i in cl.pick_representatives(c, metas)]
+        cases.append({"items": items, "prompt": flow.cluster_prompt(items), "evidence": " ".join(f"{it['title']} {it['excerpt']}" for it in items)})
+    return cases
+
+
 def make(data_dir: str) -> None:
     import os
     os.environ["BOT_DATA_DIR"] = data_dir
     os.environ["LANGSMITH_TRACING"] = "false"
     sys.path.insert(0, str(ROOT))
-    from evals.compare_models import contest_cases, news_cases
     from src.contest import detail
     from src.rag.store import get_store
     news = [c["prompt"] for c in news_cases(3)]

@@ -3,7 +3,7 @@ import logging
 from datetime import date
 
 from src.common.text import dday, escape_slack, fmt_day, kst_today
-from src.toolbox import client
+from src.toolbox import impl
 
 log = logging.getLogger(__name__)
 
@@ -12,10 +12,9 @@ def _link(info: dict) -> str:
     return f"*<{info['url']}|{escape_slack(info['title'])}>*"
 
 
-def tool_line(log_: list[str], src: str = "") -> str:
-    """답변 맨 아래 한 줄: 어떤 MCP 도구가 불렸는지(+근거). 'name(MCP)' / 'name(직접)' 표기를 읽기 쉽게 바꾼다."""
-    names = [f"`{e.split('(')[0]}`" + ("(직접 호출)" if "(직접)" in e else "") for e in dict.fromkeys(log_)]
-    return "🔧 MCP " + " → ".join(names) + (f" · 📚 {src}" if src else "")
+def tool_line(src: str) -> str:
+    """답변 맨 아래 근거 한 줄(다른 답과 같은 📚 표기). 어떤 도구를 불렀는지는 상태의 tool_calls(터미널·추적)에 남는다."""
+    return f"📚 _근거: {src}_"
 
 
 def _calls(s) -> list[str]:
@@ -23,9 +22,9 @@ def _calls(s) -> list[str]:
 
 
 def _call(name: str, args: dict, log_: list[str]):
-    res, via = client.call(name, args)
-    log_.append(f"{name}({'MCP' if via == 'mcp' else '직접'})")
-    return res
+    """읽기 전용 도구 함수(src/toolbox/impl.py)를 부르고 이름을 기록한다(2026-12-22까지는 MCP 서버를 거쳤음)."""
+    log_.append(name)
+    return impl.REGISTRY[name](**args)
 
 
 def _resolve(s, tc: dict, log_: list[str]):
@@ -43,7 +42,7 @@ def _resolve(s, tc: dict, log_: list[str]):
 
 
 def _footer(log_: list[str]) -> str:
-    return tool_line(log_, "공모전 시트") if log_ else ""
+    return tool_line("공모전 시트") if log_ else ""
 
 
 def run(s) -> dict:
@@ -60,9 +59,9 @@ def run(s) -> dict:
             head = f"*{tc['label']} {what}기사 {len(items)}건*  · 최신순"
             body = "\n".join(f"{i}. <{a['url']}|{escape_slack(a['title'])[:60]}>  ·  {a['source']} {a['date'][5:].replace('-', '/')}"
                              for i, a in enumerate(items, 1))
-            out["answer"] = f"{head}\n{body}\n{tool_line(log_, '뉴스 인덱스')}"
+            out["answer"] = f"{head}\n{body}\n{tool_line('뉴스 인덱스')}"
         else:
-            out["answer"] = f"{tc['label']} {what}기사를 자료에서 찾지 못했습니다.\n{tool_line(log_, '뉴스 인덱스')}"
+            out["answer"] = f"{tc['label']} {what}기사를 자료에서 찾지 못했습니다.\n{tool_line('뉴스 인덱스')}"
         out.update(last_channel="news", last_results=[{"id": a["url"], "title": a["title"], "url": a["url"]} for a in items])
         return out
 

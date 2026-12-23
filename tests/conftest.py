@@ -1,4 +1,3 @@
-import json
 import os
 from pathlib import Path
 
@@ -29,11 +28,6 @@ def _no_real_slack(monkeypatch):
 @pytest.fixture
 def fixtures():
     return FIX
-
-
-@pytest.fixture
-def slack_msgs():
-    return json.loads((FIX / "slack_messages.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(autouse=True)

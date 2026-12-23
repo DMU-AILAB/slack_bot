@@ -54,7 +54,7 @@ class BotState(TypedDict, total=False):
     entries: list[dict]
     extracted_urls: list[str]
     features: list
-    # 도구(MCP)
+    # 도구(마감 남은 날·기사 제목, src/toolbox)
     tool: dict | None
     tool_calls: list[str]
     slack_channel: str
@@ -91,7 +91,7 @@ def parse(s: BotState) -> dict:
         out.update(channel="contest", answer=oob)
         return out
     tc = tool_route.detect(s["question"], s.get("last_channel"), s.get("last_results"), _today({**s, "today": out["today"]}))
-    if tc:                                     # 마감 일수·기사 제목 목록은 MCP 도구로 처리한다
+    if tc:                                     # 마감 일수·기사 제목 목록은 읽기 전용 도구로 처리한다
         out.update(channel="tool", tool=tc)
         return out
     fu = resolve_followup(s["question"], s.get("last_channel"), s.get("last_results"))

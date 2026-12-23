@@ -181,9 +181,6 @@ ENRICH_RECENT_DAYS = 45          # 마감일 미상 공고를 '모집 중일 수
 ENRICH_BACKFILL_DAYS = env_int("ENRICH_BACKFILL_DAYS", 45)   # 마감일이 빈 공고의 상세 페이지를 읽는 범위. 과거 행의 마감일을 한 번 채울 때만 크게(예: 400)
 ENRICH_MAX_PER_RUN = 30
 
-# --- MCP 도구 ---
-MCP_ENABLED = (env("MCP_ENABLED", "true") or "true").lower() == "true"     # false면 MCP 서버 없이 같은 함수를 직접 호출한다(--no-mcp)
-
 # --- 외부 요청 ---
 HTTP_TIMEOUT_SEC = 20
 HTTP_DELAY_SEC = 1.0
@@ -236,7 +233,7 @@ def missing_env(names: list[str]) -> list[str]:
 
 
 APP_REQUIRED = [
-    "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LANGSMITH_API_KEY", "LANGSMITH_TRACING",
+    "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN",          # LangSmith 키는 선택(2026-12-22~): 없으면 추적 없이 동작
     "GEN_MODEL", "EMBED_MODEL", *[v for k, v in SHEET_URL_VARS.items() if k not in OPTIONAL_SHEETS],
 ]
 

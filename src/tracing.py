@@ -1,15 +1,21 @@
-"""LangSmith 설정 (상세구현명세서 10장). 필수 요건이므로 없으면 변수 이름만 알리고 중단한다."""
+"""LangSmith 추적 설정 (상세구현명세서 10장). 선택 사항: 키가 없으면 추적을 끄고 그대로 동작한다(과제 때는 필수였음)."""
+import logging
 import os
 
 from src import config
 
+log = logging.getLogger(__name__)
 
-def setup_tracing(required: bool = True) -> list[str]:
-    """누락된 변수 이름 목록을 돌려준다. required이면 누락 시 SystemExit."""
-    missing = config.missing_env(["LANGSMITH_API_KEY", "LANGSMITH_TRACING"])
+
+def setup_tracing(required: bool = False) -> list[str]:
+    """누락된 변수 이름 목록을 돌려준다. 키가 없으면 추적을 끈다(LANGSMITH_TRACING=false). required이면 누락 시 SystemExit."""
+    missing = config.missing_env(["LANGSMITH_API_KEY"])
     if missing and required:
         raise SystemExit("LangSmith 설정이 없습니다. .env에 다음 변수를 넣어 주세요: " + ", ".join(missing))
-    if not missing:
+    if missing:
+        os.environ["LANGSMITH_TRACING"] = "false"
+        log.info("LANGSMITH_API_KEY가 없어 LangSmith 추적 없이 실행합니다")
+    else:
         os.environ.setdefault("LANGSMITH_PROJECT", config.env("LANGSMITH_PROJECT", "ailab-slack-bot"))
         os.environ["LANGSMITH_TRACING"] = config.env("LANGSMITH_TRACING", "true")
     return missing

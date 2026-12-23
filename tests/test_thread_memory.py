@@ -69,10 +69,9 @@ def test_news_warm_can_be_disabled(monkeypatch):
     import app
     calls = []
     monkeypatch.setattr(app, "warm_news_cache", lambda sem: calls.append("warm"))
-    monkeypatch.setattr(app.tool_client, "warm", lambda: calls.append("mcp"))
     monkeypatch.setattr(app.config, "NEWS_WARM_ENABLED", False)
     app.prepare_after_start(None, delay_sec=0)
-    assert calls == ["mcp"]          # 이슈 요약 미리 만들기는 건너뛰고 MCP 서버만 준비
+    assert calls == []               # 꺼져 있으면 이슈 요약을 미리 만들지 않음
     monkeypatch.setattr(app.config, "NEWS_WARM_ENABLED", True)
     app.prepare_after_start(None, delay_sec=0)
-    assert calls == ["mcp", "warm", "mcp"]
+    assert calls == ["warm"]

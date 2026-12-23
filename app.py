@@ -24,7 +24,6 @@ from src.common.text import kst_today
 from src.graph import build_graph
 from src.rag import indexer
 from src.sources import web
-from src.toolbox import client as tool_client
 from src.tracing import by_control, run_config, setup_tracing, untraced
 
 log = logging.getLogger("app")
@@ -71,11 +70,10 @@ def warm_news_cache(sem) -> None:
 
 
 def prepare_after_start(sem, delay_sec: int = 20) -> None:
-    """시작 직후 자주 묻는 이슈 답과 MCP 서버를 미리 준비한다(첫 질문도 기다리지 않게)."""
+    """시작 직후 자주 묻는 이슈 답을 미리 만들어 둔다(첫 질문도 기다리지 않게)."""
     time.sleep(delay_sec)
     if config.NEWS_WARM_ENABLED:
         warm_news_cache(sem)
-    tool_client.warm()
 
 
 def refresh_loop(sem, interval_sec: int = 300) -> None:
@@ -90,8 +88,6 @@ def refresh_loop(sem, interval_sec: int = 300) -> None:
                 done = indexer.refresh_all()
                 for name, (ok, msg) in done.items():
                     log.info("정기 갱신 %s: %s", name, msg if ok else f"실패 - {msg}")
-            if done:                                        # 색인이 바뀌었으면 MCP 서버를 미리 다시 띄워 둔다(질문 때 4~5초 기다리지 않게)
-                tool_client.warm()
             if "news" in done and config.NEWS_WARM_ENABLED:   # 소식 자료가 갱신됐으면 캐시가 낡았으니 다시 만든다
                 warm_news_cache(sem)
             if time.time() - last_prune > 86400:              # 하루에 한 번 오래된 대화 기억·캐시 파일 정리
@@ -176,7 +172,7 @@ def main() -> int:
     if missing:  # 값은 출력하지 않고 이름만
         print("필수 환경변수가 없습니다: " + ", ".join(missing), file=sys.stderr)
         return 1
-    setup_tracing(required=True)
+    setup_tracing()
     if not llm.ollama_alive():
         log.warning("Ollama에 연결할 수 없습니다. 질문이 들어오면 안내 문구로 답합니다.")
 

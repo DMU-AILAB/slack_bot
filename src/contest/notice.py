@@ -29,7 +29,6 @@ from src.sources import sheets
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-LINKAREER = "https://linkareer.com/activity/"
 
 
 # ---------------------------------------------------------------- 상태

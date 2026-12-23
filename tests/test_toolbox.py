@@ -1,4 +1,4 @@
-"""MCP 도구 경로(읽기 전용): 규칙 라우터, 그래프 연결, MCP 서버 왕복."""
+"""도구 경로(읽기 전용): 규칙 라우터, 그래프 연결, 도구 본체, LangSmith 설정."""
 from datetime import date
 
 import pytest
@@ -6,7 +6,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from src import config
 from src.graph import build_graph
-from src.toolbox import client, impl, route
+from src.toolbox import impl, route
 
 TODAY = date(2026, 12, 5)
 LIST = [{"id": "1", "title": "A 공모전", "url": "u1"}, {"id": "2", "title": "B 해커톤", "url": "u2"}]
@@ -40,7 +40,6 @@ def test_route_target_from_previous_list():
 # ---------------------------------------------------------------- 그래프
 @pytest.fixture
 def env(tmp_data, monkeypatch):
-    monkeypatch.setattr(config, "MCP_ENABLED", False)                       # 단위 시험은 서버를 띄우지 않고 같은 함수를 직접 호출
     fake = lambda query, today=None: INFO if query in ("2", "B 해커톤") else {"found": False}
     monkeypatch.setitem(impl.REGISTRY, "days_left", fake)
     monkeypatch.setitem(impl.REGISTRY, "search_contests", lambda query, limit=5, only_open=True: [{"id": "2", "title": "B 해커톤", "url": "u"}])
@@ -60,7 +59,9 @@ def ask(graph, text, thread="t1", user="u1"):
 
 def test_days_left_answers_directly(env):
     st = ask(env, "B 해커톤 마감 며칠 남았어")
-    assert not st.next and "*D-5*" in st.values["answer"] and "`days_left`(직접 호출)" in st.values["answer"]
+    ans = st.values["answer"]
+    assert not st.next and "*D-5*" in ans and "\n📚 _근거: 공모전 시트_" in ans and "MCP" not in ans
+    assert st.values["tool_calls"] == ["days_left"]
 
 
 def test_unknown_contest_offers_candidates(env):
@@ -68,18 +69,7 @@ def test_unknown_contest_offers_candidates(env):
     assert "찾지 못했습니다" in st.values["answer"] and "B 해커톤" in st.values["answer"]
 
 
-# ---------------------------------------------------------------- 실제 MCP 서버 왕복
-def test_mcp_server_round_trip(tmp_data, monkeypatch):
-    monkeypatch.setenv("BOT_DATA_DIR", str(tmp_data))
-    monkeypatch.setattr(config, "MCP_ENABLED", True)
-    c = client.ToolClient()
-    try:
-        res, via = c.call("recent_news", {"topic": "", "days": 1, "limit": 1})
-        assert via == "mcp" and res == []
-    finally:
-        c.close()
-
-
+# ---------------------------------------------------------------- LangSmith(선택)
 def test_background_work_is_not_traced_but_can_be_turned_on(monkeypatch):
     """색인 갱신·이슈 미리 만들기·정기 게시는 LangSmith 추적을 끈 채로 돈다(사용자 질문만 추적)."""
     from langsmith import tracing_context
@@ -96,20 +86,17 @@ def test_background_work_is_not_traced_but_can_be_turned_on(monkeypatch):
     assert seen[0] is False and seen[1] is True
 
 
-def test_warm_restarts_the_server_only_when_the_index_changed(monkeypatch, tmp_data):
-    """색인 갱신 직후 미리 띄워 두면 질문 때 서버 시작(4~5초)을 기다리지 않는다. 바뀐 게 없으면 다시 띄우지 않는다."""
+def test_bot_starts_without_langsmith_and_tracing_is_off(monkeypatch):
+    """LangSmith 키는 선택: 없어도 필수 변수로 묻지 않고, 추적은 꺼진다. 키가 있으면 .env의 LANGSMITH_TRACING대로."""
     import os
-    from src import config
-    from src.toolbox import client as mc
-    monkeypatch.setattr(config, "MCP_ENABLED", True)
-    config.STATE_FILE.write_text("{}", encoding="utf-8")
-    tc, started = mc.ToolClient(), []
-    monkeypatch.setattr(tc, "_start", lambda: (started.append(1), setattr(tc, "_client", object()), setattr(tc, "_stamp", tc._state_stamp())))
-    monkeypatch.setattr(tc, "close", lambda: setattr(tc, "_client", None))
-    assert tc.warm() and tc.warm() and started == [1]                 # 이미 떠 있고 색인 그대로면 다시 띄우지 않음
-    st = config.STATE_FILE.stat().st_mtime + 5
-    os.utime(config.STATE_FILE, (st, st))                            # 색인 갱신
-    assert tc.warm() and started == [1, 1]
+    from src.tracing import setup_tracing
+    assert not {"LANGSMITH_API_KEY", "LANGSMITH_TRACING"} & set(config.APP_REQUIRED)
+    monkeypatch.setenv("LANGSMITH_API_KEY", "")
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    assert setup_tracing() == ["LANGSMITH_API_KEY"] and os.environ["LANGSMITH_TRACING"] == "false"
+    monkeypatch.setenv("LANGSMITH_API_KEY", "x")
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    assert setup_tracing() == [] and os.environ["LANGSMITH_TRACING"] == "true"
 
 
 # ---------------------------------------------------------------- 도구 본체(impl): 모델 없이 결정적으로
