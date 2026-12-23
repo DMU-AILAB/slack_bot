@@ -217,7 +217,7 @@ SHEET_URL_VARS = {
     "news_inai": "SHEET_CSV_NEWS_INAI",             # 뉴스 시트 한 파일의 '인공지능신문' 탭
     "news_aitimes": "SHEET_CSV_NEWS_AITIMES",       # 같은 파일의 'AI TIMES' 탭
     "news_geeknews": "SHEET_CSV_NEWS_GEEKNEWS",     # 선택: 있으면 GeekNews를 시트에서도 읽음(수집 스크립트 'GeekNews' 탭)
-    "news_extra": "SHEET_CSV_NEWS_EXTRA",           # 선택: 그 밖의 매체 탭들(AI포스트 등 8곳, 매체마다 탭)의 CSV 주소를 쉼표로 이어서. 봇이 꺼져 있던 동안의 기사도 채운다
+    "news_extra": "SHEET_CSV_NEWS_EXTRA",           # 선택: 그 밖의 매체 탭들(AI포스트 등 7곳, 매체마다 탭)의 CSV 주소를 쉼표로 이어서. 봇이 꺼져 있던 동안의 기사도 채운다
 }
 OPTIONAL_SHEETS = {"news_geeknews", "news_extra"}
 
