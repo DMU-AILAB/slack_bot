@@ -5,7 +5,7 @@
 // 기타 매체(OTHER_FEEDS)는 봇의 RSS 수집(src/sources/feeds.py FEEDS)과 같은 목록이다. AI 전문지가 아닌 곳은 AI 관련 기사만 적는다.
 // 새 기사는 모두 시트에 기록한다. 슬랙에는 기본으로 올리지 않는다(MAX_SLACK_POSTS = 0).
 // 채널에는 봇이 평일 09:00에 새 기사를 정리해 올린다(src/news/digest.py). 90일 지난 행은 하루 한 번 지운다(pruneOldRows).
-// 예전처럼 기사를 슬랙에 바로 올리려면 MAX_SLACK_POSTS 를 10 정도로 되돌린다.
+// 기사를 수집 즉시 슬랙에 올리려면 MAX_SLACK_POSTS 를 10 정도로 둔다(이때는 봇의 정기 게시를 끄는 편이 낫다).
 //
 // 스크립트 속성 (프로젝트 설정 > 스크립트 속성)
 //   SLACK_WEBHOOK_URL : (슬랙에 올릴 때만 필요) 슬랙 웹훅 주소. 코드에 직접 쓰지 않는다
@@ -22,7 +22,7 @@
 //   testNewsToTestTabs         시트 시험: '테스트_' 탭에만 기록(운영 탭·슬랙·트리거는 그대로)
 //   testNewsToSlackTestChannel 슬랙 시험: 테스트 웹훅으로 최신 3건만 보냄(시트·트리거는 그대로)
 //   pruneOldRows               90일 지난 행을 바로 정리(평소에는 collectNews가 하루 한 번 한다)
-// 아래 두 이름은 예전 트리거가 부르던 이름이라 호환용으로만 남긴다(트리거가 새 이름으로 바뀌면 필요 없다).
+// 아래 두 이름은 옛 트리거 이름으로 불려도 동작하게 둔 것이다(편집기 트리거 목록에 이 이름이 없으면 지워도 된다).
 function sendAiTimesNews() { collectNews(); }
 function fetchAITimesAndSendToSlack() { collectNews(); }
 
@@ -32,7 +32,7 @@ var PAUSED_ = false;
 
 var TABS = { "kr": "인공지능신문", "com": "AI TIMES", "gn": "GeekNews" };   // 매체별 탭 이름
 var TAB_PREFIX_ = "";              // 시험 함수 testNewsToTestTabs()가 '테스트_'로 바꾼다(실행이 끝나면 사라짐). 운영 탭은 건드리지 않는다
-var LEGACY_TAB_COM = "전송기록";   // 예전 AI TIMES 시트의 탭 이름: 'AI TIMES' 탭이 아직 없으면 이 탭을 쓴다
+var LEGACY_TAB_COM = "전송기록";   // AI TIMES 기사를 적던 옛 탭 이름: 'AI TIMES' 탭이 없으면 이 탭을 쓴다
 var MAX_SLACK_POSTS = 0;    // 한 번에 슬랙에 올리는 사이트별 최대 기사 수. 0이면 시트에만 기록(봇이 정리해서 올림)
 var MAX_FEED_ITEMS = 100;   // RSS에서 읽는 최대 기사 수(전체 기사 피드는 보통 50건 = 1~3일치)
 var SUMMARY_MAX = 200;      // 시트에 적는 요약 길이
@@ -241,7 +241,7 @@ var OTHER_FEEDS = [
   { name: "데이터넷", url: "https://www.datanet.co.kr/rss/allArticle.xml", host: "www.datanet.co.kr" },
   { name: "아이티데일리", url: "https://www.itdaily.kr/rss/allArticle.xml", host: "www.itdaily.kr" },
   { name: "IT조선", url: "https://it.chosun.com/rss/S1N11.xml", host: "it.chosun.com" },
-  // 바이라인네트워크(byline.network/feed/)는 구글 서버 요청을 403으로 막아 2026-12-09 목록에서 뺐다(차단 우회는 하지 않음)
+  // 바이라인네트워크(byline.network/feed/)는 구글 서버 요청을 403으로 막아 목록에서 뺐다(차단 우회는 하지 않음)
   { name: "테크42", url: "https://www.tech42.co.kr/feed/" }
 ];
 // AI 전문지가 아닌 매체는 제목·요약에 이 말이 있는 기사만 적는다(봇의 AI_KEYWORDS와 같은 규칙, src/rag/indexer.py)

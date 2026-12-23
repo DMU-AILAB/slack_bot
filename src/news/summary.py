@@ -2,7 +2,7 @@
 
 흐름(summarize_cluster): 모델 요약 → 형식 파싱 → 근거 확인(낱말이 기사에 있는가·오타) → 약하면 한 번 더 →
 그래도 약하면 기사 자신의 첫 문장으로 대체 → 제목도 기사 낱말로 확인 → 문장 끝을 한다체로.
-근거 확인은 1B 모델 때 만들었지만 qwen3:1.7b도 근거 밖 표현이 22%(12/6 사흘치)라 그대로 둔다.
+qwen3:1.7b도 근거 밖 표현이 약 22%라 근거 확인이 필요하다.
 같은 사건인지 묻는 판정(same_event)도 여기 둔다(모델 프롬프트와 답 해석).
 """
 import hashlib
@@ -345,7 +345,7 @@ _SAME_EVENT_FEW = (
 
 
 def same_event_prompt(a: dict, b: dict) -> str:
-    """예시 3개를 붙인 판정 프롬프트(2026-12-08 측정: 예시 없이는 소형 모델이 '네'만 답하거나 형식을 따르지 않았다)."""
+    """예시 3개를 붙인 판정 프롬프트(측정: 예시 없이는 소형 모델이 '네'만 답하거나 형식을 따르지 않았다)."""
     def art(m):
         desc = strip_byline(tidy_punct(m.get("summary", "")))
         return f"제목: {m.get('title', '')}\n설명: {first_sentence(desc) or desc[:150]}"

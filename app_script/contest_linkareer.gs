@@ -5,7 +5,7 @@
 // 목록 API에는 마감일·주최·포스터만 있어서, 새 공고마다 상세 페이지(__NEXT_DATA__)를 한 번 읽어 D, G~M열을 채운다.
 // 이미 쌓인 행은 backfillDetails()를 편집기에서 실행해 채운다(한 번에 BACKFILL_MAX건).
 // 매시간 수집하고, 봇은 평일 09시에 시트에서 아직 올리지 않은 행을 찾아 #2-공모전에 올린다(주말 수집분은 월요일).
-// 그래서 이 스크립트에는 슬랙 토큰·웹훅이 없다(2026-12-14: 토큰을 두 곳에 두었다가 한쪽만 바뀌어 사흘간 조용히 실패).
+// 그래서 이 스크립트에는 슬랙 토큰·웹훅이 없다(토큰을 두 곳에 두면 한쪽만 바뀌어 조용히 실패하기 쉽다).
 //
 // 설정 (스크립트 속성: 프로젝트 설정 > 스크립트 속성)
 //   SLACK_WEBHOOK_URL_ALERT: (선택) 수집 실패 알림을 받을 웹훅 주소. 없으면 스크립트 소유자에게 메일
@@ -31,7 +31,7 @@ var DETAIL_COLS = 7;                    // detailCols_가 채우는 G~M열 수
 var LINKAREER_API_URL = "https://api.linkareer.com/graphql?operationName=ActivityList_Activities&variables=%7B%22filterBy%22%3A%7B%22status%22%3A%22OPEN%22%2C%22activityTypeID%22%3A%223%22%2C%22categoryIDs%22%3A%5B%2235%22%5D%2C%22simpleApplyFilter%22%3Anull%7D%2C%22pageSize%22%3A20%2C%22page%22%3A1%2C%22activityOrder%22%3A%7B%22field%22%3A%22CREATED_AT%22%2C%22direction%22%3A%22DESC%22%7D%7D&extensions=%7B%22persistedQuery%22%3A%7B%22version%22%3A1%2C%22sha256Hash%22%3A%222c08975fee8ab40c8a099c9a78adf8c4a9da63ce605f2cce4e49d4b26c99eba4%22%7D%7D";
 
 // ===================== 메인 =====================
-// 트리거가 부르는 이름은 예전 그대로 둔다(이제 보내지 않고 시트에 기록만 한다).
+// 트리거가 부르는 함수 이름이라 바꾸지 않는다(이름과 달리 슬랙에 보내지 않고 시트에 기록만 한다).
 // 제어판 스위치(contest_send)는 봇의 게시를 정한다. 수집은 시트에 쓰기만 하므로 스위치와 무관하게 돈다.
 function fetchAndSendContestToSlack() {
   Logger.log("▶ 공모전 수집 시작");
@@ -96,8 +96,8 @@ function fetchAndSendContestToSlack() {
 }
 
 // ===================== 트리거 설정 =====================
-// 매시간 수집한다(주말 포함, 2026-12-15: 하루 한 번 → 매시간). 봇은 평일 09시에 그동안 쌓인 새 공고를 올린다.
-// 트리거 설정이 바뀌면 다음 실행 때 스스로 다시 만든다(기존 하루 한 번 트리거가 다음에 돌 때 매시간으로 바뀜).
+// 매시간 수집한다(주말 포함). 봇은 평일 09시에 그동안 쌓인 새 공고를 올린다.
+// 트리거 설정(CONTEST_TRIGGER_STYLE)이 바뀌면 다음 실행 때 스스로 다시 만든다.
 // 바로 바꾸려면 편집기에서 installContestTriggers()를 한 번 실행한다.
 var CONTEST_TRIGGER_HANDLER = "fetchAndSendContestToSlack";
 var CONTEST_TRIGGER_EVERY_HOURS = 1;
@@ -336,7 +336,7 @@ function backfillDetails() {
     if (!d.targets && !d.start) continue;      // 지워진 공고 등: 건너뜀
     var rowNo = i + 2;
     if (!r[3] && d.start) sheet.getRange(rowNo, 4).setValue(d.start);
-    if (!r[4] && d.end) sheet.getRange(rowNo, 5).setValue(d.end);       // 목록 API에 마감일이 없던 예전 행
+    if (!r[4] && d.end) sheet.getRange(rowNo, 5).setValue(d.end);       // 마감일이 비어 있던 행
     sheet.getRange(rowNo, 7, 1, DETAIL_COLS).setValues([detailCols_(d)]);
     done++;
   }

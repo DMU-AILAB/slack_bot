@@ -21,7 +21,7 @@ def _title_key(t: str) -> str:
 
 
 def same_contest(title_a: str, deadline_a, title_b: str, deadline_b) -> bool:
-    """링커리어에 같은 대회가 공고 두 개로 올라온 경우(2026-12-14·17 'AI Co-Scientist Challenge Korea 2027'):
+    """링커리어에 같은 대회가 공고 두 개로 올라온 경우(예: 'AI Co-Scientist Challenge Korea 2027'):
     마감일이 같고, 제목 앞부분이 짧은 쪽의 80% 이상 같으면 같은 대회로 본다. 'OO 1차'·'OO 2차'처럼 숫자만 다르면 다른 대회."""
     if not deadline_a or deadline_a != deadline_b:
         return False

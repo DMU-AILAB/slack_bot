@@ -14,7 +14,7 @@ def urls_in(text: str) -> list[str]:
 
 
 def route_of(parsed) -> str:
-    """router.Parsed → 'contest' | 'news' | 'retired'(코딩테스트, 2026-12-08 제거) | 'ask' | 'unsupported'"""
+    """router.Parsed → 'contest' | 'news' | 'retired'(코딩테스트: 봇이 질문을 받지 않는 채널) | 'ask' | 'unsupported'"""
     if parsed.unsupported:
         return "unsupported"
     if getattr(parsed, "retired", False):

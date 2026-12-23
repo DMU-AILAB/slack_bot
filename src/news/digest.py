@@ -32,14 +32,14 @@ from src.rag.store import get_store
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-MIN_SOURCES = config.DIGEST_MIN_SOURCES  # '뜨거운 감자'로 보는 최소 매체 수(새 기사를 쓴 서로 다른 사이트). 2→3(2026-12-08, 보도자료 받아쓰기), 3→4(2026-12-15)
+MIN_SOURCES = config.DIGEST_MIN_SOURCES  # '뜨거운 감자'로 보는 최소 매체 수(새 기사를 쓴 서로 다른 사이트)
 MAX_LOOKBACK_H = 80          # 봇이 오래 꺼져 있었어도 이 시간보다 이전 기사는 고르지 않는다(금요일 09:00 → 월요일 09:00이 72시간, 늦게 따라잡는 게시 2시간 + 여유)
 RETRY_SEC = 600
 CARRY_HOURS = 24             # 직전 정리 이전 이만큼의 기사도 함께 묶는다: 같은 사건의 앞선 기사가 있으면 🔄(이어지는 이슈)로 표시
 # 🔄는 같은 사건의 앞선 기사(직전 정리 이전 CARRY_HOURS)가 이만큼 이상일 때만(1건은 우연히 비슷한 기사일 수 있어서).
 # 지난 게시에 실제로 실렸는지는 보지 않는다(기준을 넘고도 10개 제한에 걸려 빠진 이슈가 있을 수 있다)
 CARRY_MIN_EARLIER = 2
-# 대형 이슈: 새 기사로 언론 DIGEST_BIG_MIN_SOURCES곳 이상이 다룬 이슈(2026-12-15: 언론 9곳 고정이라 '활발한 언론의 절반' 규칙은 늘 5곳이 되어 뺐다).
+# 대형 이슈: 새 기사로 언론 DIGEST_BIG_MIN_SOURCES곳 이상이 다룬 이슈(언론이 9곳으로 고정이라 5곳 고정값).
 HOT2_HEADING = "*🔥🔥 엄청 뜨거운 감자*"   # 대형 이슈
 HOT1_HEADING = "*🔥 뜨거운 감자*"
 NO_HOT1 = "오늘은 뜨거운 감자가 없습니다."
@@ -129,7 +129,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
     calls_left = config.DIGEST_EVENT_CHECK_MAX_CALLS
     judge = sm.same_event if config.DIGEST_EVENT_CHECK else None       # 거리로 갈라진 같은 사건을 모델 확인으로 다시 합친다(뤼튼 IPO 기사처럼)
     is_new = lambda i: context[i]["url"] in new_urls
-    press = lambda i: sm.is_press(context[i])          # GeekNews(개발자 커뮤니티)는 매체 수에 넣지 않고 논평 링크로만 쓴다(2026-12-15)
+    press = lambda i: sm.is_press(context[i])          # GeekNews(개발자 커뮤니티)는 매체 수에 넣지 않고 논평 링크로만 쓴다
     for members in cl.groups(cl.cluster_embeddings(emb)):
         new_members = [i for i in members if is_new(i)]
         if not new_members:
@@ -137,7 +137,7 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
         used += [context[i]["url"] for i in new_members]
         # 이야기 단위(0.35) 묶음을 사건 단위(0.25) 갈래로 나눠 갈래마다 이슈 후보로 둔다. 매체 수·요약·링크는 갈래 기준
         # (주제만 같은 다른 사건이 붙어 매체 수가 부풀거나 요약이 섞이지 않게). 앞선 기사(CARRY_HOURS)는 함께 묶기만 하고
-        # 매체 수에는 넣지 않는다(2026-12-15): 새 기사만으로 매체 MIN_SOURCES곳 이상이어야 올리고, 앞선 기사가 CARRY_MIN_EARLIER건 이상이면 🔄.
+        # 매체 수에는 넣지 않는다: 새 기사만으로 매체 MIN_SOURCES곳 이상이어야 올리고, 앞선 기사가 CARRY_MIN_EARLIER건 이상이면 🔄.
         fresh_sources = lambda ms: len({context[i].get("source_name", "") for i in ms if is_new(i) and press(i)})
         parts, n = cl.event_clusters(members, context, emb, judge, calls_left, count=fresh_sources, min_sources=MIN_SOURCES)
         calls_left -= n
@@ -177,11 +177,11 @@ def period_message(context: list[dict], emb, new_urls: set[str], day,
             blocks[k] += f"\n{COMMUNITY_MARK} 개발자 커뮤니티 · <{m['url']}|{escape_link(m.get('title', ''))}>"   # to_blocks가 기사 아래 작은 글씨(context)로
 
     # 제목부: '12월 8일 화요일' 한 줄(여러 날이면 '12월 4일(금)~7일(월)'). 그 아래 '🔥🔥 엄청 뜨거운 감자'(대형 이슈)와
-    # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터(2026-12-15 사용자 요청).
+    # '🔥 뜨거운 감자'를 차례로, 번호는 묶음마다 1부터.
     parts = [f"*{title_date(day, since_epoch)}*"]
     if blocks:
         if not n_big:
-            parts.append(NO_HOT2)                      # 대형 이슈가 없는 날도 한 줄로 알린다(2026-12-15 사용자 요청)
+            parts.append(NO_HOT2)                      # 대형 이슈가 없는 날도 한 줄로 알린다
         for heading, group in ((HOT2_HEADING, blocks[:n_big]), (HOT1_HEADING, blocks[n_big:])):
             if group:
                 parts.append(heading)

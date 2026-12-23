@@ -3,7 +3,7 @@
 
   python evals/run_eval.py                       # routing + retrieval (모델 없이 빠름, 1분 이내)
   python evals/run_eval.py --suite answers       # 실제 답변(LLM 사용)
-  python evals/run_eval.py --suite all --model gemma3:4b
+  python evals/run_eval.py --suite all --model qwen3:4b
   python evals/run_eval.py --compare evals/results/a.json evals/results/b.json
 
 기본은 LangSmith 추적을 끄고(평가 호출이 운영 추적에 섞이지 않게) 지정한 --data-dir 의 인덱스를 읽기만 한다.
@@ -29,7 +29,7 @@ def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--suite", default="fast", choices=["fast", "routing", "retrieval", "answers", "all"],
                     help="fast = routing+retrieval (기본)")
-    ap.add_argument("--model", help="생성 모델 (GEN_MODEL 덮어쓰기). 예: gemma3:4b")
+    ap.add_argument("--model", help="생성 모델 (GEN_MODEL 덮어쓰기). 예: qwen3:4b")
     ap.add_argument("--data-dir", default=os.environ.get("BOT_DATA_DIR") or "data-test",
                     help="읽을 인덱스 폴더 (기본 data-test; 운영 데이터는 data)")
     ap.add_argument("--trace", action="store_true", help="LangSmith로 추적 전송 (프로젝트 ailab-slack-bot-eval)")

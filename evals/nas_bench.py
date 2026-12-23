@@ -129,7 +129,7 @@ def run(inputs, host, out, gen_models, embed_models):
     res = {"mem_available_start_mb": free_mb(), "generation": {}, "embedding": {}, "together": {}}
     for model in gen_models:
         unload(host, model)
-        tasks = [("news", p, 300) for p in data["news"][:2]] + [("contest", p, 200) for p in data["contest"][:2]]   # 코딩 기능은 2026-12-08 제거
+        tasks = [("news", p, 300) for p in data["news"][:2]] + [("contest", p, 200) for p in data["contest"][:2]]
         rows = []
         for kind, prompt, n in tasks:
             try:
@@ -154,7 +154,7 @@ def run(inputs, host, out, gen_models, embed_models):
         print(f"  [{model}] 임베딩: {res['embedding'][model]}", flush=True)
         unload(host, model)
     # 봇이 실제로 쓰는 조합: 생성 모델과 임베딩 모델이 함께 올라간 상태
-    g, e = (gen_models[0] if gen_models else "gemma3:1b"), (embed_models[-1] if embed_models else None)      # --gen 을 비우면(생성 시험 생략) 함께-올림 측정은 gemma3:1b로
+    g, e = (gen_models[0] if gen_models else "qwen3:1.7b"), (embed_models[-1] if embed_models else None)      # --gen 을 비우면(생성 시험 생략) 함께-올림 측정은 운영 생성 모델로
     if g and e:
         post(host, "/api/embed", {"model": e, "input": ["워밍업"], "options": {"num_ctx": 1024} if e.startswith("qwen3-embedding") else {}, "keep_alive": "5m"})
         row = gen_case(host, g, data["news"][0], 300, think_off=g.startswith("qwen3:"))
@@ -171,7 +171,7 @@ if __name__ == "__main__":
     ap.add_argument("--inputs", default="nas_inputs.json")
     ap.add_argument("--host", default="http://127.0.0.1:11435")
     ap.add_argument("--out", default="nas_result.json")
-    ap.add_argument("--gen", nargs="*", default=["gemma3:1b"])
+    ap.add_argument("--gen", nargs="*", default=["qwen3:1.7b"])
     ap.add_argument("--embed", nargs="*", default=["bge-m3", "qwen3-embedding:0.6b"])
     a = ap.parse_args()
     make(a.data_dir) if a.mode == "make" else run(a.inputs, a.host, a.out, a.gen, a.embed)

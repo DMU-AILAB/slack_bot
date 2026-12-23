@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 
 class NotInChannel(RuntimeError):
-    """봇이 채널에 없거나 채널을 찾지 못해 올릴 수 없다(2026-12-14: 요약을 28분 만든 뒤에야 not_in_channel로 실패했다)."""
+    """봇이 채널에 없거나 채널을 찾지 못해 올릴 수 없다(요약을 다 만든 뒤에야 not_in_channel로 실패하지 않게 먼저 확인)."""
 
 
 def slot_on(day: datetime, at: tuple[int, int]) -> datetime:

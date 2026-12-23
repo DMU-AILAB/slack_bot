@@ -36,7 +36,7 @@ from src.common.text import kst_now
 log = logging.getLogger(__name__)
 
 WEEKDAY_KO = "월화수목금토일"
-PLATFORMS = [   # (키, 표시 이름) — 메시지 순서(2026-12-17: 백준 → 프로그래머스 → SWEA, 이름은 영문)
+PLATFORMS = [   # (키, 표시 이름) — 메시지 순서(백준 → 프로그래머스 → SWEA, 이름은 영문)
     ("baekjoon", "Baekjoon"),
     ("programmers", "Programmers"),
     ("swea", "Software Expert Academy"),
@@ -155,7 +155,7 @@ def pick(cands: dict, sent: set[str]) -> tuple[list[tuple[str, dict]], list[str]
 
 
 # ---------------------------------------------------------------- 메시지
-# 세 사이트 공통 난이도 묶음(2026-12-16, 문제 제목·백준 태그를 보고 경계를 다시 잡음). 메시지에는 묶음만 보인다.
+# 세 사이트 공통 난이도 묶음(문제 제목·백준 태그를 보고 경계를 정함). 메시지에는 묶음만 보인다.
 #   입문(입출력·조건·반복)            : 프로그래머스 Lv.0 · SWEA D1 · 백준 새싹~B4
 #   초급(배열·문자열 구현, 작은 완전탐색): Lv.1 · D2 · B3~B1
 #   중급(스택·큐·해시, 그리디, BFS/DFS, 기초 DP): Lv.2 · D3 · 실버
@@ -253,7 +253,7 @@ def build_message(picks: list[tuple[str, dict]], empty: list[str], today: date, 
         title = f"{_num(r['num'])}번 : {r.get('title', '')}"
         st = stats(key, r)
         blocks.append({"type": "divider"})
-        # 버튼 없이 굵은 제목이 곧 문제 링크(2026-12-16: 버튼과 제목 링크가 같은 일을 해 하나로)
+        # 버튼 없이 굵은 제목이 곧 문제 링크(버튼과 제목 링크가 같은 일을 해 하나로)
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{LABELS[key]}*  `{level}`\n*<{url}|{_esc(title)}>*"}})
         if st:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": st}]})

@@ -6,7 +6,7 @@
   처음 켜질 때는 시트에 이미 있는 공고를 모두 '올린 것'으로 표시해 지난 공고를 한꺼번에 올리지 않는다.
 - 봇이 꺼져 있던 동안 기록된 행도 CONTEST_CATCHUP_DAYS일 안이고 마감 전이면 켜질 때 올린다(늦어질 뿐 빠지지 않음).
 - 제어판의 contest_send가 꺼져 있으면 올리지 않는다(켜면 그동안 쌓인 행을 위 기간 안에서 올림).
-- 메시지 모양은 예전 Apps Script(contest_linkareer.gs)의 것을 옮겼다: 제목·디데이 → 포스터 → 마감/대상, 시상/주최 → 버튼.
+- 메시지 모양: 제목·디데이 → 포스터 → 마감/대상, 시상/주최 → 버튼.
 
 명령줄(시험용, 상태를 바꾸지 않음):
   python -m src.contest.notice --preview 2                 최근 2건의 메시지를 글로만 출력
@@ -151,7 +151,7 @@ def check_and_post(client, now: datetime | None = None) -> int:
     today = now.date().isoformat()
     if not due(now) or (st is not None and today in st.get("days", [])):
         return 0
-    if st is None:                              # 처음: 시트의 기존 공고는 이미 올린 것으로(예전에는 Apps Script가 올렸다)
+    if st is None:                              # 처음: 시트에 이미 있는 공고는 올린 것으로 친다(처음 켤 때 한꺼번에 올리지 않게)
         rows = read_rows()
         st = {"posted": [r.activity_id for r in rows], "started": now.isoformat(timespec="minutes")}
         save_state(st)

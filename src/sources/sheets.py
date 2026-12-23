@@ -65,7 +65,7 @@ class ContestRow:
     benefits: str = ""    # 시트 I열 '혜택'(인턴/정규직채용, 기술 세미나 발표 …)
     interests: str = ""   # 시트 J열 '분야'(과학/공학/기술/IT …)
     apply_url: str = ""   # 시트 L열 '접수 링크'(링커리어 밖의 접수 페이지)
-    poster: str = ""      # 시트 N열 '포스터'(이미지 주소). 2026-12-14부터 기록, 예전 행은 빈 값
+    poster: str = ""      # 시트 N열 '포스터'(이미지 주소). 비어 있을 수 있음
 
 
 def parse_contest_rows(rows: list[dict]) -> list[ContestRow]:
@@ -123,7 +123,7 @@ def parse_news_rows(rows: list[dict]) -> list[NewsRow]:
             skipped += 1
             continue
         out.append(NewsRow(
-            title=norm_text(html.unescape(r.get("기사 제목", "") or "")),            # 예전 행의 '&#8216;' 같은 남은 HTML 문자
+            title=norm_text(html.unescape(r.get("기사 제목", "") or "")),            # 시트 행에 남은 '&#8216;' 같은 HTML 문자
             url=url,
             source_name=norm_text(r.get("매체", "")) or source_name_from_url(url),   # '기타 매체' 탭은 F열에 매체 이름이 있다
             collected_at=parse_dt(r.get("수집시간")),

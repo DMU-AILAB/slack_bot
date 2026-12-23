@@ -21,7 +21,7 @@
 
 // ===================== 편집기에서 실행하는 함수 =====================
 //   showNextProblems    연차 탭마다 첫 문제를 로그로 확인(시트 변경 없음)
-//   stopCodingNotices   예전 발송 트리거를 지움(이제 봇이 보내므로 시간 트리거가 필요 없다)
+//   stopCodingNotices   남아 있는 시간 트리거를 지움(슬랙 게시는 봇이 하므로 시간 트리거가 필요 없다)
 
 var PLATFORMS = [
   { key: "programmers", label: "프로그래머스", prefix: "Programmers", cols: 6 },
@@ -104,8 +104,8 @@ function showNextProblems() {
   });
 }
 
-// ===================== 예전 발송 트리거 정리 =====================
-// 예전에는 이 스크립트가 매일 9시대에 슬랙으로 보냈다. 남아 있는 트리거가 불러도 보내지 않고 트리거를 지운다.
+// ===================== 남은 시간 트리거 정리 =====================
+// 아래 이름을 부르는 시간 트리거가 남아 있으면 슬랙에 보내지 않고 트리거를 지운다(게시는 봇이 한다).
 var TRIGGER_FNS_ = ["sendCodingProblem", "sendDailyProgrammers", "sendDailySWEA"];
 
 function sendCodingProblem() {

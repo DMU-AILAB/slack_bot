@@ -31,7 +31,7 @@ LOG_DIR = ROOT / "logs"
 
 
 # --- 모델 ---
-GEN_MODEL = env("GEN_MODEL", "qwen3:1.7b")   # 2026-12-08 gemma3:1b → qwen3:1.7b(근거 밖 표현 33%→22%, NAS에서 bge-m3와 함께 올라감)
+GEN_MODEL = env("GEN_MODEL", "qwen3:1.7b")   # 근거는 docs/HANDOVER.md 6.2(근거 밖 표현 22%, NAS에서 bge-m3와 함께 올라감)
 EMBED_MODEL = env("EMBED_MODEL", "bge-m3")
 # qwen3-embedding은 질문과 문서를 다르게 임베딩하도록 학습돼, 질문 앞에 지시문을 붙이면 항목별 찾기가 84.5% → 96%로 올랐다(docs/HANDOVER.md 6.2).
 # EMBED_MODEL만 바꿔도 되도록 이 모델이면 아래 두 값의 기본을 알아서 맞춘다. 다른 모델은 지시문 없음·모델 기본 컨텍스트.
@@ -57,7 +57,7 @@ def think_off(model: str) -> bool:
     """이 모델을 부를 때 생각 모드를 끌지. 요약 모델과 같은 사건 확인 모델이 다를 수 있어 모델마다 따진다."""
     return GEN_THINK == "off" or (GEN_THINK == "auto" and (model or "").lower().startswith("qwen3"))
 
-NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 약 500~1050토큰(2026-12-18 NAS 실측)이라 2048로 충분(NAS 메모리 여유 확보)
+NUM_CTX = env_int("NUM_CTX", 2048)               # qwen3는 문맥 길이만큼 메모리를 더 쓴다. 요약 입력은 약 500~1050토큰(NAS 실측)이라 2048로 충분(NAS 메모리 여유 확보)
 GEN_TEMPERATURE = 0.2
 GEN_NUM_PREDICT = env_int("GEN_NUM_PREDICT", 400)
 LLM_TIMEOUT_SEC = env_int("LLM_TIMEOUT_SEC", 120)      # 느린 CPU에서는 300 정도로
@@ -69,19 +69,19 @@ TOP_K_CONTEST, TOP_K_NEWS = 5, 6
 
 # --- 소식 ---
 NEWS_DEFAULT_DAYS = 7
-NEWS_KEEP_DAYS = env_int("NEWS_KEEP_DAYS", 90)   # 이보다 오래된 기사는 색인에서 지운다(2026-12-15: 3달. 질문 기본 범위는 7일, 정기 게시는 최대 80시간)
+NEWS_KEEP_DAYS = env_int("NEWS_KEEP_DAYS", 90)   # 이보다 오래된 기사는 색인에서 지운다(3달. 질문 기본 범위는 7일, 정기 게시는 최대 80시간)
 CACHE_KEEP_DAYS = env_int("CACHE_KEEP_DAYS", 90)  # 기사 본문·검색·요약·공모전 상세 캐시 파일도 이만큼 지나면 지운다(필요하면 다시 읽음)
 NEWS_TOP_N, NEWS_MAX_N = 3, 5
-CLUSTER_DISTANCE_THRESHOLD = 0.35      # 이야기 단위로 묶는 기준(2026-12-08 라벨 314쌍으로 재서 유지: 0.38부터는 다른 사건이 덩어리로 뭉침)
+CLUSTER_DISTANCE_THRESHOLD = 0.35      # 이야기 단위로 묶는 기준(라벨 314쌍으로 잼: 0.38부터는 다른 사건이 덩어리로 뭉침)
 CLUSTER_CORE_THRESHOLD = 0.25          # 정기 게시: 0.35 묶음을 이 기준으로 다시 나눠 갈래(같은 사건 단위)마다 따로 이슈 후보로
 # 정기 게시: 사건 단위로 갈라진 갈래 중 합치면 뜨거운 감자 기준을 넘는 쌍만 모델에게 "같은 사건인가"를 물어 같으면 다시 합친다
 # 모델이 없거나 꺼져 있으면 답이 None이라 합치지 않고 거리 기준만으로 계속한다(켜 둬도 안전)
 DIGEST_EVENT_CHECK = (env("DIGEST_EVENT_CHECK", "true") or "true").lower() == "true"
-# 2026-12-08 비교(라벨 60쌍·사흘치 게시): qwen3:1.7b ≈ exaone3.5:2.4b(비상업 라이선스) ≫ 1.5B 이하(전부 '다름')·gemma3:1b(전부 '같음')
+# 비교(라벨 60쌍·사흘치 게시): qwen3:1.7b ≈ exaone3.5:2.4b(비상업 라이선스) ≫ 1.5B 이하(전부 '다름')·gemma3:1b(전부 '같음')
 EVENT_CHECK_MODEL = env("EVENT_CHECK_MODEL", "") or "qwen3:1.7b"
 DIGEST_EVENT_CHECK_MAX_CALLS = env_int("DIGEST_EVENT_CHECK_MAX_CALLS", 30)    # 한 번 게시할 때 모델 확인 최대 횟수(NAS 시간 상한)
 SUMMARY_ARTICLES_PER_CLUSTER = 4
-# 봇은 시트만 읽는다(수집은 Apps Script). 아래 직접 읽기는 시트에 없던 예전 방식이라 기본으로 끈다.
+# 봇은 시트만 읽는다(수집은 Apps Script). 아래 직접 읽기는 시트 수집이 멈췄을 때 쓰는 비상용이라 기본으로 끈다.
 TRACE_BACKGROUND = (env("TRACE_BACKGROUND", "false") or "false").lower() == "true"   # 백그라운드 작업의 모델 호출도 LangSmith에 추적(기본: 사용자 질문만)
 NEWS_FETCH_BUDGET_SEC = 40      # 질문 답변에서 기사 본문 읽기에 쓰는 최대 시간(사이트의 Crawl-delay를 지키면 건당 수십 초가 걸릴 수 있음)
 NEWS_BODY_FETCH_MAX = 12          # 질문 답변 한 번에 기사 본문을 여는 최대 건수(사용자가 기다리므로 제한)
@@ -104,7 +104,7 @@ DIGEST_ENABLED = (env("DIGEST_ENABLED", "false") or "false").lower() == "true"
 # --- 공모전 게시 (수집은 Apps Script가 시트에, 게시는 봇이: src/contest/notice.py) ---
 # 정기 소식처럼 여러 대에서 켜면 중복 게시되므로 기본은 꺼짐. 상시 운영하는 한 곳에서만 .env에 CONTEST_POST_ENABLED=true
 CONTEST_POST_ENABLED = (env("CONTEST_POST_ENABLED", "false") or "false").lower() == "true"
-CONTEST_POST_AT = (9, 0)                                    # 평일 이 시각 이후 하루 한 번, 그동안 시트에 쌓인 새 공고를 올린다(2026-12-15: 소식·코딩과 같은 09시)
+CONTEST_POST_AT = (9, 0)                                    # 평일 이 시각 이후 하루 한 번, 그동안 시트에 쌓인 새 공고를 올린다(소식·코딩과 같은 09시)
 CONTEST_WEEKDAYS = (0, 1, 2, 3, 4)
 CONTEST_LATE_MIN = env_int("CONTEST_LATE_MIN", 480)        # 봇이 늦게 켜져도 이 시간 안이면 그날 올린다
 CONTEST_POLL_MIN = env_int("CONTEST_POLL_MIN", 5)           # 올릴 때가 되었는지 확인하는 간격(시트는 올릴 때만 읽는다)
@@ -114,7 +114,7 @@ CONTEST_CATCHUP_DAYS = env_int("CONTEST_CATCHUP_DAYS", 3)   # 봇이 꺼져 있�
 CODING_POST_ENABLED = (env("CODING_POST_ENABLED", "false") or "false").lower() == "true"
 CODING_HOOK_URL = env("CODING_HOOK_URL", "") or ""          # 웹 앱 주소(로그에 남기지 않는다)
 CODING_HOOK_TOKEN = env("CODING_HOOK_TOKEN", "") or ""      # 32자 이상. 웹 앱이 처음 받은 토큰을 등록한다
-# 기수별 채널(2026-12-17): 기수 채널은 시작(입학) 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고 멈춘다.
+# 기수별 채널: 기수 채널은 시작(입학) 연도에 1년 탭(입문), 다음 해 2년(초급), 그다음 해 3년(중급)을 보내고 멈춘다.
 # 채널 이름은 패턴으로 해마다 계산한다: CODING_FIRST_COHORT="5=2026"(5기가 2026년 입학) → 2027년은 5기(2년 탭)·6기(1년 탭),
 # 2028년은 5기·6기·7기 … 새 기수는 패턴대로 채널(#코딩테스트-7기)을 만들고 봇을 초대하기만 하면 된다. 5기보다 앞 기수에는 보내지 않는다.
 def _pattern(raw: str) -> str:
@@ -151,7 +151,7 @@ CODING_COHORTS = _cohorts(env("CODING_COHORTS", "") or "")
 CODING_POST_AT = (9, 0)                                     # 평일 이 시각 이후 하루 한 번
 CODING_WEEKDAYS = (0, 1, 2, 3, 4)
 # 보내는 달(학기 중만). .env의 CODING_MONTHS="3,4,5,6,9,10,11,12"처럼 바꿀 수 있다. 방학(1·2·7·8월)에는 보내지 않고, 다음 학기에 이어서 보낸다.
-CODING_START_DATE = env("CODING_START_DATE", "2027-03-01") or ""   # 이 날짜(YYYY-MM-DD)부터 보낸다. 비우면 바로. 2026-12-17: 2027학년도 1학기에 처음부터 시작
+CODING_START_DATE = env("CODING_START_DATE", "2027-03-01") or ""   # 이 날짜(YYYY-MM-DD)부터 보낸다. 비우면 바로. 2027학년도 1학기에 처음부터 시작
 CODING_SKIP_HOLIDAYS = (env("CODING_SKIP_HOLIDAYS", "true") or "true").lower() == "true"   # 한국 공휴일(대체공휴일 포함)에는 보내지 않음
 CODING_MONTHS = tuple(int(m) for m in (env("CODING_MONTHS", "3,4,5,6,9,10,11,12") or "").split(",") if m.strip().isdigit())
 CODING_LATE_MIN = env_int("CODING_LATE_MIN", 480)          # 봇이 늦게 켜져도 이 시간 안이면 그날 문제를 보낸다(그 뒤면 건너뜀)
@@ -159,12 +159,12 @@ CODING_POLL_MIN = 5
 # 봇 제어판 시트('제어' 탭)의 CSV 주소. 있으면 봇 답변·정기 게시를 시트 체크박스로 끄고 켠다(src/control.py). URL은 로그에 남기지 않는다
 CONTROL_SHEET_CSV = env("CONTROL_SHEET_CSV", "") or ""
 # 자주 묻는 이슈 요약을 시작 직후·소식 갱신 때마다 미리 만들어 둘지. 파이에서는 요약 한 번에 2분 안팎이라 한동안 껐지만,
-# 같은 기사 묶음의 요약을 다시 쓰게 되면서(2026-12-18) 갱신마다 새로 요약할 이슈는 0~1개라 파이에서도 켠다.
+# 같은 기사 묶음의 요약을 다시 쓰므로 갱신마다 새로 요약할 이슈는 0~1개라 파이에서도 켠다.
 # 그동안 모델이 필요한 질문은 예상 시간 안내를 보고 기다리고, 목록 질문은 모델 호출 사이에 끼어 답한다.
 NEWS_WARM_ENABLED = (env("NEWS_WARM_ENABLED", "true") or "true").lower() == "true"
-DIGEST_POST_AT = (9, 0)                                     # 평일 이 시각에 하루 한 번(2026-12-15: 공모전·코딩과 같은 09시). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
+DIGEST_POST_AT = (9, 0)                                     # 평일 이 시각에 하루 한 번(공모전·코딩과 같은 09시). 게시 직전에 시트를 다시 읽으므로 그때까지 수집된 기사가 들어간다
 DIGEST_WEEKDAYS = (0, 1, 2, 3, 4)
-DIGEST_MIN_SOURCES = env_int("DIGEST_MIN_SOURCES", 4)   # '뜨거운 감자' 기준: 새 기사를 쓴 서로 다른 매체 수(2026-12-15 3→4. 3곳이면 평일에도 10개를 넘는 날이 잦았다)
+DIGEST_MIN_SOURCES = env_int("DIGEST_MIN_SOURCES", 4)   # '뜨거운 감자' 기준: 새 기사를 쓴 서로 다른 매체 수(3곳이면 평일에도 10개를 넘는 날이 잦음)
 DIGEST_BIG_MIN_SOURCES = env_int("DIGEST_BIG_MIN_SOURCES", 5)        # '엄청 뜨거운 감자'(대형 이슈) 기준: 새 기사를 쓴 서로 다른 언론 수
 DIGEST_MAX_ISSUES = 10            # 정기 게시에 싣는 뜨거운 감자 최대 수(함께 다룬 매체가 많은 순). 주말에 기사가 몰려도 게시물 길이는 이것으로 묶인다
 DIGEST_MODEL_ISSUES = DIGEST_MAX_ISSUES   # 그중 모델이 요약하는 수(NAS에서 건당 약 42초). 넘는 것은 기사 자신의 설명 첫 문장
@@ -201,12 +201,12 @@ CHECKPOINT_TTL_DAYS = 7                     # 이 기간 동안 쓰지 않은 �
 PROGRESS_MIN_INTERVAL_SEC = 1.0
 # 이만큼 넘게 걸린 답(또는 예상 시간을 안내한 답)은 '읽는 중…' 메시지를 고쳐 쓰지 않고 새 메시지로 올린다(고쳐 쓴 메시지는 알림이 가지 않는다)
 NOTIFY_AFTER_SEC = env_int("NOTIFY_AFTER_SEC", 60)
-# 이슈 하나를 새로 요약하는 예상 시간(초). 2026-12-18 NAS 실측: 입력 약 1000토큰 읽기 1분 45초~2분 + 문장 쓰기 25~45초. 실행 중에는 실제 잰 값으로 바뀐다
+# 이슈 하나를 새로 요약하는 예상 시간(초). NAS 실측: 입력 약 1000토큰 읽기 1분 45초~2분 + 문장 쓰기 25~45초. 실행 중에는 실제 잰 값으로 바뀐다
 NEWS_SUMMARY_EST_SEC = env_int("NEWS_SUMMARY_EST_SEC", 150)
 
 # 내부 키 → 슬랙 채널 이름. 테스트 때는 환경변수로 바꾼다.
 #   CHANNEL_NAME_ALL=봇-테스트            두 채널 모두 한 채널로 (파서는 형식이 맞는 메시지만 읽음)
-#   CHANNEL_NAME_CONTEST / _NEWS           채널별로 따로 지정  (코딩테스트 기능은 2026-12-08 제거)
+#   CHANNEL_NAME_CONTEST / _NEWS           채널별로 따로 지정
 DEFAULT_CHANNEL_NAMES = {"contest": "2-공모전", "news": "인공지능-소식"}
 CHANNEL_NAMES = {
     k: env(f"CHANNEL_NAME_{k.upper()}") or env("CHANNEL_NAME_ALL") or v for k, v in DEFAULT_CHANNEL_NAMES.items()
@@ -232,7 +232,7 @@ def missing_env(names: list[str]) -> list[str]:
 
 
 APP_REQUIRED = [
-    "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN",          # LangSmith 키는 선택(2026-12-22~): 없으면 추적 없이 동작
+    "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN",          # LangSmith 키는 선택: 없으면 추적 없이 동작
     "GEN_MODEL", "EMBED_MODEL", *[v for k, v in SHEET_URL_VARS.items() if k not in OPTIONAL_SHEETS],
 ]
 

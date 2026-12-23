@@ -17,7 +17,6 @@ from src.news import digest
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--job", help=argparse.SUPPRESS)          # 예전 사용법(--job morning) 호환: 무시한다
     ap.add_argument("--post", action="store_true", help="소식 채널에 실제로 게시")
     ap.add_argument("--no-refresh", action="store_true", help="슬랙·시트를 다시 읽지 않고 현재 인덱스로")
     ap.add_argument("--at", help="이 시각(KST, 예: '2026-11-27 09:00')에 실행한 것으로 미리보기. --post와 함께 쓸 수 없음")
