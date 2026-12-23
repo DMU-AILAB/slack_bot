@@ -9,7 +9,7 @@ from src.contest.detail import ASPECT_LABEL, drop_title_lead, overview_text, sec
 from src.contest.query import KINDS, ContestQuery, analyze, find_title, ignored_conditions, is_broad
 from src.contest.render import dedupe_words, drop_same_contests, fmt_won, prize_amount, prize_text_ok, render_item, targets_label
 from src.rag import state
-from src.rag.store import get_store
+from src.rag.store import get_store, memo
 from src.sources import web
 
 LOW_RELEVANCE_DISTANCE = 0.55  # [측정] 코사인 거리. 이보다 멀면 "정확히 맞는 공고 없음"으로 안내
@@ -26,8 +26,13 @@ def open_filter(today: date) -> dict:
 
 
 def _all_titles() -> dict[str, str]:
-    got = get_store("contest").get(where={"section": "overview"}, include=["metadatas"])
-    return {m["activity_id"]: m["title"] for m in got.get("metadatas", [])}
+    return {m["activity_id"]: m["title"] for m in overview_metas()}
+
+
+def overview_metas(store=None) -> list[dict]:
+    """공고마다 한 건(overview 청크)의 메타데이터. 색인이 바뀔 때만 다시 읽는다(store.memo). 고치지 말고 읽기만 할 것."""
+    return memo(store or get_store("contest"), "contest", "overview",
+                lambda st: st.get(where={"section": "overview"}, include=["metadatas"]).get("metadatas") or [])
 
 
 def int_to_date(n: int) -> date | None:

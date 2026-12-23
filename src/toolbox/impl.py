@@ -32,8 +32,7 @@ def days_left(query: str, today: date | None = None) -> dict:
     """공모전 하나를 이름(또는 activity_id)으로 찾아 마감일과 남은 일수를 돌려준다. 못 찾으면 found=False."""
     today = today or kst_today()
     store = get_store("contest")
-    got = store.get(where={"section": "overview"}, include=["metadatas"])
-    metas = {m["activity_id"]: m for m in got.get("metadatas", [])}
+    metas = {m["activity_id"]: m for m in contest_flow.overview_metas(store)}
     aid = query if query in metas else find_title(query, {k: m["title"] for k, m in metas.items()})
     if not aid:
         res = store.similarity_search_with_score(query, k=1, filter={"section": "overview"})

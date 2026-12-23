@@ -134,3 +134,24 @@ def reset_all() -> None:
         SharedSystemClient.clear_system_cache()
     except ImportError:
         pass
+
+
+# ---------------------------------------------------------------- 색인 읽기 결과 재사용
+_MEMO: dict[tuple[str, str], tuple[tuple, object]] = {}
+
+
+def memo(store, name: str, what: str, build):
+    """같은 색인 상태면 build(store) 결과를 재사용한다. 질문마다 컬렉션 전체를 읽던 것(NAS에서 소식 1.5초, 공모전 0.8초)을
+    색인이 바뀔 때만 다시 읽게 한다. 상태 = (스토어, 문서 수, 마지막 갱신 시각). 값은 (name, what)마다 하나만 두고 덮어쓰므로
+    쌓이지 않는다. 돌려받은 값은 고치지 말 것(다음 질문과 함께 쓴다)."""
+    from src.rag import state as rstate
+    coll = getattr(store, "_collection", None)
+    if coll is None:                                  # 테스트용 가짜 스토어 등
+        return build(store)
+    key = (id(store), coll.count(), rstate.last_refresh(name))
+    hit = _MEMO.get((name, what))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    val = build(store)
+    _MEMO[(name, what)] = (key, val)
+    return val

@@ -23,6 +23,8 @@ def _no_real_slack(monkeypatch):
     monkeypatch.setattr(indexer, "slack_client", lambda: None)
     monkeypatch.setattr(indexer, "_channel_ids", {})
     monkeypatch.setenv("SLACK_BOT_TOKEN", "")
+    from src import tracing                                     # LangSmith 월 한도 멈춤 상태도 테스트마다 새로(실제 data/의 기록을 읽지 않음)
+    monkeypatch.setattr(tracing, "_pause", {"until": None, "loaded": True})
 
 
 @pytest.fixture

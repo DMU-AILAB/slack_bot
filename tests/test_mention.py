@@ -44,6 +44,7 @@ def test_background_refresh_holds_the_model_lock_and_survives_errors(monkeypatch
             raise KeyboardInterrupt
     monkeypatch.setattr(app.indexer, "refresh_all", fake_refresh_all)
     monkeypatch.setattr(app.time, "sleep", fake_sleep)
+    monkeypatch.setattr(app, "warm_news_cache", lambda sem: None)      # 이슈 요약 미리 만들기는 실제 색인·Ollama를 쓰므로 여기선 빼고 따로 시험
     try:
         app.refresh_loop(sem, interval_sec=1)
     except KeyboardInterrupt:

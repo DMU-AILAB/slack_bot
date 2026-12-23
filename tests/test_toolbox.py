@@ -99,6 +99,68 @@ def test_bot_starts_without_langsmith_and_tracing_is_off(monkeypatch):
     assert setup_tracing() == [] and os.environ["LANGSMITH_TRACING"] == "true"
 
 
+def test_langsmith_monthly_limit_pauses_tracing_for_a_day_and_checks_again(tmp_data):
+    """월 한도 초과 경고를 보면 다음 날 0시까지 추적을 멈추고(파일에 남겨 재시작해도 유지), 그때 다시 켠다.
+    또 넘으면 하루 더(매일 점검), 경고가 없으면 아무것도 하지 않는다."""
+    import logging
+    from datetime import datetime
+    from src import tracing
+    from src.common.text import KST
+    tracing.install_quota_guard()
+    logging.getLogger("langsmith.client").warning("Failed to send: 429 Too Many Requests")          # 다른 429는 무시
+    assert not tracing.quota_paused() and tracing.pause_until() is None
+    logging.getLogger("langsmith.client").warning(
+        'LangSmithRateLimitError: {"error":"Too many requests: tenant exceeded usage limits: Monthly unique traces usage limit exceeded"}')
+    assert tracing.quota_paused() and not tracing.tracing_allowed()
+    tracing._pause.update(until=None, loaded=False)                                                 # 재시작: 파일에서 다시 읽음
+    assert tracing.quota_paused()
+
+    k = lambda *a: datetime(*a, tzinfo=KST)
+    assert tracing.pause_for_quota(k(2026, 12, 23, 16)) == k(2026, 12, 24)
+    assert tracing.quota_paused(k(2026, 12, 23, 23, 59)) and not tracing.quota_paused(k(2026, 12, 24))
+    assert tracing.pause_for_quota(k(2026, 12, 31, 0, 5)) == k(2027, 1, 1)      # 다시 켰는데 또 넘음 → 하루 더
+
+
+def test_question_is_not_traced_while_paused_and_is_again_after(monkeypatch, tmp_data):
+    from datetime import timedelta
+    from langsmith import tracing_context
+    from langsmith import utils as ls_utils
+    from src import control, tracing
+    from src.common.text import kst_now
+    monkeypatch.setattr(control, "allows", lambda key: True)
+    seen = []
+    job = tracing.by_control(lambda: seen.append(ls_utils.tracing_is_enabled()))
+    with tracing_context(enabled=True):
+        tracing._pause.update(until=kst_now() + timedelta(hours=1), loaded=True)
+        job()
+        tracing.pause_for_quota()                                                                  # 파일에도 기록
+        tracing._pause.update(until=kst_now() - timedelta(seconds=1), loaded=True)                  # 멈춤 시각이 지남
+        job()
+    assert seen == [False, True] and tracing._pause["until"] is None and not tracing._pause_file().exists()
+
+
+def test_index_reads_are_reused_until_the_index_changes(monkeypatch):
+    """질문마다 컬렉션 전체를 읽지 않고, 문서 수나 마지막 갱신 시각이 바뀔 때만 다시 읽는다. 값은 하나만 두고 덮어쓴다."""
+    from src.rag import state as rstate, store as st
+
+    class Coll:
+        n = 3
+        def count(self):
+            return self.n
+
+    class S:
+        _collection = Coll()
+    s, calls, stamp = S(), [], ["t1"]
+    monkeypatch.setattr(st, "_MEMO", {})
+    monkeypatch.setattr(rstate, "last_refresh", lambda name: stamp[0])
+    build = lambda store: calls.append(1) or len(calls)
+    assert st.memo(s, "news", "x", build) == 1 and st.memo(s, "news", "x", build) == 1      # 그대로면 다시 읽지 않음
+    stamp[0] = "t2"
+    assert st.memo(s, "news", "x", build) == 2                                              # 갱신 → 다시 읽음
+    S._collection.n = 4
+    assert st.memo(s, "news", "x", build) == 3 and len(st._MEMO) == 1                       # 문서 수 변화 → 다시 읽음, 하나만 보관
+
+
 # ---------------------------------------------------------------- 도구 본체(impl): 모델 없이 결정적으로
 class _Doc:
     def __init__(self, m):

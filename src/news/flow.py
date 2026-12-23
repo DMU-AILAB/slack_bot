@@ -17,7 +17,7 @@ from src.news import cluster as cl
 from src.news import summary as sm
 from src.news.window import NewsQuery, analyze
 from src.rag import indexer, state
-from src.rag.store import get_store
+from src.rag.store import get_store, memo
 from src.sources import web
 
 log = logging.getLogger(__name__)
@@ -28,7 +28,11 @@ def library_info(min_per_day: int = 5) -> NS:
     """저장된 기사 전체를 한 번 읽어 답변 보조 정보를 만든다. 질문 하나에 한 번만 부른다.
     first: 수집이 본격적으로 시작된 날(하루 min_per_day건 이상 쌓인 첫날)의 0시. 처음에 섞여 든 오래된 기사 몇 건은 기준으로 삼지 않는다.
     last_by_source: 매체별 마지막 기사 시각(수집이 멈춘 매체가 보이도록). last: 전체 마지막 기사 시각."""
-    metas = get_store("news").get(include=["metadatas"])["metadatas"] or []
+    return memo(get_store("news"), "news", f"library_info:{min_per_day}", lambda st: _library_info(st, min_per_day))
+
+
+def _library_info(store, min_per_day: int) -> NS:
+    metas = store.get(include=["metadatas"])["metadatas"] or []
     last_by_source: dict[str, int] = {}
     per_day: Counter = Counter()
     for m in metas:

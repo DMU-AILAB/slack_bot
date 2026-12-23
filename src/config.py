@@ -211,7 +211,6 @@ DEFAULT_CHANNEL_NAMES = {"contest": "2-공모전", "news": "인공지능-소식"
 CHANNEL_NAMES = {
     k: env(f"CHANNEL_NAME_{k.upper()}") or env("CHANNEL_NAME_ALL") or v for k, v in DEFAULT_CHANNEL_NAMES.items()
 }
-TEST_CHANNEL_NAME = env("TEST_CHANNEL_NAME", "봇-테스트")
 
 SHEET_URL_VARS = {
     "contest": "SHEET_CSV_CONTEST",

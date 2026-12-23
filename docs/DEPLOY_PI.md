@@ -78,6 +78,6 @@ journalctl -u ailab-bot -f                 # "Bolt app is running" 확인
 | 답변 끝에 "자료를 갱신하지 못했습니다" | 파이의 인터넷 연결, 시트 공유 설정, 봇 채널 멤버십 |
 
 ## 8. 주의
-- LangSmith 추적은 켜 두면 질문·검색 결과가 LangSmith 클라우드로 전송됩니다(원하지 않으면 제어판의 `bot_trace` 체크를 끄면 1분 안에 멈춥니다. 아예 끄려면 `.env`에서 `LANGSMITH_TRACING=false`로 하거나 `LANGSMITH_API_KEY`를 비우고 재시작(키는 선택 사항이라 없어도 봇은 켜짐). 정기 게시·색인 같은 백그라운드 작업은 원래 추적하지 않으며 `TRACE_BACKGROUND=true`일 때만 추적).
+- LangSmith 추적은 켜 두면 질문·검색 결과가 LangSmith 클라우드로 전송됩니다(원하지 않으면 제어판의 `bot_trace` 체크를 끄면 1분 안에 멈춥니다. 아예 끄려면 `.env`에서 `LANGSMITH_TRACING=false`로 하거나 `LANGSMITH_API_KEY`를 비우고 재시작(키는 선택 사항이라 없어도 봇은 켜짐). 월 한도를 넘으면 봇이 스스로 추적을 멈추고 매일 0시에 다시 켜 봅니다(`data/langsmith_pause.json`). 정기 게시·색인 같은 백그라운드 작업은 원래 추적하지 않으며 `TRACE_BACKGROUND=true`일 때만 추적).
 - 단일 디스크라 중복성이 없습니다. `data/`는 다시 만들 수 있지만 `.env`는 따로 백업하세요.
 - 속도가 부족하면 같은 공유기 안의 GPU PC를 모델 서버로 쓰고 `.env`의 `OLLAMA_HOST`만 바꾸면 됩니다(코드 수정 없음).

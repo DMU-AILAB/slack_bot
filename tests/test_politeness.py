@@ -23,7 +23,8 @@ def clean(monkeypatch):
 
 
 def test_crawl_delay_from_robots_is_honored_per_host(monkeypatch):
-    monkeypatch.setattr(web, "_robots", {"https://www.aitimes.com": _robots("User-agent: *\nCrawl-delay: 30\n")})
+    monkeypatch.setattr(web, "_robots", {"https://www.aitimes.com": _robots("User-agent: *\nCrawl-delay: 30\n"),
+                                         "https://news.hada.io": None})        # 실제 robots.txt를 받으러 인터넷에 나가지 않게
     sleeps = []
     monkeypatch.setattr(web.time, "sleep", lambda s: sleeps.append(s))
     t = [1_800_000_000.0]
