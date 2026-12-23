@@ -205,7 +205,7 @@ NOTIFY_AFTER_SEC = env_int("NOTIFY_AFTER_SEC", 60)
 NEWS_SUMMARY_EST_SEC = env_int("NEWS_SUMMARY_EST_SEC", 150)
 
 # 내부 키 → 슬랙 채널 이름. 테스트 때는 환경변수로 바꾼다.
-#   CHANNEL_NAME_ALL=봇-테스트            두 채널 모두 한 채널로 (파서는 형식이 맞는 메시지만 읽음)
+#   CHANNEL_NAME_ALL=봇-테스트            두 채널 모두 한 채널로
 #   CHANNEL_NAME_CONTEST / _NEWS           채널별로 따로 지정
 DEFAULT_CHANNEL_NAMES = {"contest": "2-공모전", "news": "인공지능-소식"}
 CHANNEL_NAMES = {

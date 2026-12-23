@@ -1,5 +1,5 @@
 // ============================================================
-// AI 뉴스 수집(인공지능신문 · AI타임스 · GeekNews + 기타 8개 매체) → 스프레드시트 한 파일의 탭에 기록 (+선택: 슬랙 전송)
+// AI 뉴스 수집(인공지능신문 · AI타임스 · GeekNews + 기타 7개 매체, 모두 10곳) → 스프레드시트 한 파일의 탭에 기록 (+선택: 슬랙 전송)
 // 탭: 매체마다 하나('인공지능신문' · 'AI TIMES' · 'GeekNews' · 'AI포스트' · … , 없으면 만든다). 열은 모두 같다:
 //   A 수집시간 | B 기사 제목 | C 주소 | D 요약(RSS 설명) | E 발행시각
 // 기타 매체(OTHER_FEEDS)는 봇의 RSS 수집(src/sources/feeds.py FEEDS)과 같은 목록이다. AI 전문지가 아닌 곳은 AI 관련 기사만 적는다.
@@ -17,7 +17,7 @@
 // ===================== 편집기에서 실행하는 함수 =====================
 //   startNewsCollection        수집 시작: 트리거(매시간)를 만들고 첫 수집을 바로 한 번 실행 (처음 켤 때 한 번만)
 //   stopNewsCollection         수집 중단: 시간 트리거를 모두 지움
-//   collectNews                세 매체를 읽어 시트에 기록 (트리거가 부르는 본체, 수동 실행도 가능)
+//   collectNews                매체 10곳을 읽어 시트에 기록 (트리거가 부르는 본체, 수동 실행도 가능)
 //   showNewsTriggers           현재 트리거 현황을 로그로 확인
 //   testNewsToTestTabs         시트 시험: '테스트_' 탭에만 기록(운영 탭·슬랙·트리거는 그대로)
 //   testNewsToSlackTestChannel 슬랙 시험: 테스트 웹훅으로 최신 3건만 보냄(시트·트리거는 그대로)
@@ -117,7 +117,7 @@ function collectSite_(siteKey, ctx) {
     var section = { "type": "section", "text": { "type": "mrkdwn", "text": mrkdwn } };
     if (a.imgUrl) section.accessory = { "type": "image", "image_url": a.imgUrl, "alt_text": "thumbnail" };
 
-    // text는 conversations.history에서 읽을 수 있도록 넣는 대체 문구 (블록과 같은 내용)
+    // text는 알림·검색에 쓰이는 대체 문구 (블록과 같은 내용)
     if (!postSlack_(ctx.webhook, { "text": mrkdwn, "blocks": [section, { "type": "divider" }] })) continue;
 
     if (!ctx.testMode) {
@@ -472,7 +472,7 @@ function getWebhook_() {
   return url;
 }
 
-// 시트 시험 진입점: 같은 스프레드시트에 '테스트_인공지능신문'·'테스트_AI TIMES'·'테스트_GeekNews' 탭을 만들어 새 코드로 수집해 본다.
+// 시트 시험 진입점: 같은 스프레드시트에 '테스트_' + 매체 이름 탭('테스트_인공지능신문' 등, 새 기사가 있는 매체만)을 만들어 새 코드로 수집해 본다.
 // 운영 탭, 슬랙, 트리거, 중복 방지 기록은 건드리지 않는다(다시 실행하면 탭에 없는 새 기사만 더한다). 봇은 `python app.py --test`가
 // .env의 TEST_SHEET_CSV_NEWS_* (이 탭들의 CSV 주소)를 읽어 #봇-테스트에서 답한다. 다 끝나면 '테스트_' 탭을 지우면 된다.
 function testNewsToTestTabs() {
@@ -491,7 +491,7 @@ function testNewsToSlackTestChannel() {
 // 편집기에서 startNewsCollection() 을 한 번 실행하면 아래 일정으로 시간 트리거를 만들고 첫 수집을 한다.
 // 기존에 이 스크립트를 실행하던 시간 트리거(sendAiTimesNews, fetchAITimesAndSendToSlack)는 먼저 지운다.
 // 다시 실행해도 중복되지 않는다. 처음 실행하면 "트리거 관리" 권한 승인을 한 번 묻는다.
-// 실행 시각은 프로젝트 시간대(Asia/Seoul)이고, nearMinute(0)으로 정시 전후 약 15분 안에서 실행한다.
+// everyHours 트리거라 실행 분(分)은 구글이 정한다(매시간 비슷한 분에 돈다).
 // 봇이 이 시트를 읽어 평일 09:00에 정리해 올린다(그때까지 수집된 기사가 들어간다. 수집은 주말에도 한다).
 // 매시간 수집한다(주말 포함). 봇은 이 시트만 읽으므로 시트가 늦으면 봇의 답도 늦다. 피드에 10건만 담는 매체(AI매터스 등)도
 // 한 시간이면 빠지지 않는다. 트리거는 1개(Apps Script 한도: 스크립트당 20개).

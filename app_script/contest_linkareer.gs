@@ -13,17 +13,17 @@
 // ============================================================
 
 var SHEET_NAME = "시트1";               // 기록할 탭 이름. 없으면 활성 시트 사용
-// 링커리어 카테고리 35(IT·과학·공학)에서 가져온 공고 중 제목에 아래 말이 있는 것만 보낸다.
+// 링커리어 카테고리 35(IT·과학·공학)에서 가져온 공고 중 제목에 아래 말이 있는 것만 시트에 기록한다.
 var KEYWORDS_KO = ["인공지능", "데이터", "해커톤", "머신러닝", "딥러닝", "에이전트", "알고리즘", "코딩", "소프트웨어", "프로그래밍", "생성형", "로봇"]; // 부분 문자열 일치
 var KEYWORDS_EN = ["AI", "LLM", "GPT", "ML", "SW", "Agent", "Hackathon", "Data", "Python", "Coding"];                  // 독립된 단어일 때만 일치 (TRAIN, MAIN 제외)
-// 참가 대상(상세 페이지)이 모두 이 값들이면 대학생이 참가할 수 없는 공고로 보고 채널에도 시트에도 넣지 않는다
+// 참가 대상(상세 페이지)이 모두 이 값들이면 대학생이 참가할 수 없는 공고로 보고 시트에 넣지 않는다(봇도 올리지 않음)
 // (ID만 기억해 다음 실행에서 상세 페이지를 다시 읽지 않는다).
-// 대상이 비어 있으면(상세 읽기 실패) 보낸다. '직장인/일반인'은 대학생도 참가할 수 있어 보낸다.
+// 대상이 비어 있으면(상세 읽기 실패) 기록한다. '직장인/일반인'은 대학생도 참가할 수 있어 기록한다.
 var BELOW_COLLEGE = ["청소년", "어린이", "초등학생", "중학생", "고등학생", "중고등학생"];
 var ALERT_AFTER_FAILS = 3;              // 연속 실패가 이 횟수가 되면 알림(매시간 수집이라 3시간 연속, 이후 ALERT_REPEAT회마다 다시)
 var ALERT_REPEAT = 24;                  // 계속 실패하면 하루에 한 번 다시 알림
 var TEST_MAX_SEND = 3;                  // 테스트 모드에서 로그로 보여 주는 최신 공고 수
-var SENT_IDS_KEEP = 200;                // 중복 방지용으로 기억할 ID 수
+var SENT_IDS_KEEP = 200;                // 대학생 참가 불가로 건너뛴 공고 ID를 기억할 수(속성 이름은 sentIdsArray)
 var BACKFILL_MAX = 40;                  // backfillDetails() 한 번에 상세를 읽을 최대 행 수
 var HEADERS = ["수집시간", "공모전 제목", "주소", "시작일", "마감일", "주최", "참가 대상", "시상 규모(만원)", "혜택", "분야", "주최 유형", "접수 링크", "등록일", "포스터"];
 var DETAIL_COLS = 7;                    // detailCols_가 채우는 G~M열 수
@@ -343,12 +343,12 @@ function backfillDetails() {
   Logger.log("■ 상세 보완 " + done + "건" + (left ? ", 남은 행 " + left + "건(다시 실행)" : ""));
 }
 
-// 1행 머리글 중 빈 칸만 채운다(기존 A~F 이름은 그대로). 모두 있으면 쓰지 않는다.
 // 상세 값 → 시트 G~M열(HEADERS 순서). 새 공고 기록과 기존 행 채우기가 함께 쓴다
 function detailCols_(d) {
   return [d.targets || "", d.prize || "", d.benefits || "", d.interests || "", d.orgType || "", d.applyUrl || "", d.createdAt || ""];
 }
 
+// 1행 머리글 중 빈 칸만 채운다(이미 적힌 이름은 그대로). 모두 있으면 쓰지 않는다.
 function ensureHeaders_(sheet) {
   var cur = (sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0]) || [];
   var missing = HEADERS.some(function (h, i) { return !cur[i]; });
