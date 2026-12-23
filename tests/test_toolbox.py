@@ -152,6 +152,7 @@ def test_index_reads_are_reused_until_the_index_changes(monkeypatch):
         _collection = Coll()
     s, calls, stamp = S(), [], ["t1"]
     monkeypatch.setattr(st, "_MEMO", {})
+    monkeypatch.setattr(st, "_WRITES", {})
     monkeypatch.setattr(rstate, "last_refresh", lambda name: stamp[0])
     build = lambda store: calls.append(1) or len(calls)
     assert st.memo(s, "news", "x", build) == 1 and st.memo(s, "news", "x", build) == 1      # 그대로면 다시 읽지 않음
@@ -159,6 +160,9 @@ def test_index_reads_are_reused_until_the_index_changes(monkeypatch):
     assert st.memo(s, "news", "x", build) == 2                                              # 갱신 → 다시 읽음
     S._collection.n = 4
     assert st.memo(s, "news", "x", build) == 3 and len(st._MEMO) == 1                       # 문서 수 변화 → 다시 읽음, 하나만 보관
+    st._wrote("news")
+    assert st.memo(s, "news", "x", build) == 4                                              # 문서 수가 같은 고침(메타데이터만) → 다시 읽음
+    assert st.memo(S(), "news", "x", build) == 5                                            # 상태가 같아도 다른 스토어면 다시 읽음
 
 
 # ---------------------------------------------------------------- 도구 본체(impl): 모델 없이 결정적으로

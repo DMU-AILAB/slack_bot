@@ -1,4 +1,4 @@
-"""LangGraph 구성 (상세구현명세서 7.3).
+"""LangGraph 구성.
 
 START → parse → (unsupported/ambiguous → ask(interrupt) | channel) → contest | news | winners | tool → format → END
 tool: tool_run(읽기 전용 도구) → format

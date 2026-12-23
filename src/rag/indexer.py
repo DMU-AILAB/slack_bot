@@ -1,4 +1,4 @@
-"""수집·분할·저장 (상세구현명세서 6장). 실패해도 기존 인덱스를 그대로 쓴다."""
+"""수집·분할·저장. 실패해도 기존 인덱스를 그대로 쓴다."""
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor

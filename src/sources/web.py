@@ -1,4 +1,4 @@
-"""외부 페이지 요청(캐시, 지연, robots.txt, 사설망 차단)과 링커리어 상세 파서 (상세구현명세서 6.4)."""
+"""외부 페이지 요청(캐시, 지연, robots.txt, 사설망 차단)과 링커리어 상세 파서."""
 import ipaddress
 import json
 import logging

@@ -1,4 +1,4 @@
-"""인공지능-소식 답변 (상세구현명세서 8.2): 이슈 요약형(군집화)과 주제 검색형. 요약 본체는 src/news/summary.py."""
+"""인공지능-소식 답변: 이슈 요약형(군집화)과 주제 검색형. 요약 본체는 src/news/summary.py."""
 import hashlib
 import logging
 import re

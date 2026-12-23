@@ -1,4 +1,4 @@
-"""기간·개수·질문 유형 파싱 (상세구현명세서 8.2)."""
+"""기간·개수·질문 유형 파싱."""
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta

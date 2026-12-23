@@ -1,4 +1,4 @@
-"""환경변수와 상수 (상세구현명세서 4장). 비밀값은 .env에서만 읽고 출력하지 않는다."""
+"""환경변수와 상수. 비밀값은 .env에서만 읽고 출력하지 않는다."""
 import os
 from pathlib import Path
 
@@ -33,7 +33,7 @@ LOG_DIR = ROOT / "logs"
 # --- 모델 ---
 GEN_MODEL = env("GEN_MODEL", "qwen3:1.7b")   # 2026-12-08 gemma3:1b → qwen3:1.7b(근거 밖 표현 33%→22%, NAS에서 bge-m3와 함께 올라감)
 EMBED_MODEL = env("EMBED_MODEL", "bge-m3")
-# qwen3-embedding은 질문과 문서를 다르게 임베딩하도록 학습돼, 질문 앞에 지시문을 붙이면 항목별 찾기가 84.5% → 96%로 올랐다(docs/최종보고서.md).
+# qwen3-embedding은 질문과 문서를 다르게 임베딩하도록 학습돼, 질문 앞에 지시문을 붙이면 항목별 찾기가 84.5% → 96%로 올랐다(docs/HANDOVER.md 6.2).
 # EMBED_MODEL만 바꿔도 되도록 이 모델이면 아래 두 값의 기본을 알아서 맞춘다. 다른 모델은 지시문 없음·모델 기본 컨텍스트.
 _QWEN_EMBED = (EMBED_MODEL or "").startswith("qwen3-embedding")
 _QWEN_INSTRUCT = "Instruct: 공모전·소식 채널 자료에서 질문과 관련된 내용을 찾아라\nQuery:"

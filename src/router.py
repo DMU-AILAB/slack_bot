@@ -1,4 +1,4 @@
-"""채널 파싱·추정 (상세구현명세서 7.2). 규칙만 쓰므로 LLM 호출이 없다."""
+"""채널 파싱·추정. 규칙만 쓰므로 LLM 호출이 없다."""
 import re
 import unicodedata
 from dataclasses import dataclass, field

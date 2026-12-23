@@ -1,4 +1,4 @@
-"""슬랙 답변 포맷, 메시지 분할, ack/update, 진행 상황 (상세구현명세서 7.1)."""
+"""슬랙 답변 포맷, 메시지 분할, ack/update, 진행 상황."""
 import logging
 import time
 

@@ -1,4 +1,4 @@
-"""Chroma 벡터스토어 래퍼 (상세구현명세서 5.2, 6.5). 코사인 거리, 문서 ID로 upsert."""
+"""Chroma 벡터스토어 래퍼. 코사인 거리, 문서 ID로 upsert."""
 import hashlib
 import json
 import logging
@@ -88,6 +88,7 @@ def upsert_changed(name: str, docs: list[tuple[str, str, dict]], batch: int = 32
             for d, _, _, h in part:
                 hashes[f"{name}:{d}"] = h
         write_json(HASH_FILE, hashes)
+        _wrote(name)
     return len(changed), len(docs)
 
 
@@ -104,6 +105,7 @@ def delete_older(name: str, field: str, before_epoch: int) -> int:
     for d in ids:
         hashes.pop(f"{name}:{d}", None)
     write_json(HASH_FILE, hashes)
+    _wrote(name)
     return len(ids)
 
 
@@ -129,6 +131,7 @@ def reset_all() -> None:
     HASH_FILE.unlink(missing_ok=True)
     _stamp_file().unlink(missing_ok=True)
     get_store.cache_clear()
+    _MEMO.clear()
     try:                                     # 이미 열려 있던 연결이 지워진 파일을 계속 가리키지 않게 한다
         from chromadb.api.shared_system_client import SharedSystemClient
         SharedSystemClient.clear_system_cache()
@@ -137,21 +140,27 @@ def reset_all() -> None:
 
 
 # ---------------------------------------------------------------- 색인 읽기 결과 재사용
-_MEMO: dict[tuple[str, str], tuple[tuple, object]] = {}
+_MEMO: dict[tuple[str, str], tuple[object, tuple, object]] = {}
+_WRITES: dict[str, int] = {}                          # 컬렉션마다 이 프로세스에서 쓴 횟수(memo가 바뀐 것을 알아채게)
+
+
+def _wrote(name: str) -> None:
+    _WRITES[name] = _WRITES.get(name, 0) + 1
 
 
 def memo(store, name: str, what: str, build):
     """같은 색인 상태면 build(store) 결과를 재사용한다. 질문마다 컬렉션 전체를 읽던 것(NAS에서 소식 1.5초, 공모전 0.8초)을
-    색인이 바뀔 때만 다시 읽게 한다. 상태 = (스토어, 문서 수, 마지막 갱신 시각). 값은 (name, what)마다 하나만 두고 덮어쓰므로
-    쌓이지 않는다. 돌려받은 값은 고치지 말 것(다음 질문과 함께 쓴다)."""
+    색인이 바뀔 때만 다시 읽게 한다. 상태 = (같은 스토어 객체, 이 프로세스의 쓰기 횟수, 문서 수, 마지막 갱신 시각).
+    쓰기 횟수는 문서 수가 그대로인 고침(메타데이터만 바뀜)을, 문서 수·갱신 시각은 다른 프로세스(index.py)의 쓰기를 잡는다.
+    값은 (name, what)마다 하나만 두고 덮어쓰므로 쌓이지 않는다. 돌려받은 값은 고치지 말 것(다음 질문과 함께 쓴다)."""
     from src.rag import state as rstate
     coll = getattr(store, "_collection", None)
     if coll is None:                                  # 테스트용 가짜 스토어 등
         return build(store)
-    key = (id(store), coll.count(), rstate.last_refresh(name))
+    key = (_WRITES.get(name, 0), coll.count(), rstate.last_refresh(name))
     hit = _MEMO.get((name, what))
-    if hit is not None and hit[0] == key:
-        return hit[1]
+    if hit is not None and hit[0] is store and hit[1] == key:   # id()는 지워진 객체의 번호를 다시 쓸 수 있어 객체 자체로 비교
+        return hit[2]
     val = build(store)
-    _MEMO[(name, what)] = (key, val)
+    _MEMO[(name, what)] = (store, key, val)
     return val

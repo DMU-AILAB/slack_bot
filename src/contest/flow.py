@@ -1,4 +1,4 @@
-"""공모전 검색과 답변 조립 (상세구현명세서 8.1). 목록과 링크는 코드가 조립하고 LLM은 상세 항목 요약에만 쓴다.
+"""공모전 검색과 답변 조립. 목록과 링크는 코드가 조립하고 LLM은 상세 항목 요약에만 쓴다.
 한 건의 표시 규칙은 render.py, 상세 항목 본문 정리는 detail.py, 질문 분석은 query.py."""
 import re
 from datetime import date, timedelta

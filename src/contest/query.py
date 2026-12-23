@@ -1,4 +1,4 @@
-"""공모전 질의 분석 (상세구현명세서 8.1). 규칙을 우선하고, 주제는 정리한 질문 문장을 그대로 임베딩 검색에 쓴다."""
+"""공모전 질의 분석. 규칙을 우선하고, 주제는 정리한 질문 문장을 그대로 임베딩 검색에 쓴다."""
 import calendar
 import re
 from dataclasses import dataclass, field

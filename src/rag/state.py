@@ -1,4 +1,4 @@
-"""data/state.json: 마지막 갱신·수집 시각 (상세구현명세서 5.3)."""
+"""data/state.json: 마지막 갱신·수집 시각."""
 from datetime import datetime
 
 from src import config

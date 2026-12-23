@@ -1,4 +1,4 @@
-"""같은 스레드의 후속 질문 해석 (상세구현명세서 7.3). 직전 답변에 보여 준 목록(last_results)만 참조한다."""
+"""같은 스레드의 후속 질문 해석. 직전 답변에 보여 준 목록(last_results)만 참조한다."""
 import re
 
 from src.common.text import norm_text

@@ -1,4 +1,4 @@
-"""생성 모델 호출 헬퍼 (상세구현명세서 4.2, 9장). 모델 이름은 config.GEN_MODEL 한 곳에서만 정한다."""
+"""생성 모델 호출 헬퍼. 모델 이름은 config.GEN_MODEL 한 곳에서만 정한다."""
 import json
 import logging
 import re

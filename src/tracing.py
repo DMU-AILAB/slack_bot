@@ -1,4 +1,4 @@
-"""LangSmith 추적 설정 (상세구현명세서 10장). 선택 사항: 키가 없으면 추적을 끄고 그대로 동작한다(과제 때는 필수였음)."""
+"""LangSmith 추적 설정. 선택 사항: 키가 없으면 추적을 끄고 그대로 동작한다."""
 import logging
 import os
 from datetime import datetime, timedelta

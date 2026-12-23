@@ -22,7 +22,7 @@ def _calls(s) -> list[str]:
 
 
 def _call(name: str, args: dict, log_: list[str]):
-    """읽기 전용 도구 함수(src/toolbox/impl.py)를 부르고 이름을 기록한다(2026-12-22까지는 MCP 서버를 거쳤음)."""
+    """읽기 전용 도구 함수(src/toolbox/impl.py)를 부르고 이름을 기록한다."""
     log_.append(name)
     return impl.REGISTRY[name](**args)
 

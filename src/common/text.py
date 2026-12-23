@@ -1,4 +1,4 @@
-"""정규화·날짜 유틸 (상세구현명세서 5.1)."""
+"""정규화·날짜 유틸."""
 import hashlib
 import html
 import re
